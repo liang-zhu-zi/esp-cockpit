@@ -105,7 +105,7 @@
 
 | 议题编号 | 所属模块 | 待决定设计事项 | 归口规范文档 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **ODI-01** | 构建与前端注入 | 确定编译期应用替换默认前端资源包的 CMake 配置宏/Kconfig 选项名及构建期文件存在性校验脚本。 | [04-spec-webui.md](./04-spec-webui.md) | 待实现细化 |
-| **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（Fault Injection Hooks）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md](./02-spec-c-api.md) | 待实现细化 |
+| **ODI-01** | 构建与前端注入 | 确定编译期应用替换默认前端资源包的 CMake 变量/Kconfig 选项名及构建期 Gzip 校验规则。 | [04-spec-webui.md §1.1](./04-spec-webui.md) | **已关闭（规范已冻结）** |
+| **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（规范已冻结）** |
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |

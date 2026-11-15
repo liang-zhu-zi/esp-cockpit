@@ -89,7 +89,7 @@
 
 | 方法名 | 鉴权与 CSRF 要求 | 请求 `params` | 成功 `result` |
 | :--- | :--- | :--- | :--- |
-| `esp_cockpit.cert.info.get` | 有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"subjectCn": string, "sanDns": string, "notBeforeUnix": string, "notAfterUnix": string, "timeTrusted": boolean, "isExpired": boolean, "expiryWarning": boolean, "hasPendingCsr": boolean}`（`timeTrusted=false` 时 `isExpired` 与 `expiryWarning` 恒为 `false`） |
+| `esp_cockpit.cert.info.get` | 有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"subjectCn": string, "sanDns": string, "notBeforeUnix": string, "notAfterUnix": string, "timeTrusted": boolean, "isExpired": boolean, "expiryWarning": boolean, "hasPendingCsr": boolean}`（依据 `tls.expiry_warning_days` 计算；`timeTrusted=false` 时 `isExpired` 与 `expiryWarning` 恒为 `false`） |
 | `esp_cockpit.cert.csr.generate` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | 省略或 `{}` | `{"csrPem": string, "hasPendingCsr": true}`（设备本地生成私钥且永不导出；重复生成覆盖旧未消费 CSR，不影响当前活动证书） |
 | `esp_cockpit.cert.import` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"certPem": string}` | `{"imported": true, "notBeforeUnix": string, "notAfterUnix": string}`（校验链、SAN、ServerAuth EKU、有效期及公钥匹配，失败返回 `-32012` 并保留旧证书） |
 | `esp_cockpit.audit.list` | 有效会话 Cookie + `Origin`（免 CSRF） | `{"startSeq"?: string, "limit": integer}` | `{"items": [{"recordSeq": string, "bootId": string, "uptimeMs": string, "utcTimestamp": string \| null, "timeValid": boolean, "actor": "admin" \| "unauthenticated", "eventType": string, "count": integer}], "nextStartSeq": string \| null, "droppedCount": string}` |

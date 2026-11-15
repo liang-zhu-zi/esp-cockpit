@@ -17,7 +17,11 @@ ESP-Cockpit 前端以**自包含的单页 HTML（内联所有 JS/CSS/图标与�
 
 $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text{）} > \text{应用编译期嵌入资源} > \text{组件默认内置资源}$$
 
-* **构建期二选一注入**：若宿主应用通过构建配置指定了自定义默认前端（`app_embedded_gz`），构建系统应直接使用应用资源替换组件默认资源，避免两份编译期资源同时占用固件 Flash（跟踪于 [ODI-01](./00-architecture-and-governance.md#4-开放设计议题跟踪open-design-issues)）。
+* **构建期二选一注入（CMake / Kconfig 契约）**：
+  * 组件提供 Kconfig 开关 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI`（`bool`，默认 `n`）及路径配置 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`（`string`，相对于工程根目录）；同时支持宿主应用在主工程 `CMakeLists.txt` 中设置缓存变量 `ESP_COCKPIT_CUSTOM_WEBUI_GZ`（优先级高于 Kconfig 路径）。
+  * 当启用自定义编译期前端时，组件 `CMakeLists.txt` 仅通过 `target_add_binary_data` 嵌入应用指定的 `.gz` 文件，**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
+  * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空或前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`），构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
+  * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针，则运行时指针优先于构建期链接的默认资源。
 * **运行时失败回退**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、解压防炸弹检查、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。
 
 ### 1.2 单文件 Gzip `FEXTRA` Manifest 封装格式
@@ -37,7 +41,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 **原子更新、预验证与解压防炸弹（Zip Bomb）红线**：
 
 1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
-2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或组件配置的 `max_uncompressed_bytes` 预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
+2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
 3. HTTP Server 必须在发送 `200 OK` 响应头前确认 Flash 文件可读且合法；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
 
 ## 2. 启动、能力发现与 Schema 加载状态机

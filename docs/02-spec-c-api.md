@@ -95,6 +95,69 @@ typedef struct {
 
 typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
 
+/**
+ * @brief Convenience initializers for static attribute descriptors (v1.0 non-nullable defaults).
+ */
+#define ESP_COCKPIT_ATTR_BOOL(_id, _access, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_BOOL, \
+    .access = (_access), \
+    .required = true, \
+    .nullable = false, \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ATTR_INT32(_id, _access, _min, _max, _unit, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_INT32, \
+    .access = (_access), \
+    .required = true, \
+    .nullable = false, \
+    .has_minimum = true, \
+    .has_maximum = true, \
+    .int32_min = (_min), \
+    .int32_max = (_max), \
+    .unit = (_unit), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ATTR_DOUBLE(_id, _access, _min, _max, _unit, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_DOUBLE, \
+    .access = (_access), \
+    .required = true, \
+    .nullable = false, \
+    .has_minimum = true, \
+    .has_maximum = true, \
+    .number_min = (_min), \
+    .number_max = (_max), \
+    .unit = (_unit), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ATTR_STRING(_id, _access, _max_bytes, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_STRING, \
+    .access = (_access), \
+    .required = true, \
+    .nullable = false, \
+    .max_bytes = (_max_bytes), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ATTR_ENUM(_id, _access, _values, _labels, _count, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_STRING, \
+    .access = (_access), \
+    .required = true, \
+    .nullable = false, \
+    .enum_values = (_values), \
+    .enum_value_count = (_count), \
+    .enum_labels = (_labels), \
+    .enum_label_count = ((_labels) != NULL ? (_count) : 0), \
+    .label = (_label), \
+}
+
 typedef struct {
     const char *id;
     bool present;                   /* Always true for declared required arguments */
@@ -353,6 +416,7 @@ typedef struct {
     const uint8_t *initial_key_pem;     /**< Initial private key in PEM; may be NULL only if protected NVS already holds a rotated key */
     size_t initial_key_pem_len;         /**< Private key byte length */
     const char *storage_namespace;      /**< Protected NVS namespace for rotated certs and KDF credentials */
+    uint32_t expiry_warning_days;       /**< Days before not_after_unix to assert expiryWarning (default: 30; 0 disables) */
 } esp_cockpit_tls_config_t;
 
 /**
@@ -364,6 +428,7 @@ typedef struct {
     const char *fs_bundle_path;         /**< Optional: Flash FS runtime bundle path (e.g., "/spiffs/webui.gz") */
     const uint8_t *bundle_pubkey_pem;   /**< Optional: product public key PEM to verify FEXTRA manifest signature */
     size_t bundle_pubkey_pem_len;       /**< Public key byte length */
+    size_t max_uncompressed_bytes;      /**< Hard decompression budget for Flash FS gzip bundle (default: 2097152) */
 } esp_cockpit_frontend_config_t;
 
 /**
@@ -392,6 +457,12 @@ typedef struct {
         .ws_ping_interval_ms = 15000, \
         .ws_pong_timeout_ms = 10000, \
     }, \
+    .tls = { \
+        .expiry_warning_days = 30, \
+    }, \
+    .frontend = { \
+        .max_uncompressed_bytes = 2097152, \
+    }, \
     .limits = ESP_COCKPIT_LIMITS_MINIMAL_DEFAULT(), \
 }
 
@@ -415,8 +486,8 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle);
  */
 esp_err_t esp_cockpit_attribute_changed(
     esp_cockpit_handle_t handle,
-    const char *endpoint_id,
-    size_t endpoint_id_len,
+    // const char *endpoint_id,
+    // size_t endpoint_id_len,
     const char *cluster_id,
     size_t cluster_id_len,
     const char *attribute_id,
@@ -546,6 +617,7 @@ typedef struct {
     int64_t not_before_unix;            /**< Certificate validity start (UTC seconds) */
     int64_t not_after_unix;             /**< Certificate validity end (UTC seconds) */
     bool is_expired;                    /**< True if expired under trusted UTC time */
+    bool expiry_warning;                /**< True if trusted UTC time is within expiry_warning_days of not_after_unix */
     bool has_pending_csr;               /**< True if a newly generated private key awaits certificate import */
 } esp_cockpit_cert_info_t;
 
@@ -655,7 +727,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- |
 | `esp_cockpit_config_t` 及所有嵌套字符串/证书缓冲指针 | **组件深拷贝** | `esp_cockpit_new()` 返回前完成深拷贝，调用返回后应用可立即释放原始内存 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_app_descriptor_t` 及其所有子数组、字符串与 `user_ctx` | **应用借用** | 组件不深拷贝；应用必须保证其在 `esp_cockpit_del()` 成功返回前保持有效且只读不可变 | 仅任务上下文 |
-| `esp_cockpit_read_fn` 的 `out->string_buffer` | **组件分配** | 仅在本次 `read` 回调及随后的响应序列化期间有效；应用写入不得超过 `string_capacity` | 组件单工作线程上下文 |
+| `esp_cockpit_read_fn` 的 `out->string_buffer` | **组件分配** | 仅在本次 `read` 回调及随后的响应序列化期间有效；`string_capacity` 已预留末尾 `'\0'` 空间，应用须写入合法 UTF-8 并以 `'\0'` 结尾，且设置 `value.as.string.length` 为不含 `'\0'` 的字节数 | 组件单工作线程上下文 |
 | `esp_cockpit_read_fn` 的 `out->version` 及 `error->message` | **应用借用** | 必须保持有效直至该回调返回且组件在下一条回调执行前完成内部复制 | 组件单工作线程上下文 |
 | `esp_cockpit_write_fn` / `invoke_fn` 的输入 `value` / `arguments` | **组件拥有** | 仅在本次回调执行期间有效；应用若需异步保留必须自行深拷贝 | 组件单工作线程上下文 |
 | `esp_cockpit_attribute_changed()` 的路径标识指针 | **应用借用** | 仅在函数调用期间读取；组件返回后不再引用，支持应用传入栈上临时变量 | 仅任务上下文（禁止 ISR） |
@@ -723,6 +795,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 ### 4.1 单工作线程串行调度模型
 
 * 每个运行中的 ESP-Cockpit 实例在 `start()` 时创建 **1 个**专属应用回调工作线程（`stop()` 时销毁），所有 `read`、`write` 与 `invoke` 回调均在该单线程上串行执行，不同回调之间绝不并发。
+* **KDF 认证与业务回调线程隔离**：密码 KDF 计算在网络请求处理上下文（受 `max_concurrent_password_verifications` 信号量限制）中执行，**绝不占⽤**上述应用回调工作线程，避免慢速 KDF 阻塞常规 `read`/`write`/`invoke` 业务请求。
 * **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
 * **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（多路径 `write` 允许部分成功，不提供事务回滚）。
 * **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。
@@ -754,3 +827,19 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册 |
 | `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满 |
 | `ESP_FAIL` | 实例处于运行态，但订阅刷新子系统已发生内部故障（需调用 `get_refresh_fault()` 诊断） |
+
+## 6. Kconfig 编译裁剪与能力依赖矩阵
+
+组件通过以下 Kconfig 符号控制功能裁剪；未启用的能力在运行时调用对应 C API 时统一返回 `ESP_ERR_NOT_SUPPORTED`：
+
+| Kconfig 符号 | 默认值 | 依赖约束 | 控制范围 |
+| :--- | :--- | :--- | :--- |
+| `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT` | `y` | `MBEDTLS_X509_CSR_WRITE_C` & `MBEDTLS_PK_WRITE_C` | 本地私钥/CSR 生成与证书轮换（`generate_csr` / `import_certificate`） |
+| `CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT` | `y` | 无 | 本地持久化环形安全审计日志（`audit_read` 与 `esp_cockpit.audit.list`） |
+| `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` | `y` | `ESP_WIFI_ENABLED` | 物理触发的隔离强密码 SoftAP 本地身份恢复通道（`open_identity_recovery_window`） |
+| `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI` | `n` | 无 | 构建期替换组件默认内嵌前端资源包（配合 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`） |
+| `CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI` | `n` | `ESP_WIFI_ENABLED` | 远期可选：托管 Wi-Fi SoftAP 配网模式（`ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI`） |
+| `CONFIG_ESP_COCKPIT_PLUGIN_HTTP_OTA` | `n` | `BOOTLOADER_APP_ROLLBACK_ENABLE` | 远期可选：内置两阶段 HTTP OTA 固件升级插件 |
+| `CONFIG_ESP_COCKPIT_PLUGIN_SYSINFO` | `n` | 无 | 远期可选：芯片/任务运行信息只读诊断 Cluster |
+| `CONFIG_ESP_COCKPIT_PLUGIN_SYSLOG` | `n` | 无 | 远期可选：脱敏系统日志环形缓冲区插件 |
+| `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` | `n` | 仅限测试构建 | 白盒故障注入桩（`FI-01` ~ `FI-05`），生产固件构建严禁开启 |
