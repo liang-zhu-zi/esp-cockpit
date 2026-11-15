@@ -26,7 +26,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 ### 1.2 单文件 Gzip `FEXTRA` Manifest 封装与签名规范
 
-为确保前端资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名、兼容版本及 CSP 哈希元数据，前端构建工具必须为**所有层级的前端包（组件默认、应用内嵌与 Flash FS 更新包）**将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）。
+为确保前端资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名、兼容版本及 CSP 哈希元数据，前端构建工具必须为 **所有层级的前端包（组件默认、应用内嵌与 Flash FS 更新包）** 将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）。
 
 遵循 RFC 1952 第 2.3.1.1 节规范，紧随 10 字节 Gzip 固定头部之后，首先写入 2 字节整体扩展区总长度 **`XLEN`**，随后写入标识为 `'E'` (`0x45`), `'C'` (`0x43`) 的子字段：
 
@@ -55,11 +55,13 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
 2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
 3. **响应头与协商缓存**：HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头，并下发 `Cache-Control: no-cache` 与 `ETag: "<HEX_UNCOMPRESSED_SHA256>"`；若客户端携带匹配的 `If-None-Match`，直接返回 `304 Not Modified` 避免重复传输整包；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
+   1. 静态前端包引入 `Cache-Control: no-cache` 与 `ETag` 后，当固件返回 `304 Not Modified` 时，部分浏览器会更新缓存条目的响应头。故即便是 `304` 响应，HTTP Server 也必须从 `FEXTRA` 读取摘要并附带完整的 `Content-Security-Policy` 哈希白名单头，防止缓存刷新后 CSP 策略丢失。
 
 ## 2. 启动、能力发现与 Schema 加载状态机
 
 1. **会话恢复与协议版本门禁**：
    * 浏览器整页刷新（F5）或收到 WebSocket Close Code `4401`（会话过期）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；若返回 HTTP `401`，则清除本地会话态并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图。
+     * WebSocket 重连逻辑需区分普通网络异常断连（允许指数退避重连并重新调用 `capabilities.get`）与收到 `4401` 关闭码（判定为会话过期，严禁自动重连，立即清空内存中的 `csrfToken` 并跳转至登录视图）。
    * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
    * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
 2. **动态入口裁剪**：仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口；未编译或未启用的入口必须完全隐藏。
