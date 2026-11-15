@@ -656,13 +656,15 @@ esp_err_t esp_cockpit_open_init_window(esp_cockpit_handle_t handle);
 
 typedef struct {
     const char *recovery_ap_ssid;       /**< Isolated recovery SoftAP SSID */
-    const char *recovery_ap_password;   /**< Per-device high-entropy SoftAP password (required, non-empty) */
+    const char *recovery_ap_password;   /**< Per-device high-entropy SoftAP password (required, non-empty; provisioned by product app) */
     uint32_t window_duration_ms;        /**< Maximum recovery window duration */
 } esp_cockpit_recovery_window_config_t;
 
 /**
  * @brief Open restricted local identity recovery channel when old HTTPS private key/cert is unusable.
- * @note Exposes only local CSR export and certificate import endpoints; never exposes RPC or collects recovery codes.
+ * @note Exposes only local CSR export and certificate import endpoints; never exposes RPC or collects remote recovery codes.
+ *       The application must supply the per-device high-entropy recovery_ap_password (e.g., from protected factory NVS or
+ *       displayed on device screen/LEDs) so the user can join the SoftAP and exchange CSR/cert with the vendor recovery portal.
  *       In EXTERNAL Wi-Fi mode, the application must stop its own Wi-Fi driver/netif usage before invoking this API;
  *       returns ESP_ERR_NOT_SUPPORTED if SoftAP recovery capability is not compiled in.
  */
@@ -869,6 +871,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
   1. 组件保证在调用任何应用回调（`read`、`write`、`invoke`、`event_handler`）前已释放所有内部互斥锁。
   2. 宿主应用在 `read`/`write`/`invoke` 回调内部可安全获取自身业务锁；但**严禁在持有应用业务锁期间调用任何同步获取组件内部锁的 `esp_cockpit_*` API**（必须先释放业务锁，再调用 `esp_cockpit_attribute_changed()` 或 `esp_cockpit_operation_*()`）。
 * **KDF 与 TLS 内存/线程隔离**：密码 KDF 计算在网络请求处理上下文（受 `max_concurrent_password_verifications` 信号量限制）中执行，**绝不占用**上述应用回调工作线程；在启用 PSRAM 的硬件上，大尺寸 TLS 缓冲区与 KDF 工作区优先从外部 PSRAM 分配，避免挤占内部 SRAM 引发 Wi-Fi/DMA 异常。
+* **JSON 词法解析约束**：实现协议层 JSON 解析时，禁止直接依赖标准 `cJSON` 的 `valuedouble` 隐式转换来判定 `integer` 类型；必须保留并检查数字字面量的词法特征，严格拒绝带小数点（如 `42.0`）、指数或超出 `int32_t` 范围的输入（返回 `-32602`）。
 * **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
 * **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（多路径 `write` 允许部分成功，不提供事务回滚）。
 * **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。

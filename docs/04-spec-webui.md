@@ -26,16 +26,19 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 ### 1.2 单文件 Gzip `FEXTRA` Manifest 封装与签名规范
 
-为确保前端资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名、兼容版本及 CSP 哈希元数据，前端构建工具必须为**所有层级的前端包（组件默认、应用内嵌与 Flash FS 更新包）**将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）：
+为确保前端资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名、兼容版本及 CSP 哈希元数据，前端构建工具必须为**所有层级的前端包（组件默认、应用内嵌与 Flash FS 更新包）**将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）。
+
+遵循 RFC 1952 第 2.3.1.1 节规范，紧随 10 字节 Gzip 固定头部之后，首先写入 2 字节整体扩展区总长度 **`XLEN`**，随后写入标识为 `'E'` (`0x45`), `'C'` (`0x43`) 的子字段：
 
 | 偏移 / 字段 | 长度 | 内容与校验规则 |
 | :--- | :--- | :--- |
+| `XLEN` | 2 字节 | RFC 1952 标准外层扩展区总字节数（小端 `uint16_t`，恒等于 `4 + LEN`） |
 | `SI1`, `SI2` | 2 字节 | 固定子字段标识 `'E'` (`0x45`), `'C'` (`0x43`) |
-| `LEN` | 2 字节 | 小端无符号整数，表示后续 Manifest 载荷字节数 |
+| `LEN` | 2 字节 | 小端无符号整数（`uint16_t`），表示后续子字段 Manifest 载荷字节数 |
 | `magic` | 4 字节 | 固定魔数 `"ECUI"` |
 | `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
 | `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号 |
-| `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要 |
+| `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要（同时用于静态资源 `ETag`） |
 | `script_sha256` | 32 字节 | HTML 中唯一内联 `<script>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联脚本时填全 `0`） |
 | `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`） |
 | `signature` | 变长 | 非对称数字签名（Flash FS 动态资源包必填；固件内嵌包可选） |
@@ -47,16 +50,16 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   $$\text{SignedPayload} = \texttt{magic}\,(4\text{B}) \parallel \texttt{protocol\_major}\,(2\text{B}) \parallel \texttt{bundle\_version}\,(4\text{B}) \parallel \texttt{uncompressed\_sha256}\,(32\text{B}) \parallel \texttt{script\_sha256}\,(32\text{B}) \parallel \texttt{style\_sha256}\,(32\text{B})$$
   （总计精确 **106 字节**）。
 
-**原子更新、预验证与解压防炸弹（Zip Bomb）红线**：
+**原子更新、预验证、协商缓存与解压防炸弹（Zip Bomb）红线**：
 
 1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
 2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
-3. HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，并从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
+3. **响应头与协商缓存**：HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头，并下发 `Cache-Control: no-cache` 与 `ETag: "<HEX_UNCOMPRESSED_SHA256>"`；若客户端携带匹配的 `If-None-Match`，直接返回 `304 Not Modified` 避免重复传输整包；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
 
 ## 2. 启动、能力发现与 Schema 加载状态机
 
 1. **会话恢复与协议版本门禁**：
-   * 浏览器整页刷新（F5）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；若返回 HTTP `401`，则调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图。
+   * 浏览器整页刷新（F5）或收到 WebSocket Close Code `4401`（会话过期）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；若返回 HTTP `401`，则清除本地会话态并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图。
    * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
    * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
 2. **动态入口裁剪**：仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口；未编译或未启用的入口必须完全隐藏。

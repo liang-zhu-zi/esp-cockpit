@@ -16,10 +16,10 @@
 
 | 通道类型 | 固定路径 | 承载协议与方法 | 访问与安全前提 |
 | :--- | :--- | :--- | :--- |
-| **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type: application/json; charset=utf-8`） | 强制 HTTPS；校验会话 Cookie、精确 `Origin`；除只读查询及登录/初始化外强制校验 `X-CSRF-Token` |
-| **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应及服务端主动 Notification | 强制 WSS；Handshake 校验会话 Cookie 与精确 `Origin`；服务端保活 Ping/Pong 不续期管理员会话 |
-| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期）；附带基于 Manifest 哈希的严格 `Content-Security-Policy` 响应头 |
-| **受限本地身份恢复** | `GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 SoftAP 窗口期内开放；窗口期内关闭 `/rpc` 与 `/rpc/ws` |
+| **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type: application/json; charset=utf-8`） | 强制 HTTPS；校验会话 Cookie、精确 `Origin`；除只读查询及登录/初始化外强制校验 `X-CSRF-Token`；响应附带 `Cache-Control: no-store` |
+| **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应及服务端主动 Notification | 强制 WSS；Handshake 校验会话 Cookie 与精确 `Origin`；服务端保活 Ping/Pong 不续期管理员会话；关联会话过期时服务端立即关闭连接（Close Code `4401`） |
+| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期）；附带基于 Manifest 哈希的严格 `Content-Security-Policy` 响应头，以及 `Cache-Control: no-cache` + `ETag`（取 `uncompressed_sha256` Hex 摘要） |
+| **受限本地身份恢复** | `GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 SoftAP 窗口期内开放；窗口期内关闭 `/rpc` 与 `/rpc/ws`；动态端点附带 `Cache-Control: no-store` |
 
 ### 1.2 JSON-RPC 2.0 信封与严格校验规则
 
@@ -30,8 +30,9 @@
    * **禁止特性**：首版不接受 JSON-RPC Batch 数组、位置参数数组（`params` 必须为命名对象或规定的可省略对象）以及 `id: null`。
    * **客户端 Notification 处理**：若客户端发送无 `id` 的消息，服务端将其视为 JSON-RPC Notification 直接丢弃、不执行方法、不返回错误信封（连接保持可用）。
 3. **严格输入与宽松输出**：服务端严格拒绝未知请求字段、缺少必填字段或类型错误（返回 `-32602`），严禁静默截断字符串或忽略多余字段。除明确允许省略的 `params` 外，`params: null` 不等同于 `{}`。服务端失败位于 `error: {"code": integer, "message": string}`（首版不发送 `error.data`）。客户端必须忽略响应中不认识的新增扩展字段。
-4. **数据类型与 64 位大整数约定**：
+4. **数据类型、词法边界与 64 位大整数约定**：
    * 协议标量类型限于 `boolean`、有符号 32 位 `integer`（`-2147483648..2147483647`）、有限 `number`（拒绝 `NaN`/`Infinity`）、合法 UTF-8 `string`（字节数受 `limits.maxStringBytes` 及字段 `maxBytes` 约束）及 Schema 允许时的 `null`。
+   * **`integer` 词法严格校验**：期望 `integer` 类型的字段在 JSON 文本层必须为无小数点、无指数部分的纯十进制整数 token（例如 `42.0` 或 `1e2` 均按类型错误返回 `-32602`）。
    * **64 位整数编码约定**：为避免浏览器 IEEE-754 双精度浮点数发生精度丢失，所有 64 位无符号/有符号序列号、计数与时间戳（`sequence`、`recordSeq`、`droppedCount`、`bootId`、`uptimeMs`、`notBeforeUnix`、`notAfterUnix`、`utcTimestamp`）在 JSON 中统一编码为**十进制整数字符串**。
 
 ## 2. 认证、会话管理与安全窗口规则
@@ -47,11 +48,12 @@
 * **Cookie、Origin 与 CSRF 规则**：
   * 登录或初始化成功时旋转会话 ID，下发 host-only Cookie `esp_cockpit_session`（`Path=/; Secure; HttpOnly; SameSite=Strict`），并在 `result.csrfToken` 返回 CSRF 令牌（前端仅保存在 JS 内存变量中，禁止写入 Web Storage）。
   * **所有**浏览器 HTTP 请求（含只读查询）与 WebSocket 握手均须精确校验 `Origin`（不匹配返回 HTTP `403`）。除 `auth.status`、`auth.initialize`、`auth.login` 及只读查询方法外，所有状态变更 HTTP `POST /rpc` 请求**必须**携带匹配的 `X-CSRF-Token` 请求头。
-  * 会话仅存 RAM（重启即失效），在**空闲 30 分钟**或**绝对存续 24 小时**后失效。仅成功的用户发起 RPC 业务/操作请求重置空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。改密或恢复出厂立即撤销全部会话并关闭所有关联 WebSocket。
+  * 会话仅存 RAM（重启即失效），在**空闲 30 分钟**或**绝对存续 24 小时**后失效。仅成功的用户发起 RPC 业务/操作请求重置空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。
+  * **会话失效时的 WSS 主动断连**：一旦某会话触发 30 分钟空闲超时、24 小时绝对上限、改密或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
 
 ## 3. 核心 JSON-RPC 方法与通知契约
 
-所有响应均须附带 `Cache-Control: no-store`。能力发现 `methods` 按 ASCII 字典序列出当前实例实际启用的方法。
+所有 JSON-RPC 响应（含 `POST /rpc` 及恢复接口动态 JSON 响应）均须附带 `Cache-Control: no-store`；静态前端单页资源则遵循第 1.1 节的 `Cache-Control: no-cache` 与 `ETag` 协商缓存规则。能力发现 `methods` 按 ASCII 字典序列出当前实例实际启用的方法。
 
 ### 3.1 认证、发现与数据交互总表
 
@@ -100,7 +102,7 @@
 
 ## 5. 受限本地身份恢复通道 HTTP 端点契约
 
-当旧设备私钥丢失或证书已过期导致常规 HTTPS 不可用时，物理按键触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP，窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
+当旧设备私钥丢失或证书已过期导致常规 HTTPS 不可用时，物理按键触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP（接入凭据由宿主应用传入该设备专属的 `recovery_ap_password`，本地恢复通道本身不采集远程恢复码）。窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
 
 | 方法与路径 | 请求要求 | 成功响应 | 行为与隔离约束 |
 | :--- | :--- | :--- | :--- |
@@ -117,6 +119,7 @@
 | HTTP 状态码 | 适用场景 | 响应体约定 |
 | :--- | :--- | :--- |
 | `200 OK` | 所有已进入 JSON-RPC 分发的常规请求（含协议错误与业务错误），以及恢复端点成功响应 | 常规 RPC 返回标准 JSON-RPC `result` 或 `error` 信封 |
+| `304 Not Modified` | 静态前端资源 `GET /` 请求的 `If-None-Match` 命中当前生效资源包的 `ETag`（`uncompressed_sha256`） | 空响应体，附带 `Cache-Control: no-cache` 与 `ETag` |
 | `400` / `405` / `415` | 非法 HTTP 报文、不支持的 HTTP 方法（如 `GET /rpc`）或错误的 `Content-Type` | 不分发 RPC；恢复端点返回 `{"error": "...", "message": "..."}` |
 | `401 Unauthorized` | 常规管理 RPC 或 WS Upgrade 缺少有效 `esp_cockpit_session` Cookie | 不分发 RPC |
 | `403 Forbidden` | 浏览器 `Origin` 不匹配，或状态变更请求缺少/错误 `X-CSRF-Token` | 不分发 RPC |
