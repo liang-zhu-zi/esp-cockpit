@@ -1,0 +1,101 @@
+# ESP-Cockpit 实测支持矩阵与质量验收计划
+
+> **文档状态**：验收记录与测试计划（当前所有目标配置均处于“候选 / 未验收”状态）。
+>
+> **文档定位**：本文档是 ESP-Cockpit 硬件配置、资源阈值（`limits` 生产默认值）、浏览器兼容性、产品级信任签署、可选 OTA 支持矩阵与测试验收计划的**唯一权威记录**。在完成对应实机测试并归档不可变证据（构建日志、压测报告、抓包/安全审计记录）前，严禁填入猜测数值或将配置标记为“生产支持（Supported）”。
+>
+> * 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
+> * 首版产品范围与 5+5 压测基线：[01-prd-v1-scope.md](./01-prd-v1-scope.md)
+> * 嵌入式 C 集成规范：[02-spec-c-api.md](./02-spec-c-api.md)
+> * 线协议与 `limits` 字段字典：[03-spec-wire-protocol.md](./03-spec-wire-protocol.md)
+> * 可选插件与远期演进规范：[05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md)
+
+## 1. 首版硬件与网络接入支持矩阵
+
+首版候选范围严格限定为 **ESP-IDF v6.1**、`esp32s31` target 与 **ESP32-S31-Function-CoreBoard-1**（ESP32-S31-WROOM-3 模组，16 MB Flash / 16 MB PSRAM）上的两条独立网络接口配置。两条配置必须分别完成全套验收：
+
+| 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM 配置 | 网络接口与驱动配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（构建/功能/安全/5+5） | 不可变证据归档链接 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 构建配置与可用量待测 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入） | TLS 后端、安全编译选项、Argon2id/PBKDF2 基准与成本参数待测 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 构建配置与可用量待测 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号与 MAC/PHY 驱动配置待记） | TLS 后端、安全编译选项、Argon2id/PBKDF2 基准与成本参数待测 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+
+## 2. 逐配置实测资源上限（`limits`）登记表
+
+在 `Config-A` 与 `Config-B` 完成 5+5 并发基线及 KDF 压力测试后，必须将实测确定的有限正整数填入下表，作为各配置 `esp_cockpit_limits_config_t` 的生产默认配置（字段语义与单位以 [03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 为准）：
+
+| 资源类别 | 协议字段名（`limits.*`） | 单位 | `Config-A (Wi-Fi)` 实测生产值 | `Config-B (Ethernet)` 实测生产值 |
+| :--- | :--- | :--- | :--- | :--- |
+| **传输连接** | `maxHttpConnections` / `maxWebSocketConnections` | 连接数 | 待实测（基线 $\ge 5$ / $\ge 5$） | 待实测（基线 $\ge 5$ / $\ge 5$） |
+| **报文与缓冲** | `maxRequestBytes` / `maxResponseBytes` / `maxQueuedParameterBytes` | 字节 | 待实测（启用证书管理建议请求 $\ge 8192$） | 待实测（启用证书管理建议请求 $\ge 8192$） |
+| **标识与文本** | `maxIdBytes` / `maxStringBytes` / `maxErrorMessageBytes` / `maxValueVersionBytes` | UTF-8 字节 | 待实测（启用证书管理建议字符串 $\ge 4096$） | 待实测（启用证书管理建议字符串 $\ge 4096$） |
+| **分页与批处理** | `maxSchemaPageItems` / `maxMultiPathItems` | 项数 | 待实测 | 待实测 |
+| **回调等待队列** | `maxQueuedRequests` / `maxQueueWaitMs` | 请求数 / 毫秒 | 待实测 | 待实测 |
+| **订阅容量与频率** | `maxSubscriptionsPerConnection` / `maxSubscriptionsPerInstance` / `maxSubscriptionPaths` / `maxUpdatesPerSecondPerSubscription` | 订阅数 / 路径数 / 次每秒 | 待实测 | 待实测 |
+| **订阅背压预算** | `maxPendingNotificationBytesPerSubscription` / `PerConnection` / `PerInstance` | 字节 | 待实测 | 待实测 |
+| **异步长操作** | `maxOperations` / `operationRetentionMs` / `maxOperationDurationMs` | 个数 / 毫秒 | 待实测 | 待实测 |
+| **认证与限速** | `maxConcurrentPasswordVerifications` / `maxQueuedPasswordVerifications` / `maxLoginAttemptsPerMinute` / `loginFailureWindowMs` / `maxLoginDelayMs` | 并发数 / 队列数 / 次每分 / 毫秒 | 待基于 KDF 基准确定 | 待基于 KDF 基准确定 |
+| **静态注册表** | `maxClusters` / `maxAttributesPerCluster` / `maxCommandsPerCluster` / `maxApplicationMethods` / `maxCapabilities` | 注册项数 | 待实测 | 待实测 |
+
+## 3. 浏览器信任与首次使用验收矩阵
+
+首次使用流程要求用户从厂商 HTTPS 指南下载根证书、核对设备/包装标签上的根证书指纹并安装至系统/浏览器信任库后，无警告访问 `https://esp-<factory-id>.local`。只有完成以下逐版本实测的组合才可列入产品发布支持列表：
+
+| 操作系统 / 浏览器组合 | 精确 OS Build / 浏览器版本 | 根证书安装与指纹核对步骤 | 证书链/SAN/有效期校验与初始化结果 | 测试日期 / 证据 / 状态 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Windows / Microsoft Edge** | 待登记 | 待验证 | 未测 | **未验收** |
+| **Windows / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
+| **macOS / Safari** | 待登记 | 待验证 | 未测 | **未验收** |
+| **macOS / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
+| **iOS & iPadOS / Safari** | 待登记 | 待验证 | 未测 | **未验收** |
+| **Android / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
+
+## 4. 组件首版与产品级信任验收签署表
+
+为严格区分“组件自身代码能力”与“产品量产运营责任”，发布前须按两级门槛分别签署验收（详细责任定义见 [00-architecture-and-governance.md](./00-architecture-and-governance.md#22-核心三方职责边界)）：
+
+| 验收层级 | 验收项 | 责任角色 | 核心通过门槛 | 当前状态 |
+| :--- | :--- | :--- | :--- | :--- |
+| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换及无明文 HTTP 降级。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false` 时不误报过期、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期、到期告警提前量、可信时间源策略；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **远程恢复与 RMA 运营** | 产品 PKI / 客服负责人 | 验证一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废及遗失后的授权维修/RMA 闭环。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **根 CA 保护与法规合规结论** | 产品安全 / 法规负责人 | 根 CA 私钥离线保护与应急响应演练通过；出具书面法规（如 RED / EN 18031-1）适用性与符合性评估档案。 | **未验收** |
+
+## 5. 测试架构与白盒故障注入桩（Fault Injection Hooks）
+
+### 5.1 测试分层工具链
+
+* **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器、Schema 约束校验、版本冲突检测、密码规范化/拒绝列表、环形审计日志覆盖与 `FEXTRA` Gzip 签名解析。
+* **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手与 30 分钟持续负载）、会话超时/CSRF/Origin 渗透测试及掉电恢复验证。
+
+### 5.2 必需的白盒故障注入桩清单
+
+组件必须提供受独立 Kconfig（默认关闭，仅测试构建启用）控制的内部故障注入接口，用于确定性复现高并发微状态机竞态边界：
+
+| 注入桩标识 | 注入时机与模拟故障 | 预期系统行为与验收断言 |
+| :--- | :--- | :--- |
+| **FI-01：订阅快照竞态** | 在 `esp_cockpit.subscribe` 登记临时订阅后、读取初始快照期间，并发触发 `esp_cockpit_attribute_changed()` | 初始快照读取完成后保留脏标记，成功响应排入发送队列并生效后，立即推送最新变更的 `subscription.report`，**不丢失中间状态变化**。 |
+| **FI-02：临时订阅预算耗尽** | 模拟临时订阅转为正式订阅前，连接级或实例级待发通知字节预算耗尽 | 撤销临时订阅、释放内存且不发送 `subscription.terminated`；能安全发送时返回 `-32005`，否则有序关闭该 WebSocket 连接，不留下客户端未知的幽灵订阅。 |
+| **FI-03：刷新唤醒信号失败** | 模拟 `esp_cockpit_attribute_changed()` 内部唤醒工作线程的信号投递失败 | `attribute_changed()` 返回 `ESP_FAIL`；生命周期保持 `READY`，受影响 WebSocket 断连清理，后续 `subscribe` 返回 `-32010`，`get_refresh_fault()` 可查准确原因，执行 `stop()` $\rightarrow$ `start()` 后完全恢复。 |
+| **FI-04：只写属性越权返回** | 模拟应用 `read` 回调在 `version_only = true` 时违规设置 `out->has_value = true` 并填入敏感值 | 组件拦截该值、记录不含敏感值的本地诊断，并在该路径返回 `-32000`（`internal_error`），**绝不向网络发送敏感值**。 |
+
+## 6. 可选 OTA 能力支持矩阵（非首版门槛，远期启用适用）
+
+> **适用范围说明**：OTA 不属于 ESP-Cockpit 组件首版（v1.0）交付或发布阻塞项。仅当后续产品版本通过 Kconfig 显式启用内置 HTTP OTA 插件时，须按本节规则维护下表并将其作为对应产品版本的发布门禁（设计约束见 [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md#2-内置-http-ota-插件规范远期可选)）。
+
+### 6.1 OTA 支持等级与发布回归规则
+
+1. **三级支持状态定义**：
+   * **构建兼容**：组件可为该 target 构建，但尚未完成实机 OTA 验证；正式产品构建禁止启用，仅允许在明确标记的测试构建中使用。
+   * **OTA 验证中**：实机 OTA 验收尚在进行中，或因完整回归测试暴露缺陷而被降级暂停；不得据此宣称生产 OTA 支持。
+   * **生产 OTA 支持**：已完成对应产品生产配置的全部适用硬件验收并留存证据；其他硬件或构建配置不得从同 target 结果外推。
+2. **完整验收与发布回归门槛**：
+   * 进入“生产 OTA 支持”前，硬件报告与测试日志（作为正式发布附件归档）必须覆盖：(a) 有效签名映像升级并健康启动；(b) 无效签名、低版本降级或产品/硬件型号不匹配映像被拒绝；(c) 健康检查失败回滚与传输/切换阶段掉电恢复；(d) 配置的映像大小上限与上传空闲超时边界；(e) 列入“可直接迁移的数据格式”成功迁移，未列入格式明确拒绝，且迁移失败时保留原配置并触发旧固件回滚。
+   * **发布回归与降级处置**：每个正式版本在每个已支持生产配置上须至少实测一次升级成功并正常启动；若 OTA 代码或影响签名/启动/回滚的配置变更，须重跑完整验收。验收发现回归时，受影响配置立即退回“OTA 验证中”，保留“最后已知可用版本”记录，待修复并通过完整验收后方可恢复。
+
+### 6.2 逐产品配置 OTA 支持登记表
+
+| 产品 / 硬件版本 | IDF target / SoC revision | 生产构建配置 | OTA 支持等级 | 最近验证版本 | 最后已知可用版本 | 可直接迁移的数据格式 | 验收证据（发布附件引用） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| *（首版 v1.0 未启用 OTA，暂无登记项）* | — | — | — | — | — | — | — |

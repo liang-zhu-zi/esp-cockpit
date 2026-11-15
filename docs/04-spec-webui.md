@@ -1,0 +1,130 @@
+# ESP-Cockpit 通用 WebUI 交互与资源打包规范
+
+> **文档状态**：冻结规范（统一整合版，适用于首版通用 WebUI 及前端构建工具）。
+>
+> **文档定位**：本文档是 ESP-Cockpit Web 前端开发与构建打包的**唯一权威参考**，合并了原《通用 WebUI 交互与 Schema 渲染补充规范》与《需求与初步设计》第 6.4 节中的前端加载优先级、单文件 Gzip `FEXTRA` 签名格式及版本兼容回退规则，并修正了整页刷新恢复 `csrfToken` 的调用接口。
+>
+> * 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
+> * 首版产品范围与安全边界：[01-prd-v1-scope.md](./01-prd-v1-scope.md)
+> * 线协议与错误码契约：[03-spec-wire-protocol.md](./03-spec-wire-protocol.md)
+> * 浏览器信任矩阵与无障碍验收：[06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)
+
+---
+
+## 1. 前端资源分层加载与单文件 Gzip 签名规范
+
+### 1.1 三级资源优先级与回退链
+
+ESP-Cockpit 前端以**自包含的单页 HTML（内联所有 JS/CSS/图标与离线 i18n 字典）**构建，并打包为单一 `.gz` 文件。设备运行时的加载优先级如下：
+
+$$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text{）} > \text{应用编译期嵌入资源} > \text{组件默认内置资源}$$
+
+* **构建期二选一注入**：若宿主应用通过构建配置指定了自定义默认前端（`app_embedded_gz`），构建系统应直接使用应用资源替换组件默认资源，避免两份编译期资源同时占用固件 Flash（跟踪于 [ODI-01](./00-architecture-and-governance.md#4-开放设计议题跟踪open-design-issues)）。
+* **运行时失败回退**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。
+
+### 1.2 单文件 Gzip `FEXTRA` Manifest 封装格式
+
+为确保 Flash 资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名与兼容版本元数据，前端构建工具必须将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）：
+
+| 偏移 / 字段 | 长度 | 内容与校验规则 |
+| :--- | :--- | :--- |
+| `SI1`, `SI2` | 2 字节 | 固定子字段标识 `'E'` (`0x45`), `'C'` (`0x43`) |
+| `LEN` | 2 字节 | 小端无符号整数，表示后续 Manifest 载荷字节数 |
+| `magic` | 4 字节 | 固定魔数 `"ECUI"` |
+| `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
+| `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号 |
+| `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要 |
+| `signature` | 变长 | 使用产品发布私钥对上述所有元数据的非对称数字签名（对应 `bundle_pubkey_pem`） |
+
+**原子更新与预验证红线**：
+
+1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
+2. HTTP Server 必须在发送 `200 OK` 响应头前确认 Flash 文件可读且合法；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
+
+---
+
+## 2. 启动、能力发现与 Schema 加载状态机
+
+通用 WebUI 必须严格按以下状态机执行初始化，严禁在能力发现完成前根据假设或跨会话缓存渲染业务控制入口：
+
+1. **会话恢复与协议版本门禁**：
+   * 浏览器整页刷新（F5）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；若返回 HTTP `401`，则调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图。
+   * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
+   * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
+2. **动态入口裁剪**：
+   * 仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口（如证书管理、安全审计或可选插件）；未编译或未启用的入口必须完全隐藏。
+3. **按需分页加载与单次自动重试**：
+   * 前端不在首屏拉取所有 Cluster 的 Schema，而是在用户展开或导航至目标 Cluster 时，调用 `esp_cockpit.schema.list`（`limit <= limits.maxSchemaPageItems`）逐页加载直至 `nextCursor === null`。
+   * **完整性门禁**：只有当该 Cluster 的全部 Schema 分页均加载完毕，或当前会话内存在对应 `schemaVersion` 未变化的完整缓存时，才允许渲染表单控件；加载期间展示骨架屏，禁止渲染半成品表单。
+   * **版本漂移单次重试**：若分页过程中发现 `schemaVersion` 变化或服务端返回 `-32009`（`stale_cursor`），前端必须丢弃本轮已拉取的所有页面、重新调用 `capabilities.get` 并从头重新分页（每次用户操作最多自动重试 **1** 次；若重试仍失败则停止自动重试并展示手动重试按钮）。
+4. **Cluster 级异常隔离**：
+   * 若某 Cluster 包含未知 `kind`（除 `attribute`、`command`、`method` 外）、未知 `type`、未知 `access` 或影响数据含义的未知校验规则，或者分页读取失败，WebUI 必须**仅隔离该受影响的 Cluster**（隐藏/禁用其交互控件并明确提示不兼容原因），其他兼容 Cluster 仍保持正常可用。
+
+---
+
+## 3. Schema 类型与 UI 控件映射规范
+
+首版通用 WebUI 仅渲染标量类型子集，不支持数组、嵌套对象或动态条件表单：
+
+| Schema `type` | 附加约束条件 | 只读（`access: ["read"]`）渲染 | 可写（含 `"write"`）渲染控件 | 前端输入校验与格式化规则 |
+| :--- | :--- | :--- | :--- | :--- |
+| `boolean` | 无 | 状态徽章（如 `On` / `Off`） | 开关组件（`<input type="checkbox" role="switch">`） | 提交严格 JSON 布尔值 `true` / `false`。 |
+| `integer` | 存在完整 `[minimum, maximum]` 且跨度 `<= 1000` | 带 `unit` 后缀的整数文本 | 滑块（`<input type="range">`）与数字框（`<input type="number" step="1">`）联动 | 必须为有符号 `int32`（`-2147483648..2147483647`），且在 `[minimum, maximum]` 闭区间内。 |
+| `integer` | 无完整边界或跨度 `> 1000` | 带 `unit` 后缀的整数文本 | 数字输入框（`<input type="number" step="1">`） | 同上；禁止输入小数点或科学计数法，提交前拦截越界输入。 |
+| `number` | 可选 `minimum`、`maximum` | 带 `unit` 后缀的数值文本 | 数字输入框（`<input type="number" step="any">`） | 必须为有限浮点数（拒绝 `NaN`/`Infinity`），且在 `[minimum, maximum]` 闭区间内。 |
+| `enum` | 非空 `enumValues` 与可选等长 `enumLabels` | `enumLabels[i]`（缺省显示 `enumValues[i]`） | 下拉选择器（`<select>`；选项数 `<= 5` 时可选单选组 `radiogroup`） | 界面展示 `enumLabels[i]`，线协议传输与值比较严格使用 `enumValues[i]`。 |
+| `string` | `maxBytes`（缺省为 `limits.maxStringBytes`） | 纯文本展示（保留内部空白） | 单行文本框（`<input type="text">`；`maxBytes > 128` 时使用 `<textarea>`） | 实时以 `new TextEncoder().encode(val).length` 计算 **UTF-8 字节数**；超限阻止提交并提示，**严禁前端自动截断**。 |
+
+**特殊语义渲染规则**：
+
+* **可空值（`nullable: true`）**：可写控件旁提供显式“设为空值（Set to Null）”切换控件；`Command`/`Method` 的可选参数（`required: false`）必须区分“未启用该参数（请求中省略该键）”与“启用并显式设为 `null`（请求中发送 `"param": null`）”。
+* **默认值（`default`）仅作建议**：绝不在页面加载时自动触发 `esp_cockpit.write`；仅当属性当前值为 `null` 或用户点击“填入建议值”时才填入本地草稿框。
+* **只写属性（`access: ["write"]`）**：不加入 `subscribe`，输入框默认为空白占位符，不回显旧值；提交前需静默调用 `esp_cockpit.read` 获取当前 `version` 令牌。
+* **延迟持久化状态徽章**：若 Cluster 包含表达持久化状态的只读属性（`Applied`、`Pending`、`Persisted`、`Failed`），须在设置区旁醒目展示状态徽章，提醒未落盘前掉电可能丢失修改。
+
+---
+
+## 4. 多路径编辑与版本冲突（`-32003`）草稿合并规范
+
+同一 Cluster 内的可写属性采用“本地草稿追踪 + 批量多路径 `esp_cockpit.write`”交互模型：
+
+1. **分批切片与部分成功处理**：
+   * 用户点击“保存更改”时，收集所有脏字段（`isDirty === true`），若超过 `limits.maxMultiPathItems` 则按顺序拆分为多个 `esp_cockpit.write` 请求依次发送。
+   * 收到响应 `result.items` 后逐项更新：返回 `"ok"` 的字段更新其 `deviceVersion` 与 `deviceValue` 并清除 `isDirty`；返回 `"error"` 的字段保留用户草稿。顶部提示栏必须准确汇报部分成功统计（如“已保存 3 项，1 项存在版本冲突”），严禁表述为全有或全无。
+2. **版本冲突（`-32003`）人工合并流程**：
+   * 前端**严禁**静默读取新版本并自动覆盖用户草稿，必须保留用户输入并执行以下合并交互：
+   * **可读属性**：立即通过 `esp_cockpit.read` 获取最新 `remoteValue` 与 `remoteVersion`（若尚未通过 WS 推送更新），在控件旁展开**双栏对比面板**，提供两个显式按钮：**“采用设备值（放弃草稿）”**与**“保留草稿并准备覆盖”**（仅更新本地 `deviceVersion` 为 `remoteVersion`，保持 `isDirty = true`）。
+   * **只写属性**：提示 *“该属性为只写安全属性，无法展示设备当前值，但自您打开页面后该值已被修改”*，提供**“取消修改”**与**“获取最新版本并确认覆盖”**按钮。
+   * **仅重提冲突路径**：用户确认后再次点击“保存更改”时，前端**仅**提交仍处于 `isDirty === true` 的路径，绝不重复提交前一次已成功的路径。
+3. **后台推送到达时的草稿保护**：用户正在编辑某字段（`isDirty === true`）期间，若收到该路径的 `subscription.report`，不得覆盖输入框内容，而应在控件旁显示非阻塞提示（“设备值已在后台更新为 X”）。
+
+---
+
+## 5. 实时订阅、长操作轮询与异常降级
+
+* **订阅生命周期与序号合并**：仅对当前正在查看的 Cluster 中具备 `"read"` 权限的属性发起 `esp_cockpit.subscribe`；切换页面时主动调用 `unsubscribe`。收到 `subscription.report` 时将 `sequence` 转为 `BigInt` 比较，仅应用 `newSeq > lastSeq` 的更新；发生跳号直接应用最新值，不触发额外 `read`。
+* **订阅故障降级（`-32010` / `terminated`）**：收到 `subscription.terminated` 或 `-32010` 时，立即移除“实时同步中”绿色指示灯，切换为“实时更新不可用（当前为静态快照）”警告横幅，严禁后台死循环重连（仅提供手动“重新订阅”按钮）。
+* **长操作（`Operation`）轮询**：`invoke` 返回 `{status: "accepted", operationId}` 后，纳入非阻塞任务栏并以 **1000 ms** 固定间隔轮询 `esp_cockpit.operation.get`（后台轮询不重置会话空闲计时）。`progress != null` 时显示确定性进度条，`progress === null` 时显示旋转指示器；首版不渲染取消按钮。若返回 `-32004`（设备重启导致 RAM 记录丢失），提示“任务记录已随设备重启清除，请刷新设备当前状态”。
+* **网络超时安全边界**：`Write` 或 `Invoke` 因超时/断连导致结果未知时，保留草稿并提示刷新状态；**仅当** Schema 明确声明 `retrySafe === true` 时才显示“重试”按钮。
+
+---
+
+## 6. 本地化（i18n）、安全存储与无障碍（WCAG 2.2 AA）
+
+### 6.1 离线 i18n 与防 XSS 纯文本渲染
+
+* **离线语言包**：所有 UI 字典必须随单页 Gzip 包离线提供，禁止请求在线翻译服务。英文（`en`）为强制内置基线；初始化按 `navigator.languages` 匹配固件打包语言（支持 `zh-CN` $\rightarrow$ `zh` 降级），无匹配时回退 `en`，页脚提供手动切换器。
+* **Schema 展示文本解析优先级**：(1) 字典查找标准键 `schema.<clusterId>.<id>.label` / `schema.<clusterId>.<id>.enum.<enumValue>` $\rightarrow$ (2) 查找 C 描述符 `label` / `enumLabels[i]` 本身命中的字典键 $\rightarrow$ (3) 使用 Schema 返回的 `label` / `enumLabels[i]` 原文 $\rightarrow$ (4) 兜底展示 `id` / `enumValues[i]`。
+* **防注入红线**：来自设备 Schema 的 `label`、`unit`、`enumLabels` 与错误 `message` 属于不可信数据，**必须**使用框架纯文本插值或 `textContent` 渲染，严禁使用 `innerHTML` / `dangerouslySetInnerHTML` / `v-html`。
+
+### 6.2 浏览器安全存储与 CSP
+
+* **零 Web Storage 原则**：会话凭据完全由 `HttpOnly; Secure; SameSite=Strict` Cookie 承载；`csrfToken` **仅允许保存在 JS 运行时内存变量中**，严禁写入 `localStorage`、`sessionStorage` 或 URL 查询参数。
+* **严格 CSP 策略**：构建产物必须兼容 `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss:; object-src 'none'; base-uri 'none'`，禁止 `eval()`、内联 `<script>` 及任何第三方 CDN。
+* **密码管理器友好**：登录与改密表单必须正确设置 `autocomplete="current-password"` 与 `autocomplete="new-password"`，严禁禁用粘贴或自动填充。
+
+### 6.3 WCAG 2.2 AA 无障碍实现细则
+
+* 所有动态生成的控件必须绑定 `<label for="...">`；校验错误与帮助文本通过 `aria-describedby` 关联，校验失败时设置 `aria-invalid="true"`。
+* 所有交互控件与模态框支持纯键盘操作（`Tab` / `Shift+Tab` / `Enter` / `Space` / `Esc`），保持清晰焦点轮廓（`:focus-visible` 对比度 `>= 3:1`），正文对比度 `>= 4.5:1`。
+* 保存结果、版本冲突警报与 Operation 状态变化必须挂载至 `aria-live="polite"` 或 `role="alert"` 区域供屏幕阅读器实时播报。

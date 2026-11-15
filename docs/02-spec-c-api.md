@@ -1,0 +1,727 @@
+# ESP-Cockpit 嵌入式 C 集成与生命周期规范
+
+> **文档状态**：冻结规范（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`）。
+>
+> **文档定位**：本文档是 ESP-Cockpit 固件侧 C/ESP-IDF 集成的**唯一权威参考**，合并了原分散在《最小互操作基线》《公共 C API 补充规范》与《网络生命周期设计补充》中的所有公共头文件声明、内存所有权规则、实例生命周期状态机、线程上下文与物理安全窗口行为。
+>
+> * 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
+> * 首版产品范围与安全边界：[01-prd-v1-scope.md](./01-prd-v1-scope.md)
+> * 线协议与错误码契约：[03-spec-wire-protocol.md](./03-spec-wire-protocol.md)
+> * 实测资源阈值与支持矩阵：[06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)
+
+---
+
+## 1. 公共 C 头文件完整声明（`esp_cockpit.h`）
+
+本节定义组件对外暴露的完整 `esp_cockpit.h` 源码级契约。在 `ESP_COCKPIT_API_MAJOR = 1` 内保持源码兼容，不承诺跨 ESP-IDF 版本、工具链或构建配置的预编译二进制 ABI 兼容。
+
+```c
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* ==========================================================================
+ * 1. Version & Access Flag Macros
+ * ========================================================================== */
+
+#define ESP_COCKPIT_API_MAJOR    1
+#define ESP_COCKPIT_ACCESS_READ  (1u << 0)
+#define ESP_COCKPIT_ACCESS_WRITE (1u << 1)
+
+/* ==========================================================================
+ * 2. Opaque Instance & Operation Handles
+ * ========================================================================== */
+
+typedef struct esp_cockpit *esp_cockpit_handle_t;
+typedef struct esp_cockpit_operation *esp_cockpit_operation_handle_t;
+
+/* ==========================================================================
+ * 3. Data Model Scalar Types & Registration Descriptors
+ * ========================================================================== */
+
+typedef enum {
+    ESP_COCKPIT_VALUE_NULL = 0,
+    ESP_COCKPIT_VALUE_BOOL = 1,
+    ESP_COCKPIT_VALUE_INT32 = 2,
+    ESP_COCKPIT_VALUE_DOUBLE = 3,
+    ESP_COCKPIT_VALUE_STRING = 4,
+} esp_cockpit_value_type_t;
+
+typedef struct {
+    esp_cockpit_value_type_t type;
+    union {
+        bool boolean;
+        int32_t int32;
+        double number;
+        struct {
+            const char *data;
+            size_t length;
+        } string;
+    } as;
+} esp_cockpit_value_t;
+
+typedef struct {
+    const char *data;
+    size_t length;
+} esp_cockpit_text_t;
+
+typedef struct {
+    const char *id;
+    esp_cockpit_value_type_t type;
+    uint32_t access;                /* Attributes: ESP_COCKPIT_ACCESS_READ / _WRITE; arguments/results: 0 */
+    bool required;                  /* Applies to arguments; attributes/results must set true */
+    bool nullable;
+    bool has_default;               /* Defaults are UI suggestions only, never implicit writes */
+    esp_cockpit_value_t default_value;
+    bool has_minimum;
+    bool has_maximum;
+    int32_t int32_min;
+    int32_t int32_max;
+    double number_min;
+    double number_max;
+    size_t max_bytes;               /* Strings only; 0 means fallback to limits.max_string_bytes */
+    const char *const *enum_values;
+    size_t enum_value_count;
+    const char *const *enum_labels; /* Optional; if non-NULL, count must match enum_value_count */
+    size_t enum_label_count;
+    const char *label;              /* Optional display label */
+    const char *unit;               /* Optional numeric unit */
+} esp_cockpit_parameter_descriptor_t;
+
+typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
+
+typedef struct {
+    const char *id;
+    bool present;                   /* Always true for declared required arguments */
+    esp_cockpit_value_t value;
+} esp_cockpit_argument_t;
+
+typedef enum {
+    ESP_COCKPIT_CALLBACK_OK = 0,
+    ESP_COCKPIT_CALLBACK_ACCEPTED = 1,
+    ESP_COCKPIT_CALLBACK_CONFLICT = 2,
+    ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT = 3,
+    ESP_COCKPIT_CALLBACK_ERROR = 4,
+} esp_cockpit_callback_status_t;
+
+typedef struct {
+    int32_t code;                   /* 0 or an application-owned positive error code */
+    esp_cockpit_text_t message;     /* Optional UTF-8 message; absent is {NULL, 0} */
+} esp_cockpit_callback_error_t;
+
+typedef struct {
+    bool has_value;                 /* false only for version-only Read on write-only attributes */
+    esp_cockpit_value_t value;      /* Meaningful only when has_value is true */
+    char *string_buffer;            /* Component-owned, pre-allocated for STRING output */
+    size_t string_capacity;
+    esp_cockpit_text_t version;     /* Required opaque runtime version token */
+} esp_cockpit_read_result_t;
+
+typedef esp_cockpit_callback_status_t (*esp_cockpit_read_fn)(
+    const char *attribute_id,
+    bool version_only,
+    esp_cockpit_read_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx);
+
+typedef esp_cockpit_callback_status_t (*esp_cockpit_write_fn)(
+    const char *attribute_id,
+    const esp_cockpit_value_t *value,
+    esp_cockpit_text_t expected_version,
+    esp_cockpit_text_t *out_version,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx);
+
+typedef esp_cockpit_callback_status_t (*esp_cockpit_invoke_fn)(
+    const esp_cockpit_argument_t *arguments,
+    size_t argument_count,
+    esp_cockpit_value_t *out_result,
+    esp_cockpit_operation_handle_t *out_operation,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx);
+
+typedef struct {
+    const char *id;
+    const esp_cockpit_parameter_descriptor_t *arguments;
+    size_t argument_count;
+    esp_cockpit_parameter_descriptor_t result;
+    bool retry_safe;
+    esp_cockpit_invoke_fn invoke;
+    void *user_ctx;
+} esp_cockpit_command_descriptor_t;
+
+typedef struct {
+    const char *id;                 /* Full "endpoint/cluster" identifier */
+    uint32_t schema_version;
+    const esp_cockpit_attribute_descriptor_t *attributes;
+    size_t attribute_count;
+    const esp_cockpit_command_descriptor_t *commands;
+    size_t command_count;
+    esp_cockpit_read_fn read;
+    esp_cockpit_write_fn write;
+    void *user_ctx;
+} esp_cockpit_cluster_descriptor_t;
+
+typedef struct {
+    const char *method;             /* Full RPC method name under app namespace */
+    const char *cluster_id;         /* Owning "endpoint/cluster" identifier */
+    const esp_cockpit_parameter_descriptor_t *arguments;
+    size_t argument_count;
+    esp_cockpit_parameter_descriptor_t result;
+    bool retry_safe;
+    esp_cockpit_invoke_fn invoke;
+    void *user_ctx;
+} esp_cockpit_method_descriptor_t;
+
+typedef struct esp_cockpit_app_descriptor {
+    const char *namespace_id;       /* Stable reverse-DNS style prefix (e.g., "com.acme.greenhouse") */
+    const esp_cockpit_cluster_descriptor_t *clusters;
+    size_t cluster_count;
+    const esp_cockpit_method_descriptor_t *methods;
+    size_t method_count;
+    const char *const *capabilities;
+    size_t capability_count;
+    int32_t app_error_first;
+    int32_t app_error_last;
+} esp_cockpit_app_descriptor_t;
+
+/* ==========================================================================
+ * 4. Network Lifecycle Modes, States & Refresh Fault Info
+ * ========================================================================== */
+
+/**
+ * @brief Instance network ownership mode (mutually exclusive, immutable after creation).
+ */
+typedef enum {
+    ESP_COCKPIT_NETWORK_MODE_UNSPECIFIED = 0, /**< Default unset value (new() returns ESP_ERR_INVALID_ARG) */
+    ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI,    /**< Component manages Wi-Fi provisioning & STA lifecycle */
+    ESP_COCKPIT_NETWORK_MODE_EXTERNAL,        /**< Application/external manager owns network (v1.0 default) */
+} esp_cockpit_network_mode_t;
+
+/**
+ * @brief Lifecycle controller states.
+ */
+typedef enum {
+    ESP_COCKPIT_STATE_CREATED = 0,          /**< Instance created, not yet started */
+    ESP_COCKPIT_STATE_WAITING_FOR_NETWORK,  /**< Started, waiting for network readiness */
+    ESP_COCKPIT_STATE_PROVISIONING,         /**< Managed SoftAP provisioning or local recovery window active */
+    ESP_COCKPIT_STATE_STARTING_WEB,         /**< Starting HTTPS/WSS listeners */
+    ESP_COCKPIT_STATE_READY,                /**< Web Portal and JSON-RPC endpoints active */
+    ESP_COCKPIT_STATE_STOPPING,             /**< Stopping services and draining active callbacks */
+    ESP_COCKPIT_STATE_STOPPED,              /**< Stopped; can be restarted via esp_cockpit_start() */
+    ESP_COCKPIT_STATE_ERROR,                /**< Asynchronous startup or fatal runtime lifecycle error */
+} esp_cockpit_state_t;
+
+/**
+ * @brief Subscription refresh internal fault reasons (queried independently from lifecycle state).
+ */
+typedef enum {
+    ESP_COCKPIT_REFRESH_FAULT_NONE = 0,           /**< No fault */
+    ESP_COCKPIT_REFRESH_FAULT_SIGNAL_FAILED,      /**< Internal worker wakeup/signal delivery failed */
+    ESP_COCKPIT_REFRESH_FAULT_INTERNAL_INVARIANT, /**< Internal refresh state machine violation */
+} esp_cockpit_refresh_fault_reason_t;
+
+typedef struct {
+    bool faulted;                                /**< True if refresh subsystem is in fault state */
+    esp_cockpit_refresh_fault_reason_t reason;   /**< Stable machine-readable fault category */
+    int32_t internal_code;                       /**< Local diagnostic code only; never expose to clients */
+} esp_cockpit_refresh_fault_info_t;
+
+/* ==========================================================================
+ * 5. Resource Limits & Instance Configuration
+ * ========================================================================== */
+
+/**
+ * @brief Hard resource limits (all fields must be positive integers; 0 is invalid).
+ */
+typedef struct {
+    uint32_t max_http_connections;
+    uint32_t max_websocket_connections;
+    size_t   max_request_bytes;
+    size_t   max_response_bytes;
+    size_t   max_queued_parameter_bytes;
+    size_t   max_id_bytes;
+    size_t   max_string_bytes;
+    size_t   max_error_message_bytes;
+    size_t   max_value_version_bytes;
+    uint32_t max_schema_page_items;
+    uint32_t max_multi_path_items;
+    uint32_t max_queued_requests;
+    uint32_t max_queue_wait_ms;
+    uint32_t max_subscriptions_per_connection;
+    uint32_t max_subscriptions_per_instance;
+    uint32_t max_subscription_paths;
+    uint32_t max_updates_per_second_per_subscription;
+    size_t   max_pending_notification_bytes_per_subscription;
+    size_t   max_pending_notification_bytes_per_connection;
+    size_t   max_pending_notification_bytes_per_instance;
+    uint32_t max_operations;
+    uint32_t operation_retention_ms;
+    uint32_t max_operation_duration_ms;
+    uint32_t max_concurrent_password_verifications;
+    uint32_t max_queued_password_verifications;
+    uint32_t max_login_attempts_per_minute;
+    uint32_t login_failure_window_ms;
+    uint32_t max_login_delay_ms;
+    uint32_t max_clusters;
+    uint32_t max_attributes_per_cluster;
+    uint32_t max_commands_per_cluster;
+    uint32_t max_application_methods;
+    uint32_t max_capabilities;
+} esp_cockpit_limits_config_t;
+
+/**
+ * @brief Managed Wi-Fi mode configuration (must not contain plaintext STA credentials).
+ */
+typedef struct {
+    const char *softap_ssid_prefix;     /**< Provisioning SoftAP SSID prefix */
+    const char *softap_password;        /**< Per-device high-entropy SoftAP password (required, non-empty) */
+    uint32_t portal_timeout_ms;         /**< Overall provisioning portal timeout */
+    uint32_t online_grace_window_ms;    /**< Grace window before closing SoftAP after STA reaches ONLINE */
+} esp_cockpit_managed_wifi_config_t;
+
+/**
+ * @brief External network mode configuration.
+ */
+typedef struct {
+    const char *bind_if_key;            /**< Optional: explicit esp_netif key; NULL binds by bind_addr */
+    const char *bind_addr;              /**< Optional: explicit IPv4/IPv6 bind address; NULL binds all on interface */
+} esp_cockpit_external_network_config_t;
+
+/**
+ * @brief HTTPS / WSS server and keepalive configuration.
+ */
+typedef struct {
+    uint16_t https_port;                /**< Management HTTPS/WSS listening port (default: 443) */
+    uint32_t ws_ping_interval_ms;       /**< WebSocket server Ping interval (does not renew admin session) */
+    uint32_t ws_pong_timeout_ms;        /**< WebSocket Pong timeout before reclaiming dead connection */
+} esp_cockpit_http_config_t;
+
+/**
+ * @brief Device identity and inbound TLS initial configuration.
+ * @note Rotated certificates stored in protected NVS take precedence over initial configuration.
+ */
+typedef struct {
+    const char *device_hostname;        /**< Stable hostname (e.g., "esp-<factory-id>.local"), must match cert SAN */
+    const uint8_t *initial_cert_pem;    /**< Factory/initial certificate chain in PEM format (NUL-terminated) */
+    size_t initial_cert_pem_len;        /**< Certificate byte length including trailing NUL */
+    const uint8_t *initial_key_pem;     /**< Optional: initial private key in PEM; NULL if using hardware key/DS */
+    size_t initial_key_pem_len;         /**< Private key byte length */
+    const char *storage_namespace;      /**< Protected NVS namespace for rotated certs and KDF credentials */
+} esp_cockpit_tls_config_t;
+
+/**
+ * @brief Frontend static asset loading and integrity verification configuration.
+ */
+typedef struct {
+    const uint8_t *app_embedded_gz;     /**< Optional: app-embedded single-page gzip asset (overrides default) */
+    size_t app_embedded_gz_len;         /**< App-embedded asset byte length */
+    const char *fs_bundle_path;         /**< Optional: Flash FS runtime bundle path (e.g., "/spiffs/webui.gz") */
+    const uint8_t *bundle_pubkey_pem;   /**< Optional: product public key PEM to verify FEXTRA manifest signature */
+    size_t bundle_pubkey_pem_len;       /**< Public key byte length */
+} esp_cockpit_frontend_config_t;
+
+/**
+ * @brief Root configuration structure for an ESP-Cockpit instance.
+ * @note esp_cockpit_new() performs a deep copy of this struct and all pointed-to buffers/strings.
+ */
+typedef struct {
+    esp_cockpit_network_mode_t mode;
+    union {
+        esp_cockpit_managed_wifi_config_t managed_wifi;
+        esp_cockpit_external_network_config_t external;
+    } network;
+    esp_cockpit_http_config_t http;
+    esp_cockpit_tls_config_t tls;
+    esp_cockpit_frontend_config_t frontend;
+    esp_cockpit_limits_config_t limits;
+} esp_cockpit_config_t;
+
+/**
+ * @brief Default configuration initializer (leaves mode UNSPECIFIED to force explicit selection).
+ */
+#define ESP_COCKPIT_CONFIG_DEFAULT() { \
+    .mode = ESP_COCKPIT_NETWORK_MODE_UNSPECIFIED, \
+    .http = { \
+        .https_port = 443, \
+        .ws_ping_interval_ms = 15000, \
+        .ws_pong_timeout_ms = 10000, \
+    }, \
+}
+
+/* ==========================================================================
+ * 6. Core Lifecycle, Attribute Notification & Operation APIs
+ * ========================================================================== */
+
+esp_err_t esp_cockpit_new(
+    const esp_cockpit_config_t *config,
+    const esp_cockpit_app_descriptor_t *app,
+    esp_cockpit_handle_t *out_handle);
+
+esp_err_t esp_cockpit_start(esp_cockpit_handle_t handle);
+
+esp_err_t esp_cockpit_stop(esp_cockpit_handle_t handle);
+
+esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle);
+
+/**
+ * @brief Notify component that a subscribable attribute value has changed (non-blocking, task context only).
+ */
+esp_err_t esp_cockpit_attribute_changed(
+    esp_cockpit_handle_t handle,
+    const char *endpoint_id,
+    size_t endpoint_id_len,
+    const char *cluster_id,
+    size_t cluster_id_len,
+    const char *attribute_id,
+    size_t attribute_id_len);
+
+esp_err_t esp_cockpit_operation_begin(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_operation_handle_t *out_operation);
+
+esp_err_t esp_cockpit_operation_set_progress(
+    esp_cockpit_operation_handle_t operation,
+    uint32_t completed,
+    uint32_t total);
+
+esp_err_t esp_cockpit_operation_complete(
+    esp_cockpit_operation_handle_t operation,
+    const esp_cockpit_value_t *result);
+
+esp_err_t esp_cockpit_operation_fail(
+    esp_cockpit_operation_handle_t operation,
+    const esp_cockpit_callback_error_t *error);
+
+/* ==========================================================================
+ * 7. High-Level Events & Network State Control APIs
+ * ========================================================================== */
+
+typedef enum {
+    ESP_COCKPIT_EVENT_STATE_CHANGED = 0,        /**< Lifecycle controller state transitioned */
+    ESP_COCKPIT_EVENT_INIT_WINDOW_OPENED,       /**< 10-minute physical admin initialization window opened */
+    ESP_COCKPIT_EVENT_INIT_WINDOW_CLOSED,       /**< Admin initialization window closed (completed or timed out) */
+    ESP_COCKPIT_EVENT_RECOVERY_WINDOW_OPENED,   /**< Restricted local identity recovery window opened */
+    ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED,   /**< Restricted local identity recovery window closed */
+    ESP_COCKPIT_EVENT_REFRESH_FAULT,            /**< Internal subscription refresh fault occurred */
+    ESP_COCKPIT_EVENT_ADMIN_INITIALIZED,        /**< First local administrator credential created */
+    ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED,  /**< Local user data and admin credentials wiped */
+} esp_cockpit_event_id_t;
+
+typedef struct {
+    esp_cockpit_event_id_t event_id;
+    union {
+        struct {
+            esp_cockpit_state_t old_state;
+            esp_cockpit_state_t new_state;
+            esp_err_t last_error;
+        } state_changed;
+        struct {
+            bool completed;                     /**< true if initialized successfully; false if timed out */
+        } init_window_closed;
+        esp_cockpit_refresh_fault_info_t refresh_fault;
+    } data;
+} esp_cockpit_event_data_t;
+
+/**
+ * @brief High-level event callback signature (must not block or recursively call stop/del).
+ */
+typedef void (*esp_cockpit_event_handler_t)(
+    esp_cockpit_handle_t handle,
+    const esp_cockpit_event_data_t *event,
+    void *user_ctx);
+
+esp_err_t esp_cockpit_register_event_handler(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_event_handler_t handler,
+    void *user_ctx);
+
+esp_err_t esp_cockpit_unregister_event_handler(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_event_handler_t handler);
+
+/**
+ * @brief Report external network serviceability in EXTERNAL mode (idempotent, async dispatch).
+ */
+esp_err_t esp_cockpit_set_external_network_ready(
+    esp_cockpit_handle_t handle,
+    bool ready);
+
+esp_err_t esp_cockpit_get_state(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_state_t *out_state);
+
+/**
+ * @brief Query subscription refresh internal fault status (persists across stop() until next successful start()).
+ */
+esp_err_t esp_cockpit_get_refresh_fault(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_refresh_fault_info_t *out_fault);
+
+/* ==========================================================================
+ * 8. Physical Security Windows & Factory Reset APIs
+ * ========================================================================== */
+
+/**
+ * @brief Open 10-minute physical administrator initialization window (no separate claim code).
+ */
+esp_err_t esp_cockpit_open_init_window(esp_cockpit_handle_t handle);
+
+typedef struct {
+    const char *recovery_ap_ssid;       /**< Isolated recovery SoftAP SSID */
+    const char *recovery_ap_password;   /**< Per-device high-entropy SoftAP password (required, non-empty) */
+    uint32_t window_duration_ms;        /**< Maximum recovery window duration */
+} esp_cockpit_recovery_window_config_t;
+
+/**
+ * @brief Open restricted local identity recovery channel when old HTTPS private key/cert is unusable.
+ * @note Exposes only local CSR export and certificate import endpoints; never exposes RPC or collects recovery codes.
+ */
+esp_err_t esp_cockpit_open_identity_recovery_window(
+    esp_cockpit_handle_t handle,
+    const esp_cockpit_recovery_window_config_t *config);
+
+/**
+ * @brief Wipe local admin credentials, active sessions, audit logs, and managed Wi-Fi credentials.
+ * @note Preserves factory/rotated device certificate, private key, and stable device_hostname.
+ */
+esp_err_t esp_cockpit_factory_reset(esp_cockpit_handle_t handle);
+
+/* ==========================================================================
+ * 9. Device Certificate Rotation & Trusted Time APIs
+ * ========================================================================== */
+
+typedef struct {
+    char subject_cn[64];
+    char san_dns[128];
+    int64_t not_before_unix;            /**< Certificate validity start (UTC seconds) */
+    int64_t not_after_unix;             /**< Certificate validity end (UTC seconds) */
+    bool is_expired;                    /**< True if expired under trusted UTC time */
+    bool has_pending_csr;               /**< True if a newly generated private key awaits certificate import */
+} esp_cockpit_cert_info_t;
+
+/**
+ * @brief Generate a new device-local private key and PKCS#10 CSR (private key is never exported).
+ */
+esp_err_t esp_cockpit_generate_csr(
+    esp_cockpit_handle_t handle,
+    char *out_csr_pem,
+    size_t csr_capacity,
+    size_t *out_csr_len);
+
+/**
+ * @brief Validate and atomically switch to a newly signed device certificate chain.
+ */
+esp_err_t esp_cockpit_import_certificate(
+    esp_cockpit_handle_t handle,
+    const uint8_t *cert_pem,
+    size_t cert_pem_len);
+
+esp_err_t esp_cockpit_get_certificate_info(
+    esp_cockpit_handle_t handle,
+    esp_cockpit_cert_info_t *out_info);
+
+/**
+ * @brief Inform component whether system UTC clock is synchronized from a trusted time source.
+ */
+esp_err_t esp_cockpit_set_time_trusted(
+    esp_cockpit_handle_t handle,
+    bool trusted_utc);
+
+/* ==========================================================================
+ * 10. Local Security Audit & Device Maintenance Lock APIs
+ * ========================================================================== */
+
+typedef enum {
+    ESP_COCKPIT_AUDIT_INIT = 1,
+    ESP_COCKPIT_AUDIT_LOGIN_SUCCESS,
+    ESP_COCKPIT_AUDIT_LOGIN_FAILURE,
+    ESP_COCKPIT_AUDIT_LOGOUT,
+    ESP_COCKPIT_AUDIT_PASSWORD_CHANGED,
+    ESP_COCKPIT_AUDIT_SESSION_REVOKED,
+    ESP_COCKPIT_AUDIT_CERT_ROTATED,
+    ESP_COCKPIT_AUDIT_RECOVERY_WINDOW,
+    ESP_COCKPIT_AUDIT_FACTORY_RESET,
+} esp_cockpit_audit_event_type_t;
+
+/**
+ * @brief Single security audit record (never stores credentials, tokens, or client IP addresses).
+ */
+typedef struct {
+    uint64_t record_seq;                        /**< Monotonically increasing sequence number */
+    uint32_t boot_id;                           /**< Device boot counter */
+    uint64_t uptime_ms;                         /**< Monotonic uptime in milliseconds */
+    int64_t  utc_timestamp;                     /**< UTC seconds (valid only when time_valid is true) */
+    bool     time_valid;                        /**< True if system UTC clock was trusted at event time */
+    bool     authenticated_admin;               /**< True for admin actions; false for unauthenticated attempts */
+    esp_cockpit_audit_event_type_t event_type;
+    uint32_t aggregated_count;                  /**< Coalesced count for high-frequency repeated events (default: 1) */
+} esp_cockpit_audit_entry_t;
+
+esp_err_t esp_cockpit_audit_read(
+    esp_cockpit_handle_t handle,
+    uint64_t start_seq,
+    esp_cockpit_audit_entry_t *out_entries,
+    size_t max_entries,
+    size_t *out_count,
+    uint64_t *out_dropped);
+
+/**
+ * @brief Acquire device-wide maintenance mutex (shared with OTA; fails immediately with ESP_ERR_INVALID_STATE if busy).
+ */
+esp_err_t esp_cockpit_maintenance_lock_acquire(esp_cockpit_handle_t handle);
+
+/**
+ * @brief Release device-wide maintenance mutex.
+ */
+esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
+
+#ifdef __cplusplus
+}
+#endif
+```
+
+---
+
+## 2. 全局前置条件、进程配额与内存所有权
+
+### 2.1 全局基础设施前置条件
+
+ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
+
+1. **宿主应用准备全局设施**：调用 `esp_cockpit_start()` 前，宿主应用启动层必须已初始化 `nvs_flash_init()`、`esp_netif_init()` 及默认事件循环 `esp_event_loop_create_default()`。
+2. **禁止销毁共享设施**：组件仅向默认事件循环注册并按实例精确注销自身拥有的 `esp_event_handler_instance_t`，在 `stop()` 或 `del()` 时绝不销毁共享的默认事件循环、NVS 分区或外部网络接口（`esp_netif`）。
+3. **外部网络模式所有权（首版默认）**：当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口、不启停 DHCP 客户端、也不修改接口 IP/DNS 配置；当 `ready` 从 `true` 变为 `false` 时，仅关闭本组件管理的 HTTP/WSS 监听器与活动客户端会话。
+
+### 2.2 进程级资源配额（原子保留与回滚）
+
+| 资源项 | 进程级上限（首版） | 保留与释放时机 | 冲突行为 |
+| :--- | :---: | :--- | :--- |
+| **托管 Wi-Fi 模式实例** (`MANAGED_WIFI`) | **1 个** | `esp_cockpit_new()` 时原子检查并保留；仅当 `esp_cockpit_del()` 成功后释放（`stop()` 不释放） | 第二个托管实例创建直接返回 `ESP_ERR_INVALID_STATE` |
+| **活动 Web 服务监听实例** (`STARTING_WEB` / `READY`) | **1 个** | 状态机进入 `STARTING_WEB` 时原子申请；进入 `STOPPED` 或 `ERROR` 时释放 | 另一实例尝试启动服务时状态转入 `ERROR` 并派发事件；端口被外部服务占用时传播 `httpd` 绑定失败并回滚配额 |
+
+### 2.3 内存所有权与指针生命周期矩阵
+
+| 数据对象 / 参数 | 所有权归属 | 生命周期与不可变性要求 | 允许调用上下文 |
+| :--- | :--- | :--- | :--- |
+| `esp_cockpit_config_t` 及所有嵌套字符串/证书缓冲指针 | **组件深拷贝** | `esp_cockpit_new()` 返回前完成深拷贝，调用返回后应用可立即释放原始内存 | 仅任务上下文（禁止 ISR） |
+| `esp_cockpit_app_descriptor_t` 及其所有子数组、字符串与 `user_ctx` | **应用借用** | 组件不深拷贝；应用必须保证其在 `esp_cockpit_del()` 成功返回前保持有效且只读不可变 | 仅任务上下文 |
+| `esp_cockpit_read_fn` 的 `out->string_buffer` | **组件分配** | 仅在本次 `read` 回调及随后的响应序列化期间有效；应用写入不得超过 `string_capacity` | 组件单工作线程上下文 |
+| `esp_cockpit_read_fn` 的 `out->version` 及 `error->message` | **应用借用** | 必须保持有效直至该回调返回且组件在下一条回调执行前完成内部复制 | 组件单工作线程上下文 |
+| `esp_cockpit_write_fn` / `invoke_fn` 的输入 `value` / `arguments` | **组件拥有** | 仅在本次回调执行期间有效；应用若需异步保留必须自行深拷贝 | 组件单工作线程上下文 |
+| `esp_cockpit_attribute_changed()` 的路径标识指针 | **应用借用** | 仅在函数调用期间读取；组件返回后不再引用，支持应用传入栈上临时变量 | 仅任务上下文（禁止 ISR） |
+| `esp_cockpit_event_handler_t` 的 `event` 指针 | **组件拥有** | 仅在回调执行期间有效，严禁保存指针供异步访问 | 组件生命周期控制任务 |
+
+---
+
+## 3. 生命周期状态机与物理安全窗口
+
+### 3.1 实例主生命周期状态转换
+
+```text
+[esp_cockpit_new()]
+        │
+        ▼
+  ┌───────────┐   esp_cockpit_del()
+  │  CREATED  │──────────────────────────────► [实例销毁]
+  └─────┬─────┘
+        │ esp_cockpit_start() (原子校验并冻结 app_descriptor)
+        ▼
+  ┌─────────────────────┐  EXTERNAL: ready==true   ┌──────────────┐
+  │ WAITING_FOR_NETWORK │─────────────────────────►│ STARTING_WEB │
+  └─────┬──────────▲────┘                          └───┬──────┬───┘
+        │          │                                   │      │
+        │          │ EXTERNAL: ready==false            │      │ 端口冲突/配额占用
+        │          │ (关闭连接并释放监听配额)           │      ▼
+        │          │                                   │   ┌───────┐
+        │          └───────────────────────────┐       │   │ ERROR │
+        │ MANAGED_WIFI / Recovery Window       │       │   └───┬───┘
+        ▼                                      │       │       │
+  ┌──────────────┐   配网完成/恢复结束          │       ▼       │
+  │ PROVISIONING │─────────────────────────────┼──►┌───────┐   │
+  └──────┬───────┘                             └───┤ READY │   │
+         │                                         └───┬───┘   │
+         └──────────────────────┬──────────────────────┴───────┘
+                                │ esp_cockpit_stop() (任意运行态均可触发)
+                                ▼
+                          ┌──────────┐
+                          │ STOPPING │ (拒绝新请求，取消排队项，等待当前活动回调完成)
+                          └────┬─────┘
+                               │ 资源释放完成
+                               ▼
+                          ┌─────────┐   esp_cockpit_start()
+                          │ STOPPED │───────────────────────► [重新进入 WAITING_FOR_NETWORK]
+                          └────┬────┘
+                               │ esp_cockpit_del()
+                               ▼
+                          [实例销毁]
+```
+
+**关键并发与重入约束**：
+* **推荐调用序列**：`new()` $\rightarrow$ `register_event_handler()` $\rightarrow$ `start()` $\rightarrow$ `[set_external_network_ready(true)]` $\rightarrow$ `stop()` $\rightarrow$ `del()`。
+* **递归调用防护**：严禁在 `read`、`write`、`invoke` 或 `event_handler` 回调内部同步调用 `esp_cockpit_stop()` 或 `esp_cockpit_del()`；若在回调内调用 `stop()`，组件必须立即返回 `ESP_ERR_INVALID_STATE` 以防止工作线程自锁。
+* **销毁前同步责任**：调用 `esp_cockpit_del()` 前，应用必须先使实例进入 `CREATED` 或 `STOPPED` 状态，并确保应用侧其他任务不再并发调用该句柄的任意 API。
+
+### 3.2 物理安全窗口与端点暴露矩阵
+
+设备在运行期间可能处于以下四种安全操作窗口之一，组件按窗口状态严格隔离网络端点：
+
+| 安全窗口状态 | 触发条件 | 持续时间与关闭条件 | 开放的端点白名单 | 被拒绝端点的行为 |
+| :--- | :--- | :--- | :--- | :--- |
+| **常规运行窗口** | 管理员已初始化，且设备证书在可信时间下有效 | 持续有效直至证书过期、网络断开或恢复出厂 | 静态 WebUI、`POST /rpc`、`/rpc/ws`（所有业务 RPC 需有效会话 Cookie） | 未认证访问业务 RPC 返回 HTTP `401` |
+| **管理员初始化窗口** | 管理员未初始化时，物理按键调用 `esp_cockpit_open_init_window()` | 固定 **10 分钟**；首个客户端成功完成 `auth.initialize` 后原子关闭，或超时自动关闭 | 静态 WebUI、仅限 `auth.status`、`auth.initialize`、`auth.login` | 常规管理与业务 RPC 返回 `-32008` (`initialization_unavailable`) |
+| **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()` | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP | 仅限隔离强密码 SoftAP 上的 `GET /`、`/recovery/status`、`/recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
+| **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]` | 持续锁定直至通过本地恢复窗口导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
+
+---
+
+## 4. 执行上下文、回调调度与订阅刷新机制
+
+### 4.1 单工作线程串行调度模型
+
+* 每个运行中的 ESP-Cockpit 实例在 `start()` 时创建 **1 个**专属应用回调工作线程（`stop()` 时销毁），所有 `read`、`write` 与 `invoke` 回调均在该单线程上串行执行，不同回调之间绝不并发。
+* **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
+* **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（但多路径 `write` 允许部分成功，不提供事务回滚）。
+* **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。
+
+### 4.2 回调状态码映射规则
+
+| 应用回调返回状态 | 适用回调类型 | 协议层映射行为 |
+| :--- | :--- | :--- |
+| `ESP_COCKPIT_CALLBACK_OK` | `read` / `write` / `invoke` | 成功；`invoke` 要求 `out_operation == NULL` |
+| `ESP_COCKPIT_CALLBACK_ACCEPTED` | 仅限 `invoke` | 异步长操作已受理；应用须在回调内先调用 `esp_cockpit_operation_begin()` 获取有效句柄 |
+| `ESP_COCKPIT_CALLBACK_CONFLICT` | 仅限 `write` | 逐项错误码 `-32003` (`version_conflict`)；用于其他回调将触发内部错误诊断 |
+| `ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT` | `read` / `write` / `invoke` | 错误码 `-32005` (`resource_limit`) |
+| `ESP_COCKPIT_CALLBACK_ERROR` | `read` / `write` / `invoke` | 若 `error->code` 落在应用声明的 `[app_error_first, app_error_last]` 区间内则透传该正整数码；否则强制映射为 `-32000` (`internal_error`)，绝不透传底层 `esp_err_t` |
+
+### 4.3 异步订阅刷新与内部故障隔离
+
+1. **防死锁与合并刷新**：应用在自有锁保护下更新属性值与 `version` 并释放锁后，在任务上下文调用 `esp_cockpit_attribute_changed()`。该函数仅设置该路径对应的预留脏标记（Dirty Flag）并异步唤醒工作线程，**绝不在调用线程内同步执行 `read` 回调或网络 I/O**。
+2. **公平交替调度**：当普通 RPC 队列与待刷新属性标记同时存在时，工作线程每执行完 **1 条**普通 RPC 请求后，按轮转顺序处理 **1 个**待刷新属性路径，防止任一类负载饿死另一类。
+3. **只写属性与只取版本模式**：只写属性（`access == ESP_COCKPIT_ACCESS_WRITE`）在 `esp_cockpit_attribute_changed()` 中返回 `ESP_ERR_NOT_SUPPORTED`；但在处理 `esp_cockpit.read` 时，组件会以 `version_only = true` 调用其所属 Cluster 的 `read` 回调，应用须设置 `out->has_value = false` 并填充最新 `out->version`。若应用意外设置 `out->has_value = true`，组件将拦截该值并返回 `-32000` 以防敏感数据泄露。
+4. **刷新内部故障隔离（`ESP_FAIL`）**：若启动时预留的唤醒信号投递失败或内部状态机异常，刷新子系统进入故障态：
+   * `esp_cockpit_attribute_changed()` 立即返回 `ESP_FAIL`；
+   * 组件关闭受影响的 WebSocket 连接，后续新订阅请求直接拒绝并返回 `-32010`（`subscription_unavailable`）；
+   * 生命周期状态保持 `READY`（常规 HTTP RPC 仍可访问），应用可通过 `esp_cockpit_get_refresh_fault()` 查询具体原因，并通过完整的 `esp_cockpit_stop()` $\rightarrow$ `esp_cockpit_start()` 周期恢复服务。
+
+---
+
+## 5. 公共 C API 标准错误码表
+
+除遵循 ESP-IDF 通用返回码语义外，组件在参数校验与生命周期边界严格执行以下返回顺序（以 `esp_cockpit_attribute_changed()` 为例按自上而下顺序检查）：
+
+| `esp_err_t` 返回值 | 触发条件与语义 |
+| :--- | :--- |
+| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`limits` 包含 `0`；描述符列表非 `NULL + 0` 且数量为 `0`；路径标识符含非法字符或超长 |
+| `ESP_ERR_INVALID_STATE` | 实例未运行或正在停止时调用运行时 API；重复创建 `MANAGED_WIFI` 实例；在回调内递归调用 `stop()`；已初始化或未运行状态下调用 `open_init_window()`；操作无效/已终结的 `operation` 句柄；维护锁已被占用 |
+| `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI`）；对不可订阅属性调用 `attribute_changed()` |
+| `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册 |
+| `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满 |
+| `ESP_FAIL` | 实例处于运行态，但订阅刷新子系统已发生内部故障（需调用 `get_refresh_fault()` 诊断） |
