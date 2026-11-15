@@ -9,8 +9,6 @@
 > * 线协议与错误码契约：[03-spec-wire-protocol.md](./03-spec-wire-protocol.md)
 > * 实测资源阈值与支持矩阵：[06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)
 
----
-
 ## 1. 公共 C 头文件完整声明（`esp_cockpit.h`）
 
 本节定义组件对外暴露的完整 `esp_cockpit.h` 源码级契约。在 `ESP_COCKPIT_API_MAJOR = 1` 内保持源码兼容，不承诺跨 ESP-IDF 版本、工具链或构建配置的预编译二进制 ABI 兼容。
@@ -278,6 +276,46 @@ typedef struct {
 } esp_cockpit_limits_config_t;
 
 /**
+ * @brief Conservative baseline resource limits for development and unit testing.
+ * @note Production deployments must override these values with board-verified limits from the Support Matrix.
+ */
+#define ESP_COCKPIT_LIMITS_MINIMAL_DEFAULT() { \
+    .max_http_connections = 5, \
+    .max_websocket_connections = 5, \
+    .max_request_bytes = 8192, \
+    .max_response_bytes = 16384, \
+    .max_queued_parameter_bytes = 16384, \
+    .max_id_bytes = 64, \
+    .max_string_bytes = 4096, \
+    .max_error_message_bytes = 256, \
+    .max_value_version_bytes = 64, \
+    .max_schema_page_items = 32, \
+    .max_multi_path_items = 16, \
+    .max_queued_requests = 16, \
+    .max_queue_wait_ms = 5000, \
+    .max_subscriptions_per_connection = 8, \
+    .max_subscriptions_per_instance = 32, \
+    .max_subscription_paths = 32, \
+    .max_updates_per_second_per_subscription = 10, \
+    .max_pending_notification_bytes_per_subscription = 4096, \
+    .max_pending_notification_bytes_per_connection = 16384, \
+    .max_pending_notification_bytes_per_instance = 65536, \
+    .max_operations = 16, \
+    .operation_retention_ms = 300000, \
+    .max_operation_duration_ms = 600000, \
+    .max_concurrent_password_verifications = 2, \
+    .max_queued_password_verifications = 4, \
+    .max_login_attempts_per_minute = 10, \
+    .login_failure_window_ms = 60000, \
+    .max_login_delay_ms = 5000, \
+    .max_clusters = 32, \
+    .max_attributes_per_cluster = 64, \
+    .max_commands_per_cluster = 32, \
+    .max_application_methods = 32, \
+    .max_capabilities = 32, \
+}
+
+/**
  * @brief Managed Wi-Fi mode configuration (must not contain plaintext STA credentials).
  */
 typedef struct {
@@ -312,7 +350,7 @@ typedef struct {
     const char *device_hostname;        /**< Stable hostname (e.g., "esp-<factory-id>.local"), must match cert SAN */
     const uint8_t *initial_cert_pem;    /**< Factory/initial certificate chain in PEM format (NUL-terminated) */
     size_t initial_cert_pem_len;        /**< Certificate byte length including trailing NUL */
-    const uint8_t *initial_key_pem;     /**< Optional: initial private key in PEM; NULL if using hardware key/DS */
+    const uint8_t *initial_key_pem;     /**< Initial private key in PEM; may be NULL only if protected NVS already holds a rotated key */
     size_t initial_key_pem_len;         /**< Private key byte length */
     const char *storage_namespace;      /**< Protected NVS namespace for rotated certs and KDF credentials */
 } esp_cockpit_tls_config_t;
@@ -354,6 +392,7 @@ typedef struct {
         .ws_ping_interval_ms = 15000, \
         .ws_pong_timeout_ms = 10000, \
     }, \
+    .limits = ESP_COCKPIT_LIMITS_MINIMAL_DEFAULT(), \
 }
 
 /* ==========================================================================
@@ -449,6 +488,7 @@ esp_err_t esp_cockpit_unregister_event_handler(
 
 /**
  * @brief Report external network serviceability in EXTERNAL mode (idempotent, async dispatch).
+ * @note In multi-NIC setups, the app must report true only when the configured bind_if_key/bind_addr interface is ready.
  */
 esp_err_t esp_cockpit_set_external_network_ready(
     esp_cockpit_handle_t handle,
@@ -483,6 +523,8 @@ typedef struct {
 /**
  * @brief Open restricted local identity recovery channel when old HTTPS private key/cert is unusable.
  * @note Exposes only local CSR export and certificate import endpoints; never exposes RPC or collects recovery codes.
+ *       In EXTERNAL Wi-Fi mode, the application must pause its own STA/AP management before invoking this API;
+ *       returns ESP_ERR_NOT_SUPPORTED if SoftAP recovery capability is not compiled in.
  */
 esp_err_t esp_cockpit_open_identity_recovery_window(
     esp_cockpit_handle_t handle,
@@ -518,6 +560,7 @@ esp_err_t esp_cockpit_generate_csr(
 
 /**
  * @brief Validate and atomically switch to a newly signed device certificate chain.
+ * @note Callable in READY, PROVISIONING (recovery window), or STOPPED (factory provisioning) states.
  */
 esp_err_t esp_cockpit_import_certificate(
     esp_cockpit_handle_t handle,
@@ -588,22 +631,21 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 #endif
 ```
 
----
-
 ## 2. 全局前置条件、进程配额与内存所有权
 
 ### 2.1 全局基础设施前置条件
 
-ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
-
 1. **宿主应用准备全局设施**：调用 `esp_cockpit_start()` 前，宿主应用启动层必须已初始化 `nvs_flash_init()`、`esp_netif_init()` 及默认事件循环 `esp_event_loop_create_default()`。
 2. **禁止销毁共享设施**：组件仅向默认事件循环注册并按实例精确注销自身拥有的 `esp_event_handler_instance_t`，在 `stop()` 或 `del()` 时绝不销毁共享的默认事件循环、NVS 分区或外部网络接口（`esp_netif`）。
-3. **外部网络模式所有权（首版默认）**：当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口、不启停 DHCP 客户端、也不修改接口 IP/DNS 配置；当 `ready` 从 `true` 变为 `false` 时，仅关闭本组件管理的 HTTP/WSS 监听器与活动客户端会话。
+3. **外部网络模式与恢复 SoftAP 所有权**：
+   * 在常规运行下，当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口或修改接口 IP/DNS 配置；多网卡场景下应用仅在 `bind_if_key`/`bind_addr` 指定接口就绪后调用 `esp_cockpit_set_external_network_ready(handle, true)`。
+   * 若在 `EXTERNAL` Wi-Fi 模式下因证书过期或私钥损坏需调用 `esp_cockpit_open_identity_recovery_window()`，宿主应用**必须先暂停其自身的 Wi-Fi STA/AP 调度**再触发恢复窗口，并在收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后恢复网络管理；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
+4. **初始设备私钥规则**：`esp_cockpit_tls_config_t.initial_key_pem` 仅在受保护 NVS 命名空间中已存在轮换后的有效私钥时可传 `NULL`；首次出厂或恢复出厂后无轮换密钥时若传入 `NULL`，`esp_cockpit_start()` 将返回 `ESP_ERR_INVALID_ARG`。
 
 ### 2.2 进程级资源配额（原子保留与回滚）
 
 | 资源项 | 进程级上限（首版） | 保留与释放时机 | 冲突行为 |
-| :--- | :---: | :--- | :--- |
+| :--- | :--- | :--- | :--- |
 | **托管 Wi-Fi 模式实例** (`MANAGED_WIFI`) | **1 个** | `esp_cockpit_new()` 时原子检查并保留；仅当 `esp_cockpit_del()` 成功后释放（`stop()` 不释放） | 第二个托管实例创建直接返回 `ESP_ERR_INVALID_STATE` |
 | **活动 Web 服务监听实例** (`STARTING_WEB` / `READY`) | **1 个** | 状态机进入 `STARTING_WEB` 时原子申请；进入 `STOPPED` 或 `ERROR` 时释放 | 另一实例尝试启动服务时状态转入 `ERROR` 并派发事件；端口被外部服务占用时传播 `httpd` 绑定失败并回滚配额 |
 
@@ -618,8 +660,6 @@ ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
 | `esp_cockpit_write_fn` / `invoke_fn` 的输入 `value` / `arguments` | **组件拥有** | 仅在本次回调执行期间有效；应用若需异步保留必须自行深拷贝 | 组件单工作线程上下文 |
 | `esp_cockpit_attribute_changed()` 的路径标识指针 | **应用借用** | 仅在函数调用期间读取；组件返回后不再引用，支持应用传入栈上临时变量 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_event_handler_t` 的 `event` 指针 | **组件拥有** | 仅在回调执行期间有效，严禁保存指针供异步访问 | 组件生命周期控制任务 |
-
----
 
 ## 3. 生命周期状态机与物理安全窗口
 
@@ -665,22 +705,18 @@ ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
 ```
 
 **关键并发与重入约束**：
-* **推荐调用序列**：`new()` $\rightarrow$ `register_event_handler()` $\rightarrow$ `start()` $\rightarrow$ `[set_external_network_ready(true)]` $\rightarrow$ `stop()` $\rightarrow$ `del()`。
+
 * **递归调用防护**：严禁在 `read`、`write`、`invoke` 或 `event_handler` 回调内部同步调用 `esp_cockpit_stop()` 或 `esp_cockpit_del()`；若在回调内调用 `stop()`，组件必须立即返回 `ESP_ERR_INVALID_STATE` 以防止工作线程自锁。
 * **销毁前同步责任**：调用 `esp_cockpit_del()` 前，应用必须先使实例进入 `CREATED` 或 `STOPPED` 状态，并确保应用侧其他任务不再并发调用该句柄的任意 API。
 
 ### 3.2 物理安全窗口与端点暴露矩阵
 
-设备在运行期间可能处于以下四种安全操作窗口之一，组件按窗口状态严格隔离网络端点：
-
-| 安全窗口状态 | 触发条件 | 持续时间与关闭条件 | 开放的端点白名单 | 被拒绝端点的行为 |
+| 安全窗口状态 | 触发条件与生命周期状态 | 持续时间与关闭条件 | 开放的端点白名单 | 被拒绝端点的行为 |
 | :--- | :--- | :--- | :--- | :--- |
-| **常规运行窗口** | 管理员已初始化，且设备证书在可信时间下有效 | 持续有效直至证书过期、网络断开或恢复出厂 | 静态 WebUI、`POST /rpc`、`/rpc/ws`（所有业务 RPC 需有效会话 Cookie） | 未认证访问业务 RPC 返回 HTTP `401` |
-| **管理员初始化窗口** | 管理员未初始化时，物理按键调用 `esp_cockpit_open_init_window()` | 固定 **10 分钟**；首个客户端成功完成 `auth.initialize` 后原子关闭，或超时自动关闭 | 静态 WebUI、仅限 `auth.status`、`auth.initialize`、`auth.login` | 常规管理与业务 RPC 返回 `-32008` (`initialization_unavailable`) |
-| **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()` | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP | 仅限隔离强密码 SoftAP 上的 `GET /`、`/recovery/status`、`/recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
-| **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]` | 持续锁定直至通过本地恢复窗口导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
-
----
+| **常规运行窗口** | 管理员已初始化，且设备证书在可信时间下有效（`READY`） | 持续有效直至证书过期、网络断开或恢复出厂 | 静态 WebUI、`POST /rpc`、`/rpc/ws`（所有业务 RPC 需有效会话 Cookie） | 未认证访问业务 RPC 返回 HTTP `401` |
+| **管理员初始化窗口** | 管理员未初始化时，物理按键调用 `esp_cockpit_open_init_window()`（`READY`） | 固定 **10 分钟**；首个客户端成功完成 `auth.initialize` 后原子关闭，或超时自动关闭（密码不合规报错不关闭窗口） | 静态 WebUI、仅限 `auth.status`、`auth.initialize`、`auth.login` | 常规管理与业务 RPC 返回 `-32008` (`initialization_unavailable`) |
+| **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()`（切入 `PROVISIONING`） | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP 并切回原状态 | 仅限隔离强密码 SoftAP 上的 `GET /`、`/recovery/status`、`/recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
+| **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]`（生命周期保持 `READY`） | 持续锁定直至通过本地恢复窗口（或在 `STOPPED` 产线模式下调用 `import_certificate()`）导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
 
 ## 4. 执行上下文、回调调度与订阅刷新机制
 
@@ -688,7 +724,7 @@ ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
 
 * 每个运行中的 ESP-Cockpit 实例在 `start()` 时创建 **1 个**专属应用回调工作线程（`stop()` 时销毁），所有 `read`、`write` 与 `invoke` 回调均在该单线程上串行执行，不同回调之间绝不并发。
 * **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
-* **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（但多路径 `write` 允许部分成功，不提供事务回滚）。
+* **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（多路径 `write` 允许部分成功，不提供事务回滚）。
 * **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。
 
 ### 4.2 回调状态码映射规则
@@ -706,22 +742,15 @@ ESP-Cockpit 遵循**单一资源所有者（Single Resource Owner）**原则：
 1. **防死锁与合并刷新**：应用在自有锁保护下更新属性值与 `version` 并释放锁后，在任务上下文调用 `esp_cockpit_attribute_changed()`。该函数仅设置该路径对应的预留脏标记（Dirty Flag）并异步唤醒工作线程，**绝不在调用线程内同步执行 `read` 回调或网络 I/O**。
 2. **公平交替调度**：当普通 RPC 队列与待刷新属性标记同时存在时，工作线程每执行完 **1 条**普通 RPC 请求后，按轮转顺序处理 **1 个**待刷新属性路径，防止任一类负载饿死另一类。
 3. **只写属性与只取版本模式**：只写属性（`access == ESP_COCKPIT_ACCESS_WRITE`）在 `esp_cockpit_attribute_changed()` 中返回 `ESP_ERR_NOT_SUPPORTED`；但在处理 `esp_cockpit.read` 时，组件会以 `version_only = true` 调用其所属 Cluster 的 `read` 回调，应用须设置 `out->has_value = false` 并填充最新 `out->version`。若应用意外设置 `out->has_value = true`，组件将拦截该值并返回 `-32000` 以防敏感数据泄露。
-4. **刷新内部故障隔离（`ESP_FAIL`）**：若启动时预留的唤醒信号投递失败或内部状态机异常，刷新子系统进入故障态：
-   * `esp_cockpit_attribute_changed()` 立即返回 `ESP_FAIL`；
-   * 组件关闭受影响的 WebSocket 连接，后续新订阅请求直接拒绝并返回 `-32010`（`subscription_unavailable`）；
-   * 生命周期状态保持 `READY`（常规 HTTP RPC 仍可访问），应用可通过 `esp_cockpit_get_refresh_fault()` 查询具体原因，并通过完整的 `esp_cockpit_stop()` $\rightarrow$ `esp_cockpit_start()` 周期恢复服务。
-
----
+4. **刷新内部故障隔离（`ESP_FAIL`）**：若启动时预留的唤醒信号投递失败或内部状态机异常，刷新子系统进入故障态：`esp_cockpit_attribute_changed()` 立即返回 `ESP_FAIL`；组件关闭受影响的 WebSocket 连接，后续新订阅请求直接拒绝并返回 `-32010`（`subscription_unavailable`）；生命周期状态保持 `READY`，应用可通过 `esp_cockpit_get_refresh_fault()` 查询具体原因，并通过完整的 `esp_cockpit_stop()` $\rightarrow$ `esp_cockpit_start()` 周期恢复服务。
 
 ## 5. 公共 C API 标准错误码表
-
-除遵循 ESP-IDF 通用返回码语义外，组件在参数校验与生命周期边界严格执行以下返回顺序（以 `esp_cockpit_attribute_changed()` 为例按自上而下顺序检查）：
 
 | `esp_err_t` 返回值 | 触发条件与语义 |
 | :--- | :--- |
 | `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`limits` 包含 `0`；描述符列表非 `NULL + 0` 且数量为 `0`；路径标识符含非法字符或超长 |
 | `ESP_ERR_INVALID_STATE` | 实例未运行或正在停止时调用运行时 API；重复创建 `MANAGED_WIFI` 实例；在回调内递归调用 `stop()`；已初始化或未运行状态下调用 `open_init_window()`；操作无效/已终结的 `operation` 句柄；维护锁已被占用 |
-| `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI`）；对不可订阅属性调用 `attribute_changed()` |
+| `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI` 或恢复 SoftAP）；对不可订阅属性调用 `attribute_changed()` |
 | `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册 |
 | `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满 |
 | `ESP_FAIL` | 实例处于运行态，但订阅刷新子系统已发生内部故障（需调用 `get_refresh_fault()` 诊断） |

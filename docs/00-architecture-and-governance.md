@@ -4,7 +4,14 @@
 >
 > **文档定位**：本文档是 ESP-Cockpit 仓库文档体系的唯一导航与治理规则说明，同时沉淀系统分层架构、职责边界及核心架构决策记录（ADR）。本文不替代具体产品需求、冻结接口规范或硬件实测记录；任何规范性契约均以对应权威文档为唯一事实来源（SSOT）。
 
----
+## 0. 按角色快速导读矩阵
+
+| 你的角色 | 必读规范文档 | 关注重点 |
+| :--- | :--- | :--- |
+| **嵌入式固件 / 宿主应用开发** | `02-spec-c-api.md` + `03-spec-wire-protocol.md` | `esp_cockpit.h` 接口、生命周期状态机、内存所有权、单工作线程回调与错误码映射。 |
+| **Web 前端 / 构建工具开发** | `03-spec-wire-protocol.md` + `04-spec-webui.md` | JSON-RPC 方法契约、Cookie/CSRF 会话恢复、Schema 渲染、`-32003` 冲突合并与 `FEXTRA` 签名打包。 |
+| **产品经理 / 安全与合规评估** | `01-prd-v1-scope.md` + `05-plugins-and-roadmap.md` | 首版（v1.0）交付边界、组件 vs 厂商 PKI/运营责任划分、远期 OTA 与托管配网插件约束。 |
+| **QA 测试 / BSP 与发布负责人** | `01-prd-v1-scope.md` + `06-qa-and-support-matrix.md` | 5+5 并发压测基线、`limits` 实测阈值登记、浏览器信任矩阵（398 天规则）与白盒故障注入桩。 |
 
 ## 1. 文档地图与治理规则
 
@@ -22,17 +29,15 @@
 
 ### 1.2 仓库权威文档地图（7 份核心文档体系）
 
-仓库文档按“读者角色”与“生命周期阶段”划分为以下 7 份高内聚文档，每项主题仅由唯一文档承担权威定义：
-
 | 文档路径 | 状态 | 目标读者 | 唯一权威范围（SSOT） |
 | :--- | :--- | :--- | :--- |
-| **[00-architecture-and-governance.md](./00-architecture-and-governance.md)** | 治理与架构 | 全体研发与审阅者 | 文档地图、状态定义、冲突裁决、系统分层图、职责边界与架构决策记录（ADR）。 |
-| **[01-prd-v1-scope.md](./01-prd-v1-scope.md)** | 需求基线 | 产品、QA、硬件与合规 | 首版（v1.0）硬件范围、非目标（Non-Goals）、5+5 并发压测基准、信任责任划分与发布门槛。 |
-| **[02-spec-c-api.md](./02-spec-c-api.md)** | 冻结规范 | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
-| **[03-spec-wire-protocol.md](./03-spec-wire-protocol.md)** | 冻结规范 | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
-| **[04-spec-webui.md](./04-spec-webui.md)** | 冻结规范 | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
-| **[05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md)** | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
-| **[06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)** | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
+| [**00-architecture-and-governance.md**](./00-architecture-and-governance.md) | 治理与架构 | 全体研发与审阅者 | 文档地图、状态定义、冲突裁决、系统分层图、职责边界与架构决策记录（ADR）。 |
+| [**01-prd-v1-scope.md**](./01-prd-v1-scope.md) | 需求基线 | 产品、QA、硬件与合规 | 首版（v1.0）硬件范围、非目标（Non-Goals）、5+5 并发压测基准、信任责任划分与发布门槛。 |
+| [**02-spec-c-api.md**](./02-spec-c-api.md) | 冻结规范 | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
+| [**03-spec-wire-protocol.md**](./03-spec-wire-protocol.md) | 冻结规范 | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
+| [**04-spec-webui.md**](./04-spec-webui.md) | 冻结规范 | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
+| [**05-plugins-and-roadmap.md**](./05-plugins-and-roadmap.md) | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
+| [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
 
 ### 1.3 冲突裁决与变更规则
 
@@ -43,13 +48,9 @@
    * **公共 C API 版本（`ESP_COCKPIT_API_MAJOR`）**：在同一主版本内保持源码兼容；不承诺跨 ESP-IDF、工具链或构建配置的二进制 ABI 兼容。
 4. **证据红线**：在 `06-qa-and-support-matrix.md` 登记可复核的实测数据与不可变证据归档前，任何候选配置均不得宣称为“生产支持（Supported）”。
 
----
-
 ## 2. 系统分层架构与职责边界
 
 ### 2.1 逻辑分层架构
-
-ESP-Cockpit 采用前后端分离与插件化微内核架构。前端以自包含的单页 Gzip 资源包运行于浏览器；后端基于 ESP-IDF 网络服务提供传输安全、会话认证、JSON-RPC 分发与受限 Schema 注册表，通过有界队列与宿主应用解耦交互。
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -84,8 +85,6 @@ ESP-Cockpit 采用前后端分离与插件化微内核架构。前端以自包�
 
 ### 2.2 核心三方职责边界
 
-为防止组件越权接管宿主资源或将云端/工厂运营依赖耦合进嵌入式固件，系统严格划分以下三方职责：
-
 | 责任域 | ESP-Cockpit 组件（通用基础设施） | 宿主应用 / 平台集成层 | 产品厂商 / 制造商（运营与合规） |
 | :--- | :--- | :--- | :--- |
 | **全局基础设施** | 按实例注册/注销自身事件处理器；绝不销毁共享事件循环或 NVS。 | 初始化 `nvs_flash`、`esp_netif`、默认事件循环及板级硬件。 | — |
@@ -94,58 +93,19 @@ ESP-Cockpit 采用前后端分离与插件化微内核架构。前端以自包�
 | **设备身份与 PKI** | 提供 HTTPS/WSS 服务、本地私钥/CSR 生成（私钥永不导出）、证书链/SAN/有效期校验与原子切换。 | 注入初始设备证书/密钥存储与可信 UTC 时钟状态（SNTP/RTC）。 | 运营专用根/中间 CA、工厂 `factory-id` 绑定、根证书分发、标签指纹与恢复门户/RMA。 |
 | **安全访问与窗口** | 执行单管理员 KDF 认证、Cookie/CSRF/Origin 校验、限速、安全审计及物理安全窗口隔离。 | 检测物理按键/维护动作并调用 `open_init_window()` / `factory_reset()` 等抽象接口。 | 定义按键交互 UX、发布支持矩阵与法规（如 RED/EN 18031-1）符合性评估。 |
 
----
-
 ## 3. 核心架构决策记录（ADR）
 
-### ADR-01：控制面采用 JSON-RPC 2.0（HTTPS/WSS），大文件采用原生 HTTP 流
-
-* **背景**：嵌入式 Web Portal 同时包含高频小体积参数读写/状态推送，以及潜在的固件/点表大文件传输需求。
-* **决策**：
-  1. 控制与配置统一采用 **JSON-RPC 2.0 单条消息**，通过 `POST /rpc`（HTTPS）与 `/rpc/ws`（WSS）承载，共用同一套认证、授权、Schema 校验与路由分发核心。
-  2. 状态订阅统一绑定 WebSocket 连接；首版**不提供** JSON-RPC Batch 数组、SSE（Server-Sent Events）或通用 Webhook `callback_url`（避免 SSRF 与多路径状态管理复杂度）。
-  3. 未来启用 OTA 或大文件插件时，二进制字节流通过独立的原生 HTTP 流式端点传输，严禁编码进 JSON-RPC 消息。
-  4. 不预设二进制编码（如 CBOR）优于 JSON；仅在目标板实测证明 JSON 解析/带宽为关键瓶颈时再立项评估独立协议。
-
-### ADR-02：受 Matter 启发的四类交互模型（非 Matter 协议兼容）
-
-* **背景**：若为每个设备属性定义独立 RPC 方法，会导致方法爆炸与路由冗余；但完全实现 Matter 协议栈对轻量级 Web Portal 过重。
-* **决策**：
-  1. 借鉴 Matter Interaction Model 的操作抽象，将通用数据模型交互收敛为四类原语：**`Read`**（读取属性与版本）、**`Write`**（带 `expectedVersion` 乐观锁的属性写入）、**`Invoke`**（执行有明确输入/输出的命令，支持转为异步 `Operation`）和 **`Subscribe`**（建立与 WS 连接同生命周期的状态订阅）。
-  2. 通用路径交互与少量应用专用具名 RPC 并存，两者共用同一授权与校验引擎；严禁开放式隐式别名映射。
-  3. **合规声明边界**：ESP-Cockpit 使用自有 ASCII 字符串路径、受限标量 Schema 与 JSON 编码（而非 Matter TLV），**不声明 Matter 协议合规或 Matter 互操作性**；若未来需要对接 Matter 生态，须通过独立适配层实现。
-
-### ADR-03：应用命名空间与数据路径标识正交设计
-
-* **背景**：需要同时支持多应用/插件共存的方法归属隔离，以及设备内部层级化的功能寻址。
-* **决策**：
-  1. **数据路径标识（`endpoint/cluster` + `attribute`/`command`）**：使用小写 ASCII 字母、数字、下划线和连字符（禁止空白、控制字符与 Unicode）。`clusterId` 采用 `"endpoint/cluster"` 格式（如 `"room1/temperature"`）实现跨 Endpoint 消歧；同一 Cluster 内属性与命令共享局部名称空间且不得重名。
-  2. **应用命名空间（`namespace_id`）**：采用至少三段点分标签的小写 ASCII 反向域名风格字符串（如 `"com.acme.greenhouse"`，不执行 DNS 查询）。仅用于标记应用专用 RPC 方法、Capability ID 与业务错误码范围（`1..INT32_MAX`）的归属，**不嵌入数据路径中**。
-
-### ADR-04：单一资源所有者与互斥网络管理模式
-
-* **背景**：ESP-IDF 项目中，网络接口（Wi-Fi / Ethernet）可能由宿主应用已有网络管理器控制，也可能希望由 Portal 组件托管配网。
-* **决策**：
-  1. 每个实例在创建时必须显式且唯一地选择 **`EXTERNAL`（外部网络模式，首版默认）** 或 **`MANAGED_WIFI`（托管 Wi-Fi 模式）**，运行期不可切换。
-  2. Kconfig 仅控制能力是否编译进固件，不隐式决定实例模式；选择未编译能力时 `esp_cockpit_new()` 返回 `ESP_ERR_NOT_SUPPORTED`。
-  3. 组件观察网络就绪事件或接收 `esp_cockpit_set_external_network_ready()` 通知来自动启停 HTTPS/WSS 服务，但绝不越权修改非自身拥有的 `esp_netif` 或全局事件循环。
-
-### ADR-05：单工作线程串行调度与无状态持久化边界
-
-* **背景**：嵌入式 MCU 上多任务并发访问应用状态极易引发锁竞争，而组件替应用自动写 NVS 则会破坏应用的数据迁移与闪存磨损控制。
-* **决策**：
-  1. 每个运行实例拥有唯一的内部应用回调工作线程，所有 `read`、`write` 与 `invoke` 回调均在该单线程上按 FIFO 顺序串行执行，并与待刷新属性路径按“1 条 RPC + 1 个刷新路径”公平交替调度。
-  2. 组件核心**不自动将通用 Schema 属性写入 NVS**；`Write` 成功仅代表应用已接受状态变更，持久化策略（同步落盘或延迟写回状态呈现）及掉电迁移完全由宿主应用负责。
-
----
+* **ADR-01（控制面 JSON-RPC 2.0 + 大文件原生 HTTP 流）**：控制与配置采用 JSON-RPC 2.0 单条消息（`POST /rpc` 与 `/rpc/ws`），订阅绑定 WS 连接；首版不支持 Batch、SSE 或 Webhook `callback_url`。大文件/OTA 使用独立原生 HTTP 流；不预设 CBOR 优于 JSON。
+* **ADR-02（Matter-inspired 四类交互，非 Matter 兼容）**：采用 `Read`、`Write`（乐观锁 `expectedVersion`）、`Invoke`（支持异步 `Operation`）和 `Subscribe` 四类原语，与少量具名 RPC 并存。使用自有 ASCII 路径与 JSON 编码，不声明 Matter 协议合规或互操作性。
+* **ADR-03（应用命名空间与数据路径正交）**：`clusterId` 采用 `"endpoint/cluster"`（小写 ASCII、数字、`_`、`-`）；应用 `namespace_id` 采用三段以上点分小写 ASCII 反向域名（如 `"com.acme.greenhouse"`），仅标记方法、Capability ID 与业务错误码（`1..INT32_MAX`）归属，不嵌入数据路径。
+* **ADR-04（单一资源所有者与互斥网络模式）**：实例创建时显式二选一（`EXTERNAL` 或 `MANAGED_WIFI`），运行期不可切换。Kconfig 仅控制编译裁剪，不隐式选择实例模式。
+* **ADR-05（单工作线程串行与无状态持久化）**：每实例唯一工作线程按 FIFO 串行执行应用回调，并与待刷新属性路径 1:1 交替调度。组件不自动写 NVS 持久化业务属性，持久化策略与迁移由宿主应用负责。
 
 ## 4. 开放设计议题跟踪（Open Design Issues）
-
-本节集中跟踪尚未冻结的构建配置与远期可选模块设计项（已冻结的 C API 与线协议契约不再重开；硬件实测数值统一登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）：
 
 | 议题编号 | 所属模块 | 待决定设计事项 | 归口规范文档 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | **ODI-01** | 构建与前端注入 | 确定编译期应用替换默认前端资源包的 CMake 配置宏/Kconfig 选项名及构建期文件存在性校验脚本。 | [04-spec-webui.md](./04-spec-webui.md) | 待实现细化 |
-| **ODI-02** | Kconfig 依赖树 | 确定各可选模块（`ESP_COCKPIT_WIFI_PROVISIONING`、`ESP_COCKPIT_OTA` 等）及测试专用故障注入桩（Fault Injection Hooks）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md](./02-spec-c-api.md) | 待实现细化 |
-| **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举（遵循 `01-prd-v1-scope.md` 已定两阶段安全约束）。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
-| **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与 `debounced`/`immediate` 写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
+| **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（Fault Injection Hooks）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md](./02-spec-c-api.md) | 待实现细化 |
+| **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
+| **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
