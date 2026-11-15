@@ -14,10 +14,10 @@
 
 首版候选范围严格限定为 **ESP-IDF v6.1**、`esp32s31` target 与 **ESP32-S31-Function-CoreBoard-1**（ESP32-S31-WROOM-3 模组，16 MB Flash / 16 MB PSRAM）上的两条独立网络接口配置。两条配置必须分别完成全套验收：
 
-| 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM 配置 | 网络接口与驱动配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（构建/功能/安全/5+5） | 不可变证据归档链接 |
+| 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM/NVS 配置 | 网络接口与硬件引脚/天线配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（构建/功能/安全/5+5） | 不可变证据归档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 构建配置与可用量待测 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入） | TLS 后端、安全编译选项、Argon2id/PBKDF2 基准与成本参数待测 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
-| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 构建配置与可用量待测 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号与 MAC/PHY 驱动配置待记） | TLS 后端、安全编译选项、Argon2id/PBKDF2 基准与成本参数待测 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
 
 ## 2. 逐配置实测资源上限（`limits`）登记表
 
@@ -36,13 +36,13 @@
 | **认证与限速** | `maxConcurrentPasswordVerifications` / `maxQueuedPasswordVerifications` / `maxLoginAttemptsPerMinute` / `loginFailureWindowMs` / `maxLoginDelayMs` | 并发数 / 队列数 / 次每分 / 毫秒 | 待基于 KDF 基准确定 | 待基于 KDF 基准确定 |
 | **静态注册表** | `maxClusters` / `maxAttributesPerCluster` / `maxCommandsPerCluster` / `maxApplicationMethods` / `maxCapabilities` | 注册项数 | 待实测 | 待实测 |
 
-## 3. 浏览器信任与首次使用验收矩阵
+## 3. 浏览器信任、CSP 与首次使用验收矩阵
 
-首次使用流程要求用户从厂商 HTTPS 指南下载根证书、核对设备/包装标签上的根证书指纹并安装至系统/浏览器信任库后，无警告访问 `https://esp-<factory-id>.local`。
+首次使用流程要求用户从厂商 HTTPS 指南下载根证书、核对设备/包装标签上的根证书指纹并安装至系统/浏览器信任库后，无警告访问 `https://esp-<factory-id>.local`；同时浏览器必须无任何 CSP 拦截告警正常加载内联单页 WebUI。
 
 > **现代浏览器证书有效期合规红线**：Apple（iOS / iPadOS / macOS）与主流 Chromium 浏览器对私有/自建 PKI 签发的叶节点设备证书强制执行最长 **398 天**有效期限制；超过 398 天的设备证书即使已安装根证书也会被浏览器直接拒绝连接。产品 PKI 策略须遵守此上限并结合离线 CSR 轮换支撑长期运行。
 
-| 操作系统 / 浏览器组合 | 精确 OS Build / 浏览器版本 | 根证书安装与指纹核对步骤 | 证书链/SAN/有效期校验与初始化结果 | 测试日期 / 证据 / 状态 |
+| 操作系统 / 浏览器组合 | 精确 OS Build / 浏览器版本 | 根证书安装与指纹核对步骤 | 证书链/SAN/有效期校验、严格 CSP（无 `unsafe-inline` 报错）与初始化结果 | 测试日期 / 证据 / 状态 |
 | :--- | :--- | :--- | :--- | :--- |
 | **Windows / Microsoft Edge** | 待登记 | 待验证 | 未测 | **未验收** |
 | **Windows / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
@@ -57,12 +57,12 @@
 
 | 验收层级 | 验收项 | 责任角色 | 核心通过门槛 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换及无明文 HTTP 降级。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及无明文 HTTP 降级。 | **未验收** |
 | **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
-| **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖与恢复出厂擦除的掉电一致性；验证 Flash 前端资源包 `FEXTRA` 签名失败及 Zip-Bomb 超限时安全回退至内嵌前端。 | **未验收** |
-| **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（叶证书 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
-| **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
-| **产品试产门槛** (量产发布阻塞) | **远程恢复与 RMA 运营** | 产品 PKI / 客服负责人 | 验证一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废及遗失后的授权维修/RMA 闭环。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖与恢复出厂擦除的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败及 Zip-Bomb 超限时安全回退至内嵌前端，且下发的 CSP 哈希头在浏览器零报错通过。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（叶证书 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超 398 天设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、Encrypted NVS 已启用、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **按键 UX、远程恢复与 RMA/报废运营** | 产品 PKI / 客服负责人 | 验证单/多物理按键触发时序无误触；验证一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废、遗失后的授权维修/RMA 闭环及设备报废/二手流转时的密钥彻底销毁流程。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **根 CA 保护与法规合规结论** | 产品安全 / 法规负责人 | 根 CA 私钥离线保护与应急响应演练通过；出具书面法规（如 RED / EN 18031-1）适用性与符合性评估档案。 | **未验收** |
 
 ## 5. 测试架构与白盒故障注入桩（Fault Injection Hooks）
@@ -70,7 +70,8 @@
 ### 5.1 测试分层工具链
 
 * **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器、Schema 约束校验、版本冲突检测、密码规范化/拒绝列表、环形审计日志覆盖与 `FEXTRA` Gzip 签名/防炸弹解析。
-* **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手与 30 分钟持续负载）、会话超时/CSRF/Origin 渗透测试及冷启动/掉电恢复验证。
+* **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时/CSRF/Origin 渗透测试及冷启动/掉电恢复验证。
+* **浏览器端到端自动化测试**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、初始化/登录/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 
 ### 5.2 必需的白盒故障注入桩清单
 

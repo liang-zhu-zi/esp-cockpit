@@ -13,20 +13,20 @@
 
 ### 1.1 三级资源优先级与回退链
 
-ESP-Cockpit 前端以**自包含的单页 HTML（内联所有 JS/CSS/图标与离线 i18n 字典）**构建，并打包为单一 `.gz` 文件。设备运行时的加载优先级如下：
+ESP-Cockpit 前端以**自包含的单页 HTML（内联单一确定性 `<script>`、单一 `<style>`、内联 SVG 图标与离线 i18n 字典）**构建，并打包为带有 `FEXTRA` Manifest 的单一 `.gz` 文件。设备运行时的加载优先级如下：
 
 $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text{）} > \text{应用编译期嵌入资源} > \text{组件默认内置资源}$$
 
 * **构建期二选一注入（CMake / Kconfig 契约）**：
   * 组件提供 Kconfig 开关 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI`（`bool`，默认 `n`）及路径配置 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`（`string`，相对于工程根目录）；同时支持宿主应用在主工程 `CMakeLists.txt` 中设置缓存变量 `ESP_COCKPIT_CUSTOM_WEBUI_GZ`（优先级高于 Kconfig 路径）。
   * 当启用自定义编译期前端时，组件 `CMakeLists.txt` 仅通过 `target_add_binary_data` 嵌入应用指定的 `.gz` 文件，**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
-  * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空或前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`），构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
-  * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针，则运行时指针优先于构建期链接的默认资源。
+  * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空、前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`）或缺少合法 `FEXTRA` Manifest 头，构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
+  * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针（须为包含合法 `FEXTRA` Manifest 的单文件 `.gz`），则运行时指针优先于构建期链接的默认资源。
 * **运行时失败回退**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、解压防炸弹检查、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。
 
-### 1.2 单文件 Gzip `FEXTRA` Manifest 封装格式
+### 1.2 单文件 Gzip `FEXTRA` Manifest 封装与签名规范
 
-为确保 Flash 资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名与兼容版本元数据，前端构建工具必须将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）：
+为确保前端资源包既是标准的 RFC 1952 Gzip 流（可直接由 HTTP Server 零拷贝发送并附带 `Content-Encoding: gzip`），又能携带完整签名、兼容版本及 CSP 哈希元数据，前端构建工具必须为**所有层级的前端包（组件默认、应用内嵌与 Flash FS 更新包）**将固定结构的二进制 Manifest 写入 Gzip 头部的可选扩展字段 `FEXTRA`（`FLG.FEXTRA = 1`）：
 
 | 偏移 / 字段 | 长度 | 内容与校验规则 |
 | :--- | :--- | :--- |
@@ -36,13 +36,22 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 | `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
 | `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号 |
 | `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要 |
-| `signature` | 变长 | 使用产品发布私钥对上述所有元数据的非对称数字签名（对应 `bundle_pubkey_pem`） |
+| `script_sha256` | 32 字节 | HTML 中唯一内联 `<script>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联脚本时填全 `0`） |
+| `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`） |
+| `signature` | 变长 | 非对称数字签名（Flash FS 动态资源包必填；固件内嵌包可选） |
+
+**签名算法与验签覆盖范围（冻结契约）**：
+
+* **算法标准**：采用 **ECDSA-SHA256 on NIST P-256 (`prime256v1`)**，签名编码为标准 **ASN.1 DER** 格式；`bundle_pubkey_pem` 为对应的 SubjectPublicKeyInfo (`PEM`) 公钥。
+* **签名输入消息**：对 Manifest 中紧随 `LEN` 之后、签名字段之前的所有定长元数据字段按顺序拼接求 SHA-256 并签名，即：
+  $$\text{SignedPayload} = \texttt{magic}\,(4\text{B}) \parallel \texttt{protocol\_major}\,(2\text{B}) \parallel \texttt{bundle\_version}\,(4\text{B}) \parallel \texttt{uncompressed\_sha256}\,(32\text{B}) \parallel \texttt{script\_sha256}\,(32\text{B}) \parallel \texttt{style\_sha256}\,(32\text{B})$$
+  （总计精确 **106 字节**）。
 
 **原子更新、预验证与解压防炸弹（Zip Bomb）红线**：
 
-1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
+1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
 2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
-3. HTTP Server 必须在发送 `200 OK` 响应头前确认 Flash 文件可读且合法；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
+3. HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，并从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
 
 ## 2. 启动、能力发现与 Schema 加载状态机
 
@@ -105,7 +114,11 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ### 6.2 浏览器安全存储与 CSP
 
 * **零 Web Storage 原则**：会话凭据完全由 `HttpOnly; Secure; SameSite=Strict` Cookie 承载；`csrfToken` **仅允许保存在 JS 运行时内存变量中**，严禁写入 `localStorage`、`sessionStorage` 或 URL 查询参数。
-* **严格 CSP 策略**：构建产物必须兼容 `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss:; object-src 'none'; base-uri 'none'`，禁止 `eval()`、内联 `<script>` 及任何第三方 CDN。
+* **基于哈希白名单的严格 CSP 策略**：为兼顾单文件零额外往返与防 XSS 注入，构建产物须将所有 JS 与 CSS 分别打包进单页 HTML 内的**唯一 `<script>`** 与**唯一 `<style>`** 标签中，并在 `FEXTRA` Manifest 写入其 Base64 编码的 SHA-256 摘要。HTTP Server 在下发单页 HTML 时动态设置严格哈希白名单策略（严禁使用 `'unsafe-inline'`）：
+  ```http
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-<BASE64_SCRIPT_SHA256>'; style-src 'sha256-<BASE64_STYLE_SHA256>'; img-src 'self' data:; connect-src 'self' wss:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+  ```
+  构建产物严禁使用 `eval()`、`new Function()`、内联事件属性（如 `onclick="..."`）、内联 `style="..."` 属性及任何第三方 CDN。
 * **密码管理器友好**：登录与改密表单必须正确设置 `autocomplete="current-password"` 与 `autocomplete="new-password"`，严禁禁用粘贴或自动填充。
 
 ### 6.3 WCAG 2.2 AA 无障碍实现细则

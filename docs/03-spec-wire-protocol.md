@@ -18,7 +18,7 @@
 | :--- | :--- | :--- | :--- |
 | **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type: application/json; charset=utf-8`） | 强制 HTTPS；校验会话 Cookie、精确 `Origin`；除只读查询及登录/初始化外强制校验 `X-CSRF-Token` |
 | **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应及服务端主动 Notification | 强制 WSS；Handshake 校验会话 Cookie 与精确 `Origin`；服务端保活 Ping/Pong 不续期管理员会话 |
-| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期） |
+| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期）；附带基于 Manifest 哈希的严格 `Content-Security-Policy` 响应头 |
 | **受限本地身份恢复** | `GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 SoftAP 窗口期内开放；窗口期内关闭 `/rpc` 与 `/rpc/ws` |
 
 ### 1.2 JSON-RPC 2.0 信封与严格校验规则
@@ -40,7 +40,9 @@
   * 设备不设用户名、访客或角色（RBAC），全局仅有一个本地管理员身份，允许建立多个并发会话；不内置共享默认密码。
   * 未初始化的设备拒绝任何常规管理与业务 RPC（返回 `-32008` `initialization_unavailable`）。物理按键开启初始化窗口后持续 **10 分钟**，期间仅开放 `auth.status`、`auth.initialize` 与 `auth.login`。
   * 窗口期内仅允许**首个合法客户端**原子完成 `esp_cockpit.auth.initialize`，成功后窗口立即关闭；**若因密码不符合强度/拒绝列表规范而初始化失败，窗口保持开放直至超时或某次调用成功**。
-* **密码规范化与强度规则**：`auth.initialize`、`auth.login` 与 `auth.password.change` 的新密码在去除首尾 ASCII 空格（`0x20`）后，必须为 **12–128 字节**可打印 ASCII 字符（保留内部空格，拒绝控制字符，超限明确报错不截断），且不得命中固件内置离线弱密码拒绝列表。
+* **密码规范化、KDF 存储与强度规则**：
+  * `auth.initialize`、`auth.login` 与 `auth.password.change` 的新密码在去除首尾 ASCII 空格（`0x20`）后，必须为 **12–128 字节**可打印 ASCII 字符（保留内部空格，拒绝控制字符，超限明确报错不截断），且不得命中固件内置离线弱密码拒绝列表。
+  * 密码存储必须采用带版本头的结构化记录（包含算法标识、16 字节 CSPRNG 随机盐值与成本参数）：首版默认采用 **PBKDF2-HMAC-SHA-256**（最低迭代次数下限 $\ge 100,000$，实机校准参数登记于 `06-qa-and-support-matrix.md`），亦可启用 **Argon2id**（内存工作区须分配于外部 PSRAM）；版本头保证后续固件升级平滑兼容既有管理员凭据。
 * **抗暴力破解与 KDF 保护**：在执行高成本密码 KDF 前实施全局限速与并发/排队准入限制；准入拒绝在预分发层直接返回 HTTP `429`（不消耗 KDF 资源）；已分发后的速率限制返回 `-32007`；失败登录采用渐进式延迟，但**绝不永久锁定**唯一管理员。
 * **Cookie、Origin 与 CSRF 规则**：
   * 登录或初始化成功时旋转会话 ID，下发 host-only Cookie `esp_cockpit_session`（`Path=/; Secure; HttpOnly; SameSite=Strict`），并在 `result.csrfToken` 返回 CSRF 令牌（前端仅保存在 JS 内存变量中，禁止写入 Web Storage）。
@@ -67,15 +69,15 @@
 | `esp_cockpit.write` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"items": [{"path": {...}, "value": any, "expectedVersion": string}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.invoke` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
 | `<app_namespace>.<method>` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | 命名参数对象 `{...}` | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
-| `esp_cockpit.operation.get` | 有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code", "message"}}` |
-| `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": string}]}` |
+| `esp_cockpit.operation.get` | 有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": "message"}}` |
+| `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": "0"}]}` |
 | `esp_cockpit.unsubscribe` | 仅限 WSS 会话 | `{"subscriptionId": string}` | `{"removed": boolean}`（不存在或已终止返回 `removed: false`） |
 
 **核心语义补充**：
 
 * **只写属性读取**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径则整条拒绝）。
 * **服务端推送 Notification（无 `id`，仅限 WSS）**：
-  * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`sequence` 从 `"1"` 递增，跳号表示服务端合并了中间更新，客户端按数值比较应用最新值）。
+  * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`esp_cockpit.subscribe` 初始快照响应中每个路径的 `sequence` 固定为 `"0"`；后续变更推送的 `sequence` 从 `"1"` 开始单调递增，跳号表示服务端合并了中间更新，客户端按 `BigInt` 数值比较仅应用 `newSeq > lastSeq` 的最新值）。
   * `esp_cockpit.subscription.terminated`：`params: {"subscriptionId": string, "reason": "resource_limit" | "read_failed"}`。
 
 ### 3.2 Schema 条目字段规范

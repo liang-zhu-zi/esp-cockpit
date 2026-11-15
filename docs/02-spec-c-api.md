@@ -158,6 +158,76 @@ typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
     .label = (_label), \
 }
 
+/**
+ * @brief Convenience initializers for command/method arguments and return results.
+ */
+#define ESP_COCKPIT_RESULT_VOID() { \
+    .type = ESP_COCKPIT_VALUE_NULL, \
+    .access = 0, \
+    .required = true, \
+    .nullable = true, \
+}
+
+#define ESP_COCKPIT_ARG_BOOL(_id, _required, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_BOOL, \
+    .access = 0, \
+    .required = (_required), \
+    .nullable = false, \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ARG_INT32(_id, _required, _min, _max, _unit, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_INT32, \
+    .access = 0, \
+    .required = (_required), \
+    .nullable = false, \
+    .has_minimum = true, \
+    .has_maximum = true, \
+    .int32_min = (_min), \
+    .int32_max = (_max), \
+    .unit = (_unit), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ARG_DOUBLE(_id, _required, _min, _max, _unit, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_DOUBLE, \
+    .access = 0, \
+    .required = (_required), \
+    .nullable = false, \
+    .has_minimum = true, \
+    .has_maximum = true, \
+    .number_min = (_min), \
+    .number_max = (_max), \
+    .unit = (_unit), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ARG_STRING(_id, _required, _max_bytes, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_STRING, \
+    .access = 0, \
+    .required = (_required), \
+    .nullable = false, \
+    .max_bytes = (_max_bytes), \
+    .label = (_label), \
+}
+
+#define ESP_COCKPIT_ARG_ENUM(_id, _required, _values, _labels, _count, _label) { \
+    .id = (_id), \
+    .type = ESP_COCKPIT_VALUE_STRING, \
+    .access = 0, \
+    .required = (_required), \
+    .nullable = false, \
+    .enum_values = (_values), \
+    .enum_value_count = (_count), \
+    .enum_labels = (_labels), \
+    .enum_label_count = ((_labels) != NULL ? (_count) : 0), \
+    .label = (_label), \
+}
+
 typedef struct {
     const char *id;
     bool present;                   /* Always true for declared required arguments */
@@ -426,7 +496,7 @@ typedef struct {
     const uint8_t *app_embedded_gz;     /**< Optional: app-embedded single-page gzip asset (overrides default) */
     size_t app_embedded_gz_len;         /**< App-embedded asset byte length */
     const char *fs_bundle_path;         /**< Optional: Flash FS runtime bundle path (e.g., "/spiffs/webui.gz") */
-    const uint8_t *bundle_pubkey_pem;   /**< Optional: product public key PEM to verify FEXTRA manifest signature */
+    const uint8_t *bundle_pubkey_pem;   /**< Optional: product public key PEM (NIST P-256) to verify FEXTRA manifest signature */
     size_t bundle_pubkey_pem_len;       /**< Public key byte length */
     size_t max_uncompressed_bytes;      /**< Hard decompression budget for Flash FS gzip bundle (default: 2097152) */
 } esp_cockpit_frontend_config_t;
@@ -486,8 +556,6 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle);
  */
 esp_err_t esp_cockpit_attribute_changed(
     esp_cockpit_handle_t handle,
-    // const char *endpoint_id,
-    // size_t endpoint_id_len,
     const char *cluster_id,
     size_t cluster_id_len,
     const char *attribute_id,
@@ -523,6 +591,7 @@ typedef enum {
     ESP_COCKPIT_EVENT_REFRESH_FAULT,            /**< Internal subscription refresh fault occurred */
     ESP_COCKPIT_EVENT_ADMIN_INITIALIZED,        /**< First local administrator credential created */
     ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED,  /**< Local user data and admin credentials wiped */
+    ESP_COCKPIT_EVENT_CERT_EXPIRED,             /**< Active certificate expired under trusted UTC; regular HTTPS locked */
 } esp_cockpit_event_id_t;
 
 typedef struct {
@@ -594,7 +663,7 @@ typedef struct {
 /**
  * @brief Open restricted local identity recovery channel when old HTTPS private key/cert is unusable.
  * @note Exposes only local CSR export and certificate import endpoints; never exposes RPC or collects recovery codes.
- *       In EXTERNAL Wi-Fi mode, the application must pause its own STA/AP management before invoking this API;
+ *       In EXTERNAL Wi-Fi mode, the application must stop its own Wi-Fi driver/netif usage before invoking this API;
  *       returns ESP_ERR_NOT_SUPPORTED if SoftAP recovery capability is not compiled in.
  */
 esp_err_t esp_cockpit_open_identity_recovery_window(
@@ -689,7 +758,7 @@ esp_err_t esp_cockpit_audit_read(
     uint64_t *out_dropped);
 
 /**
- * @brief Acquire device-wide maintenance mutex (shared with OTA; fails immediately with ESP_ERR_INVALID_STATE if busy).
+ * @brief Acquire device-wide maintenance mutex (shared with OTA, cert rotation, and factory reset; fails immediately with ESP_ERR_INVALID_STATE if busy).
  */
 esp_err_t esp_cockpit_maintenance_lock_acquire(esp_cockpit_handle_t handle);
 
@@ -707,11 +776,11 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 
 ### 2.1 全局基础设施前置条件
 
-1. **宿主应用准备全局设施**：调用 `esp_cockpit_start()` 前，宿主应用启动层必须已初始化 `nvs_flash_init()`、`esp_netif_init()` 及默认事件循环 `esp_event_loop_create_default()`。
+1. **宿主应用准备全局设施**：调用 `esp_cockpit_start()` 前，宿主应用启动层必须已初始化安全加密 NVS（生产部署须启用 `CONFIG_NVS_ENCRYPTION` 并通过 `nvs_flash_secure_init()` 初始化，确保 `tls.storage_namespace` 中的轮换私钥与 KDF 凭据加密落盘）、`esp_netif_init()` 及默认事件循环 `esp_event_loop_create_default()`。
 2. **禁止销毁共享设施**：组件仅向默认事件循环注册并按实例精确注销自身拥有的 `esp_event_handler_instance_t`，在 `stop()` 或 `del()` 时绝不销毁共享的默认事件循环、NVS 分区或外部网络接口（`esp_netif`）。
-3. **外部网络模式与恢复 SoftAP 所有权**：
+3. **外部网络模式与恢复 SoftAP 所有权契约**：
    * 在常规运行下，当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口或修改接口 IP/DNS 配置；多网卡场景下应用仅在 `bind_if_key`/`bind_addr` 指定接口就绪后调用 `esp_cockpit_set_external_network_ready(handle, true)`。
-   * 若在 `EXTERNAL` Wi-Fi 模式下因证书过期或私钥损坏需调用 `esp_cockpit_open_identity_recovery_window()`，宿主应用**必须先暂停其自身的 Wi-Fi STA/AP 调度**再触发恢复窗口，并在收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后恢复网络管理；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
+   * 当编译启用 `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=y` 且触发 `esp_cockpit_open_identity_recovery_window()` 时，组件将临时创建独立的隔离 SoftAP `esp_netif`（绑定专属接口键 `"esp_cockpit_rec_ap"` 与隔离网段 `192.168.4.1/24`）并在窗口关闭时精确销毁该 `esp_netif` 与停止 AP。若宿主应用在 `EXTERNAL` 模式下自身也使用板载 Wi-Fi，应用在调用 `open_identity_recovery_window()` 前**必须先停止并注销其自身的 `WIFI_IF_AP`（若存在）及 STA 连接活动**，待收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后再恢复自身 Wi-Fi 调度；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
 4. **初始设备私钥规则**：`esp_cockpit_tls_config_t.initial_key_pem` 仅在受保护 NVS 命名空间中已存在轮换后的有效私钥时可传 `NULL`；首次出厂或恢复出厂后无轮换密钥时若传入 `NULL`，`esp_cockpit_start()` 将返回 `ESP_ERR_INVALID_ARG`。
 
 ### 2.2 进程级资源配额（原子保留与回滚）
@@ -720,6 +789,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- |
 | **托管 Wi-Fi 模式实例** (`MANAGED_WIFI`) | **1 个** | `esp_cockpit_new()` 时原子检查并保留；仅当 `esp_cockpit_del()` 成功后释放（`stop()` 不释放） | 第二个托管实例创建直接返回 `ESP_ERR_INVALID_STATE` |
 | **活动 Web 服务监听实例** (`STARTING_WEB` / `READY`) | **1 个** | 状态机进入 `STARTING_WEB` 时原子申请；进入 `STOPPED` 或 `ERROR` 时释放 | 另一实例尝试启动服务时状态转入 `ERROR` 并派发事件；端口被外部服务占用时传播 `httpd` 绑定失败并回滚配额 |
+| **设备级维护互斥锁**（`maintenance_lock`） | **1 个** | `esp_cockpit_maintenance_lock_acquire()` 显式获取，或由 `import_certificate()` / `factory_reset()` / Flash 前端包写入在执行期间内部自动获取并释放 | 任一路径占用期间，其他并发维护请求立即失败并返回 `ESP_ERR_INVALID_STATE` / `-32006` (`busy`)，防止并发 NVS/Flash 写入冲突 |
 
 ### 2.3 内存所有权与指针生命周期矩阵
 
@@ -788,14 +858,17 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | **常规运行窗口** | 管理员已初始化，且设备证书在可信时间下有效（`READY`） | 持续有效直至证书过期、网络断开或恢复出厂 | 静态 WebUI、`POST /rpc`、`/rpc/ws`（所有业务 RPC 需有效会话 Cookie） | 未认证访问业务 RPC 返回 HTTP `401` |
 | **管理员初始化窗口** | 管理员未初始化时，物理按键调用 `esp_cockpit_open_init_window()`（`READY`） | 固定 **10 分钟**；首个客户端成功完成 `auth.initialize` 后原子关闭，或超时自动关闭（密码不合规报错不关闭窗口） | 静态 WebUI、仅限 `auth.status`、`auth.initialize`、`auth.login` | 常规管理与业务 RPC 返回 `-32008` (`initialization_unavailable`) |
 | **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()`（切入 `PROVISIONING`） | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP 并切回原状态 | 仅限隔离强密码 SoftAP 上的 `GET /`、`/recovery/status`、`/recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
-| **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]`（生命周期保持 `READY`） | 持续锁定直至通过本地恢复窗口（或在 `STOPPED` 产线模式下调用 `import_certificate()`）导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
+| **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]`（生命周期保持 `READY` 并派发 `ESP_COCKPIT_EVENT_CERT_EXPIRED`） | 持续锁定直至通过本地恢复窗口（或在 `STOPPED` 产线模式下调用 `import_certificate()`）导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
 
 ## 4. 执行上下文、回调调度与订阅刷新机制
 
-### 4.1 单工作线程串行调度模型
+### 4.1 单工作线程串行调度与锁层级规范
 
-* 每个运行中的 ESP-Cockpit 实例在 `start()` 时创建 **1 个**专属应用回调工作线程（`stop()` 时销毁），所有 `read`、`write` 与 `invoke` 回调均在该单线程上串行执行，不同回调之间绝不并发。
-* **KDF 认证与业务回调线程隔离**：密码 KDF 计算在网络请求处理上下文（受 `max_concurrent_password_verifications` 信号量限制）中执行，**绝不占⽤**上述应用回调工作线程，避免慢速 KDF 阻塞常规 `read`/`write`/`invoke` 业务请求。
+* **单工作线程隔离**：每个运行中的 ESP-Cockpit 实例在 `start()` 时创建 **1 个**专属应用回调工作线程（`stop()` 时销毁），所有 `read`、`write` 与 `invoke` 回调均在该单线程上串行执行，不同回调之间绝不并发。
+* **锁层级规范（防止 AB-BA 死锁）**：
+  1. 组件保证在调用任何应用回调（`read`、`write`、`invoke`、`event_handler`）前已释放所有内部互斥锁。
+  2. 宿主应用在 `read`/`write`/`invoke` 回调内部可安全获取自身业务锁；但**严禁在持有应用业务锁期间调用任何同步获取组件内部锁的 `esp_cockpit_*` API**（必须先释放业务锁，再调用 `esp_cockpit_attribute_changed()` 或 `esp_cockpit_operation_*()`）。
+* **KDF 与 TLS 内存/线程隔离**：密码 KDF 计算在网络请求处理上下文（受 `max_concurrent_password_verifications` 信号量限制）中执行，**绝不占用**上述应用回调工作线程；在启用 PSRAM 的硬件上，大尺寸 TLS 缓冲区与 KDF 工作区优先从外部 PSRAM 分配，避免挤占内部 SRAM 引发 Wi-Fi/DMA 异常。
 * **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
 * **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（多路径 `write` 允许部分成功，不提供事务回滚）。
 * **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。
