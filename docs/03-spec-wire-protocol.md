@@ -19,7 +19,7 @@
 | **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type: application/json; charset=utf-8`） | 强制 HTTPS；校验会话 Cookie、精确 `Origin`；除只读查询及登录/初始化外强制校验 `X-CSRF-Token`；响应附带 `Cache-Control: no-store` |
 | **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应及服务端主动 Notification | 强制 WSS；Handshake 校验会话 Cookie 与精确 `Origin`；服务端保活 Ping/Pong 不续期管理员会话；关联会话过期时服务端立即关闭连接（Close Code `4401`） |
 | **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期）；附带基于 Manifest 哈希的严格 `Content-Security-Policy` 响应头，以及 `Cache-Control: no-cache` + `ETag`（取 `uncompressed_sha256` Hex 摘要） |
-| **受限本地身份恢复** | `GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 SoftAP 窗口期内开放；窗口期内关闭 `/rpc` 与 `/rpc/ws`；动态端点附带 `Cache-Control: no-store` |
+| **受限本地身份恢复** | `http://192.168.4.1`（80 端口）：`GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 WPA2-PSK SoftAP 窗口期内开放（独立于常规管理面 HTTPS/HSTS，不属于明文降级）；窗口期内卸载 `/rpc` 与 `/rpc/ws`；动态端点附带 `Cache-Control: no-store` |
 
 ### 1.2 JSON-RPC 2.0 信封与严格校验规则
 
@@ -48,7 +48,7 @@
 * **Cookie、Origin 与 CSRF 规则**：
   * 登录或初始化成功时旋转会话 ID，下发 host-only Cookie `esp_cockpit_session`（`Path=/; Secure; HttpOnly; SameSite=Strict`），并在 `result.csrfToken` 返回 CSRF 令牌（前端仅保存在 JS 内存变量中，禁止写入 Web Storage）。
   * **所有**浏览器 HTTP 请求（含只读查询）与 WebSocket 握手均须精确校验 `Origin`（不匹配返回 HTTP `403`）。除 `auth.status`、`auth.initialize`、`auth.login` 及只读查询方法外，所有状态变更 HTTP `POST /rpc` 请求**必须**携带匹配的 `X-CSRF-Token` 请求头。
-  * 会话仅存 RAM（重启即失效），在**空闲 30 分钟**或**绝对存续 24 小时**后失效。仅成功的用户发起 RPC 业务/操作请求重置空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。
+  * 会话仅存 RAM（重启即失效），受 `limits.maxSessions`（默认 `8`）有界限制；满载时合法新登录按 LRU 淘汰最久未活跃会话，以 `4401` 断开其关联 WSS 连接并记入 `session_revoked` 审计事件。会话在**空闲 30 分钟**或**绝对存续 24 小时**后失效。仅成功的用户发起 RPC 业务/操作请求重置空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。
   * **会话失效时的 WSS 主动断连**：一旦某会话触发 30 分钟空闲超时、24 小时绝对上限、改密或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
 
 ## 3. 核心 JSON-RPC 方法与通知契约
@@ -71,7 +71,7 @@
 | `esp_cockpit.write` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"items": [{"path": {...}, "value": any, "expectedVersion": string}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.invoke` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
 | `<app_namespace>.<method>` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | 命名参数对象 `{...}` | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
-| `esp_cockpit.operation.get` | 有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": "message"}}` |
+| `esp_cockpit.operation.get` | 有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}` |
 | `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": "0"}]}` |
 | `esp_cockpit.unsubscribe` | 仅限 WSS 会话 | `{"subscriptionId": string}` | `{"removed": boolean}`（不存在或已终止返回 `removed: false`） |
 
@@ -95,22 +95,22 @@
 | :--- | :--- | :--- | :--- |
 | `esp_cockpit.cert.info.get` | 有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"subjectCn": string, "sanDns": string, "notBeforeUnix": string, "notAfterUnix": string, "timeTrusted": boolean, "isExpired": boolean, "expiryWarning": boolean, "hasPendingCsr": boolean}`（依据 `tls.expiry_warning_days` 计算；`timeTrusted=false` 时 `isExpired` 与 `expiryWarning` 恒为 `false`） |
 | `esp_cockpit.cert.csr.generate` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | 省略或 `{}` | `{"csrPem": string, "hasPendingCsr": true}`（设备本地生成私钥且永不导出；重复生成覆盖旧未消费 CSR，不影响当前活动证书） |
-| `esp_cockpit.cert.import` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"certPem": string}` | `{"imported": true, "notBeforeUnix": string, "notAfterUnix": string}`（校验链、SAN、ServerAuth EKU、有效期及公钥匹配，失败返回 `-32012` 并保留旧证书） |
+| `esp_cockpit.cert.import` | 有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"certPem": string}` | `{"imported": true, "notBeforeUnix": string, "notAfterUnix": string}`（依据 `ca_bundle_pem` 校验信任链、SAN、ServerAuth EKU、公钥匹配及 `notAfter > notBefore`；`timeTrusted=false` 时跳过当前时钟比对，设备端不硬性拒绝超过 398 天的叶证书；失败返回 `-32012` 并保留旧证书；响应刷出后立即短暂重载 HTTPS/WSS 监听上下文使新证书即时生效） |
 | `esp_cockpit.audit.list` | 有效会话 Cookie + `Origin`（免 CSRF） | `{"startSeq"?: string, "limit": integer}` | `{"items": [{"recordSeq": string, "bootId": string, "uptimeMs": string, "utcTimestamp": string \| null, "timeValid": boolean, "actor": "admin" \| "unauthenticated", "eventType": string, "count": integer}], "nextStartSeq": string \| null, "droppedCount": string}` |
 
-* **审计隐私与事件枚举**：`eventType` 固定为 `"init"`、`"login_success"`、`"login_failure"`、`"logout"`、`"password_changed"`、`"session_revoked"`、`"cert_rotated"`、`"recovery_window"`、`"factory_reset"`。严禁记录密码、恢复码、Token、Wi-Fi 凭据或客户端 IP；恢复出厂后清空旧日志并写入首条 `"factory_reset"`。
+* **审计隐私与事件枚举**：`eventType` 固定为 `"init"`、`"login_success"`、`"login_failure"`、`"logout"`、`"password_changed"`、`"session_revoked"`、`"cert_rotated"`、`"recovery_window"`、`"factory_reset"`。严禁记录密码、恢复码、Token、Wi-Fi 凭据或客户端 IP；恢复出厂后清空旧日志并写入首条 `"factory_reset"`。审计日志持久化于 Encrypted NVS（`tls.storage_namespace`，默认 64 条环形槽位）；高危状态变更事件立即落盘，连续 `login_failure` 首条落盘后按 60 秒窗口在 RAM 聚合 `count` 写回以防止 Flash 磨损。
 
 ## 5. 受限本地身份恢复通道 HTTP 端点契约
 
-当旧设备私钥丢失或证书已过期导致常规 HTTPS 不可用时，物理按键触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP（接入凭据由宿主应用传入该设备专属的 `recovery_ap_password`，本地恢复通道本身不采集远程恢复码）。窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
+当旧设备私钥丢失或证书已过期导致常规 HTTPS 不可用时，物理按键触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP（接入凭据由宿主应用传入该设备专属的 `recovery_ap_password`，本地恢复通道本身不采集远程恢复码）。为避免过期/自签证书阻断恢复流程，该隔离恢复通道明确使用 **`http://192.168.4.1`（80 端口）**（由每台设备高熵 WPA2-PSK 密码与仅限 CSR/证书交换的最小界面保护，独立于常规管理面 HTTPS/HSTS，绝不构成常规管理面明文降级）。窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（所有 `POST /recovery/*` 强制校验精确 `Origin: http://192.168.4.1`；响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
 
 | 方法与路径 | 请求要求 | 成功响应 | 行为与隔离约束 |
 | :--- | :--- | :--- | :--- |
 | `GET /` | 无请求体 | `200 OK` (`text/html; charset=utf-8`) | 返回固件内置极简本地恢复单页（仅含 CSR 下载与证书上传）。 |
 | `GET /recovery/status` | 无请求体 | `200 OK` (`application/json`) | `{"active": true, "remainingSeconds": integer, "hasPendingCsr": boolean, "deviceHostname": string}`。 |
-| `POST /recovery/csr` | 空对象 `{}` + 校验 `Origin` | `200 OK` (`application/x-pem-file`) | 幂等生成/返回待轮换 PKCS#10 CSR（附带 `Content-Disposition: attachment; filename="device.csr"`）。 |
-| `POST /recovery/cert` | `application/x-pem-file` 或 `{"certPem": "..."}` + `Origin` | `200 OK` (`{"imported": true}`) | 执行完整链/SAN/EKU/有效期/公钥校验；校验失败返回 HTTP `422`，成功后原子切换并在发送响应后立即关闭恢复窗口与 SoftAP。 |
-| `POST /recovery/cancel` | 空对象 `{}` + 校验 `Origin` | `200 OK` (`{"closed": true}`) | 手动提前关闭恢复窗口并退出恢复模式。 |
+| `POST /recovery/csr` | 空对象 `{}` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`application/x-pem-file`) | 幂等生成/返回待轮换 PKCS#10 CSR（附带 `Content-Disposition: attachment; filename="device.csr"`）。 |
+| `POST /recovery/cert` | `application/x-pem-file` 或 `{"certPem": "..."}` + `Origin: http://192.168.4.1` | `200 OK` (`{"imported": true}`) | 依据 `ca_bundle_pem` 执行完整链/SAN/EKU/公钥与 `notAfter > notBefore` 校验（`trusted_utc=false` 时跳过当前时间比对）；校验失败返回 HTTP `422`，成功后原子切换并在发送响应后立即关闭恢复窗口与 SoftAP。 |
+| `POST /recovery/cancel` | 空对象 `{}` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`{"closed": true}`) | 手动提前关闭恢复窗口并退出恢复模式。 |
 
 ## 6. 统一错误码与 HTTP 状态映射总表
 
@@ -119,7 +119,7 @@
 | HTTP 状态码 | 适用场景 | 响应体约定 |
 | :--- | :--- | :--- |
 | `200 OK` | 所有已进入 JSON-RPC 分发的常规请求（含协议错误与业务错误），以及恢复端点成功响应 | 常规 RPC 返回标准 JSON-RPC `result` 或 `error` 信封 |
-| `304 Not Modified` | 静态前端资源 `GET /` 请求的 `If-None-Match` 命中当前生效资源包的 `ETag`（`uncompressed_sha256`） | 空响应体，附带 `Cache-Control: no-cache` 与 `ETag` |
+| `304 Not Modified` | 静态前端资源 `GET /` 请求的 `If-None-Match` 命中当前生效资源包的 `ETag`（`uncompressed_sha256`） | 空响应体，附带 `Cache-Control: no-cache`、`ETag` 及完整 `Content-Security-Policy` 哈希白名单头 |
 | `400` / `405` / `415` | 非法 HTTP 报文、不支持的 HTTP 方法（如 `GET /rpc`）或错误的 `Content-Type` | 不分发 RPC；恢复端点返回 `{"error": "...", "message": "..."}` |
 | `401 Unauthorized` | 常规管理 RPC 或 WS Upgrade 缺少有效 `esp_cockpit_session` Cookie | 不分发 RPC |
 | `403 Forbidden` | 浏览器 `Origin` 不匹配，或状态变更请求缺少/错误 `X-CSRF-Token` | 不分发 RPC |
@@ -153,7 +153,7 @@
 
 ## 7. 资源上限（`limits`）字段字典
 
-能力发现 `esp_cockpit.capabilities.get` 的 `limits` 对象必须完整包含以下 33 个正整数字段（与 C 结构体 `esp_cockpit_limits_config_t` 一一对应，实测生产阈值登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）：
+能力发现 `esp_cockpit.capabilities.get` 的 `limits` 对象必须完整包含以下 34 个正整数字段（与 C 结构体 `esp_cockpit_limits_config_t` 一一对应，实测生产阈值登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）：
 
 | 协议字段名 | 单位与语义边界 |
 | :--- | :--- |
@@ -167,5 +167,5 @@
 | `maxPendingNotificationBytesPerSubscription`, `...PerConnection`, `...PerInstance` | 单订阅、单连接、全实例待发通知缓冲字节硬上限 |
 | `maxOperations`, `operationRetentionMs`, `maxOperationDurationMs` | 活动及终态 Operation 总容量、终态保留毫秒数、最长允许运行毫秒数 |
 | `maxConcurrentPasswordVerifications`, `maxQueuedPasswordVerifications` | 并发密码 KDF 校验数、KDF 等待排队上限 |
-| `maxLoginAttemptsPerMinute`, `loginFailureWindowMs`, `maxLoginDelayMs` | 全局每分钟登录尝试上限、失败计数窗口毫秒数、渐进延迟上限毫秒数 |
+| `maxLoginAttemptsPerMinute`, `loginFailureWindowMs`, `maxLoginDelayMs`, `maxSessions` | 全局每分钟登录尝试上限、失败计数窗口毫秒数、渐进延迟上限毫秒数、并发管理员会话上限（满载按 LRU 淘汰并 `4401` 断开关联 WSS） |
 | `maxClusters`, `maxAttributesPerCluster`, `maxCommandsPerCluster`, `maxApplicationMethods`, `maxCapabilities` | 静态注册表各维度最大条目数量 |

@@ -19,6 +19,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 * **构建期二选一注入（CMake / Kconfig 契约）**：
   * 组件提供 Kconfig 开关 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI`（`bool`，默认 `n`）及路径配置 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`（`string`，相对于工程根目录）；同时支持宿主应用在主工程 `CMakeLists.txt` 中设置缓存变量 `ESP_COCKPIT_CUSTOM_WEBUI_GZ`（优先级高于 Kconfig 路径）。
+  * **默认内置 WebUI 技术栈与分发约定**：组件内置通用 WebUI 采用 **Preact + TypeScript + Vite 单文件构建 + `pack_webui.py`**，并在组件仓库中提交经 CI 校验源码一致性的预构建默认资源包（`webui_default.gz`），确保 ESP-IDF C 固件开发与编译期不依赖 Node.js。
   * 当启用自定义编译期前端时，组件 `CMakeLists.txt` 仅通过 `target_add_binary_data` 嵌入应用指定的 `.gz` 文件，**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
   * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空、前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`）或缺少合法 `FEXTRA` Manifest 头，构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
   * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针（须为包含合法 `FEXTRA` Manifest 的单文件 `.gz`），则运行时指针优先于构建期链接的默认资源。
@@ -52,7 +53,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 **原子更新、预验证、协商缓存与解压防炸弹（Zip Bomb）红线**：
 
-1. 接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
+1. **Flash 前端包原子安装入口与预验证**：首版（v1.0）仅通过组件 C API（`esp_cockpit_frontend_install_begin/write/commit/abort`，内部自动获取 `maintenance_lock`）向 `fs_bundle_path` 写入新资源包，不开放网页端二进制上传端点（留待远期插件扩展）。接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
 2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
 3. **响应头与协商缓存**：HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头，并下发 `Cache-Control: no-cache` 与 `ETag: "<HEX_UNCOMPRESSED_SHA256>"`；若客户端携带匹配的 `If-None-Match`，直接返回 `304 Not Modified` 避免重复传输整包；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
    1. 静态前端包引入 `Cache-Control: no-cache` 与 `ETag` 后，当固件返回 `304 Not Modified` 时，部分浏览器会更新缓存条目的响应头。故即便是 `304` 响应，HTTP Server 也必须从 `FEXTRA` 读取摘要并附带完整的 `Content-Security-Policy` 哈希白名单头，防止缓存刷新后 CSP 策略丢失。
@@ -107,6 +108,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 * **订阅故障降级（`-32010` / `terminated`）**：收到 `subscription.terminated` 或 `-32010` 时，立即移除“实时同步中”绿色指示灯，切换为“实时更新不可用（当前为静态快照）”警告横幅，严禁后台死循环重连（仅提供手动“重新订阅”按钮）。
 * **长操作（`Operation`）轮询**：`invoke` 返回 `{status: "accepted", operationId}` 后，纳入非阻塞任务栏并以 **1000 ms** 固定间隔轮询 `esp_cockpit.operation.get`（后台轮询不重置会话空闲计时）。`progress != null` 时显示确定性进度条，`progress === null` 时显示旋转指示器；首版不渲染取消按钮。若返回 `-32004`（设备重启导致 RAM 记录丢失），提示“任务记录已随设备重启清除，请刷新设备当前状态”。
 * **网络超时安全边界**：`Write` 或 `Invoke` 因超时/断连导致结果未知时，保留草稿并提示刷新状态；**仅当** Schema 明确声明 `retrySafe === true` 时才显示“重试”按钮。
+* **证书导入即时生效重载**：在 `READY` 态通过 `esp_cockpit.cert.import` 成功导入新证书并收到 `{"imported": true}` 响应后，设备端立即短暂重载 HTTPS/WSS 监听上下文以启用新证书；WebUI 容忍该预期内的短暂断连并在重连后自动调用 `esp_cockpit.cert.info.get` 核对新证书状态。
 
 ## 6. 本地化（i18n）、安全存储与无障碍（WCAG 2.2 AA）
 

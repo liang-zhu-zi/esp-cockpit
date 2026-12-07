@@ -270,10 +270,16 @@ typedef esp_cockpit_callback_status_t (*esp_cockpit_write_fn)(
     esp_cockpit_callback_error_t *error,
     void *user_ctx);
 
+typedef struct {
+    esp_cockpit_value_t value;      /* Result value when returning ESP_COCKPIT_CALLBACK_OK */
+    char *string_buffer;            /* Component-owned, pre-allocated for STRING result (NULL if non-STRING) */
+    size_t string_capacity;
+} esp_cockpit_invoke_result_t;
+
 typedef esp_cockpit_callback_status_t (*esp_cockpit_invoke_fn)(
     const esp_cockpit_argument_t *arguments,
     size_t argument_count,
-    esp_cockpit_value_t *out_result,
+    esp_cockpit_invoke_result_t *out_result,
     esp_cockpit_operation_handle_t *out_operation,
     esp_cockpit_callback_error_t *error,
     void *user_ctx);
@@ -401,6 +407,7 @@ typedef struct {
     uint32_t max_login_attempts_per_minute;
     uint32_t login_failure_window_ms;
     uint32_t max_login_delay_ms;
+    uint32_t max_sessions;
     uint32_t max_clusters;
     uint32_t max_attributes_per_cluster;
     uint32_t max_commands_per_cluster;
@@ -441,6 +448,7 @@ typedef struct {
     .max_login_attempts_per_minute = 10, \
     .login_failure_window_ms = 60000, \
     .max_login_delay_ms = 5000, \
+    .max_sessions = 8, \
     .max_clusters = 32, \
     .max_attributes_per_cluster = 64, \
     .max_commands_per_cluster = 32, \
@@ -485,7 +493,9 @@ typedef struct {
     size_t initial_cert_pem_len;        /**< Certificate byte length including trailing NUL */
     const uint8_t *initial_key_pem;     /**< Initial private key in PEM; may be NULL only if protected NVS already holds a rotated key */
     size_t initial_key_pem_len;         /**< Private key byte length */
-    const char *storage_namespace;      /**< Protected NVS namespace for rotated certs and KDF credentials */
+    const uint8_t *ca_bundle_pem;       /**< Vendor trust-anchor Root CA PEM bundle (NUL-terminated; supports concatenated multi-root PEMs) */
+    size_t ca_bundle_pem_len;           /**< CA bundle byte length including trailing NUL (required when cert management or recovery is enabled) */
+    const char *storage_namespace;      /**< Protected NVS namespace for rotated certs, KDF credentials, and audit ring */
     uint32_t expiry_warning_days;       /**< Days before not_after_unix to assert expiryWarning (default: 30; 0 disables) */
 } esp_cockpit_tls_config_t;
 
@@ -687,6 +697,7 @@ typedef struct {
     char san_dns[128];
     int64_t not_before_unix;            /**< Certificate validity start (UTC seconds) */
     int64_t not_after_unix;             /**< Certificate validity end (UTC seconds) */
+    bool time_trusted;                  /**< True if system UTC clock is currently trusted */
     bool is_expired;                    /**< True if expired under trusted UTC time */
     bool expiry_warning;                /**< True if trusted UTC time is within expiry_warning_days of not_after_unix */
     bool has_pending_csr;               /**< True if a newly generated private key awaits certificate import */
@@ -704,6 +715,10 @@ esp_err_t esp_cockpit_generate_csr(
 /**
  * @brief Validate and atomically switch to a newly signed device certificate chain.
  * @note Callable in READY, PROVISIONING (recovery window), or STOPPED (factory provisioning) states.
+ *       Validates chain against tls.ca_bundle_pem, SAN, ServerAuth EKU, pending/active public key match,
+ *       and not_after > not_before (skips wall-clock comparison when trusted_utc == false; does not
+ *       hard-reject leaf certificates exceeding 398 days). In READY state, briefly reloads the HTTPS/WSS
+ *       listener immediately after commit (and RPC response flush) so the new cert takes effect immediately.
  */
 esp_err_t esp_cockpit_import_certificate(
     esp_cockpit_handle_t handle,
@@ -769,6 +784,40 @@ esp_err_t esp_cockpit_maintenance_lock_acquire(esp_cockpit_handle_t handle);
  */
 esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 
+/* ==========================================================================
+ * 11. Flash FS Frontend Bundle Atomic Install APIs
+ * ========================================================================== */
+
+typedef struct esp_cockpit_frontend_installer *esp_cockpit_frontend_installer_handle_t;
+
+/**
+ * @brief Begin atomic streaming install of a signed FEXTRA gzip WebUI bundle to fs_bundle_path.
+ * @note Internally acquires maintenance_lock, stages to a temp file, and fails with
+ *       ESP_ERR_INVALID_STATE if maintenance_lock is busy or fs_bundle_path is not configured.
+ */
+esp_err_t esp_cockpit_frontend_install_begin(
+    esp_cockpit_handle_t handle,
+    size_t expected_gz_bytes,
+    esp_cockpit_frontend_installer_handle_t *out_installer);
+
+esp_err_t esp_cockpit_frontend_install_write(
+    esp_cockpit_frontend_installer_handle_t installer,
+    const uint8_t *data,
+    size_t len);
+
+/**
+ * @brief Verify FEXTRA ECDSA-SHA256 signature, Zip-Bomb budget, CRC32/SHA-256, and atomically rename into place.
+ * @note Always releases maintenance_lock and removes the staging file on error; installer handle is consumed.
+ */
+esp_err_t esp_cockpit_frontend_install_commit(
+    esp_cockpit_frontend_installer_handle_t installer);
+
+/**
+ * @brief Abort an in-progress bundle install, delete the staging temp file, and release maintenance_lock.
+ */
+esp_err_t esp_cockpit_frontend_install_abort(
+    esp_cockpit_frontend_installer_handle_t installer);
+
 #ifdef __cplusplus
 }
 #endif
@@ -784,6 +833,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
    * 在常规运行下，当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口或修改接口 IP/DNS 配置；多网卡场景下应用仅在 `bind_if_key`/`bind_addr` 指定接口就绪后调用 `esp_cockpit_set_external_network_ready(handle, true)`。
    * 当编译启用 `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=y` 且触发 `esp_cockpit_open_identity_recovery_window()` 时，组件将临时创建独立的隔离 SoftAP `esp_netif`（绑定专属接口键 `"esp_cockpit_rec_ap"` 与隔离网段 `192.168.4.1/24`）并在窗口关闭时精确销毁该 `esp_netif` 与停止 AP。若宿主应用在 `EXTERNAL` 模式下自身也使用板载 Wi-Fi，应用在调用 `open_identity_recovery_window()` 前**必须先停止并注销其自身的 `WIFI_IF_AP`（若存在）及 STA 连接活动**，待收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后再恢复自身 Wi-Fi 调度；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
 4. **初始设备私钥规则**：`esp_cockpit_tls_config_t.initial_key_pem` 仅在受保护 NVS 命名空间中已存在轮换后的有效私钥时可传 `NULL`；首次出厂或恢复出厂后无轮换密钥时若传入 `NULL`，`esp_cockpit_start()` 将返回 `ESP_ERR_INVALID_ARG`。
+5. **安全审计日志 NVS 持久化与防磨损策略**：启用 `CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT` 时，审计环形缓冲区复用 `tls.storage_namespace` 的 Encrypted NVS 存储（默认容量 `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY = 64` 条，通过原子双槽或定长槽位元数据提交保证掉电一致性）。高危状态变更事件（`init`、`password_changed`、`cert_rotated`、`recovery_window`、`factory_reset`）立即提交 `nvs_commit()`；连续 `login_failure` 事件首次立即落盘，后续在 60 秒聚合窗口内于 RAM 累加 `aggregated_count`，窗口到期、发生其他审计事件或 `esp_cockpit_stop()` 时合并写回，避免暴力破解触发 Flash 磨损。
 
 ### 2.2 进程级资源配额（原子保留与回滚）
 
@@ -791,7 +841,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- |
 | **托管 Wi-Fi 模式实例** (`MANAGED_WIFI`) | **1 个** | `esp_cockpit_new()` 时原子检查并保留；仅当 `esp_cockpit_del()` 成功后释放（`stop()` 不释放） | 第二个托管实例创建直接返回 `ESP_ERR_INVALID_STATE` |
 | **活动 Web 服务监听实例** (`STARTING_WEB` / `READY`) | **1 个** | 状态机进入 `STARTING_WEB` 时原子申请；进入 `STOPPED` 或 `ERROR` 时释放 | 另一实例尝试启动服务时状态转入 `ERROR` 并派发事件；端口被外部服务占用时传播 `httpd` 绑定失败并回滚配额 |
-| **设备级维护互斥锁**（`maintenance_lock`） | **1 个** | `esp_cockpit_maintenance_lock_acquire()` 显式获取，或由 `import_certificate()` / `factory_reset()` / Flash 前端包写入在执行期间内部自动获取并释放 | 任一路径占用期间，其他并发维护请求立即失败并返回 `ESP_ERR_INVALID_STATE` / `-32006` (`busy`)，防止并发 NVS/Flash 写入冲突 |
+| **设备级维护互斥锁**（`maintenance_lock`） | **1 个** | `esp_cockpit_maintenance_lock_acquire()` 显式获取，或由 `import_certificate()` / `factory_reset()` / `esp_cockpit_frontend_install_*()` 在执行期间内部自动获取并释放 | 任一路径占用期间，其他并发维护请求立即失败并返回 `ESP_ERR_INVALID_STATE` / `-32006` (`busy`)，防止并发 NVS/Flash 写入冲突 |
 
 ### 2.3 内存所有权与指针生命周期矩阵
 
@@ -799,9 +849,10 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- |
 | `esp_cockpit_config_t` 及所有嵌套字符串/证书缓冲指针 | **组件深拷贝** | `esp_cockpit_new()` 返回前完成深拷贝，调用返回后应用可立即释放原始内存 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_app_descriptor_t` 及其所有子数组、字符串与 `user_ctx` | **应用借用** | 组件不深拷贝；应用必须保证其在 `esp_cockpit_del()` 成功返回前保持有效且只读不可变 | 仅任务上下文 |
-| `esp_cockpit_read_fn` 的 `out->string_buffer` | **组件分配** | 仅在本次 `read` 回调及随后的响应序列化期间有效；`string_capacity` 已预留末尾 `'\0'` 空间，应用须写入合法 UTF-8 并以 `'\0'` 结尾，且设置 `value.as.string.length` 为不含 `'\0'` 的字节数 | 组件单工作线程上下文 |
-| `esp_cockpit_read_fn` 的 `out->version` 及 `error->message` | **应用借用** | 必须保持有效直至该回调返回且组件在下一条回调执行前完成内部复制 | 组件单工作线程上下文 |
+| `esp_cockpit_read_fn` 的 `out->string_buffer` 与 `esp_cockpit_invoke_fn` 的 `out_result->string_buffer` | **组件分配** | 仅在本次回调及随后的响应序列化期间有效；当期望类型为 `STRING` 时组件预分配 `string_capacity`（已预留末尾 `'\0'` 空间），应用须写入合法 UTF-8 并以 `'\0'` 结尾，且设置 `value.as.string.length` 为不含 `'\0'` 的字节数 | 组件单工作线程上下文 |
+| `esp_cockpit_read_fn` 的 `out->version`、`esp_cockpit_write_fn` 的 `out_version` 及 `error->message` | **应用借用** | 必须保持有效直至该回调返回且组件在下一条回调执行前完成内部深拷贝 | 组件单工作线程上下文 |
 | `esp_cockpit_write_fn` / `invoke_fn` 的输入 `value` / `arguments` | **组件拥有** | 仅在本次回调执行期间有效；应用若需异步保留必须自行深拷贝 | 组件单工作线程上下文 |
+| `esp_cockpit_operation_complete()` / `operation_fail()` 的 `result` / `error` 参数 | **组件深拷贝** | 函数返回前完成同步深拷贝，调用方在返回后可立即释放或传入栈上临时变量 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_attribute_changed()` 的路径标识指针 | **应用借用** | 仅在函数调用期间读取；组件返回后不再引用，支持应用传入栈上临时变量 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_event_handler_t` 的 `event` 指针 | **组件拥有** | 仅在回调执行期间有效，严禁保存指针供异步访问 | 组件生命周期控制任务 |
 
@@ -859,7 +910,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- | :--- |
 | **常规运行窗口** | 管理员已初始化，且设备证书在可信时间下有效（`READY`） | 持续有效直至证书过期、网络断开或恢复出厂 | 静态 WebUI、`POST /rpc`、`/rpc/ws`（所有业务 RPC 需有效会话 Cookie） | 未认证访问业务 RPC 返回 HTTP `401` |
 | **管理员初始化窗口** | 管理员未初始化时，物理按键调用 `esp_cockpit_open_init_window()`（`READY`） | 固定 **10 分钟**；首个客户端成功完成 `auth.initialize` 后原子关闭，或超时自动关闭（密码不合规报错不关闭窗口） | 静态 WebUI、仅限 `auth.status`、`auth.initialize`、`auth.login` | 常规管理与业务 RPC 返回 `-32008` (`initialization_unavailable`) |
-| **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()`（切入 `PROVISIONING`） | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP 并切回原状态 | 仅限隔离强密码 SoftAP 上的 `GET /`、`/recovery/status`、`/recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
+| **本地身份恢复窗口** | 旧设备私钥丢失或证书已过期，物理按键调用 `open_identity_recovery_window()`（切入 `PROVISIONING`） | 限时 `window_duration_ms`；成功导入合法新证书或超时/取消后自动关闭隔离 SoftAP 并切回原状态 | 仅限隔离强密码 WPA2-PSK SoftAP 上的 `http://192.168.4.1`（80 端口）：`GET /`、`/recovery/status`、`POST /recovery/csr`、`/recovery/cert`、`/recovery/cancel` | `POST /rpc`、`/rpc/ws` 及常规路径一律未挂载，返回 HTTP `404` |
 | **证书过期锁定态** | `trusted_utc == true` 且当前时间超出证书 `[not_before, not_after]`（生命周期保持 `READY` 并派发 `ESP_COCKPIT_EVENT_CERT_EXPIRED`） | 持续锁定直至通过本地恢复窗口（或在 `STOPPED` 产线模式下调用 `import_certificate()`）导入有效证书 | 仅响应物理触发的 `open_identity_recovery_window()` | 关闭常规管理 HTTPS 端点，**严禁静默降级为明文 HTTP** |
 
 ## 4. 执行上下文、回调调度与订阅刷新机制
@@ -912,6 +963,7 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle);
 | :--- | :--- | :--- | :--- |
 | `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT` | `y` | `MBEDTLS_X509_CSR_WRITE_C` & `MBEDTLS_PK_WRITE_C` | 本地私钥/CSR 生成与证书轮换（`generate_csr` / `import_certificate`） |
 | `CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT` | `y` | 无 | 本地持久化环形安全审计日志（`audit_read` 与 `esp_cockpit.audit.list`） |
+| `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY` | `64` | `ESP_COCKPIT_ENABLE_SECURITY_AUDIT` | Encrypted NVS 审计环形缓冲区槽位上限 |
 | `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` | `y` | `ESP_WIFI_ENABLED` | 物理触发的隔离强密码 SoftAP 本地身份恢复通道（`open_identity_recovery_window`） |
 | `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI` | `n` | 无 | 构建期替换组件默认内嵌前端资源包（配合 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`） |
 | `CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI` | `n` | `ESP_WIFI_ENABLED` | 远期可选：托管 Wi-Fi SoftAP 配网模式（`ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI`） |

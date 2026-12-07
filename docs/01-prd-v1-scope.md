@@ -94,16 +94,16 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 
 ### 5.1 核心安全控制红线
 
-1. **强制加密传输，严禁静默降级**：常规管理面（静态页、HTTP RPC、WebSocket）仅通过 **HTTPS / WSS** 提供服务。TLS 初始化失败或证书过期时必须明确拒绝服务，绝不降级为明文 HTTP。
+1. **强制加密传输，严禁静默降级**：常规管理面（静态页、HTTP RPC、WebSocket）仅通过 **HTTPS / WSS** 提供服务。TLS 初始化失败或证书过期时必须明确拒绝服务，绝不降级为明文 HTTP。（物理触发的隔离强密码 WPA2-PSK SoftAP 恢复通道 `http://192.168.4.1` 仅挂载 CSR/证书交换页面、完全卸载 `/rpc` 与 `/rpc/ws`，不属于常规管理面明文降级。）
 2. **单管理员与物理信任建立**：
    - 设备无用户名、无访客或 RBAC 角色，仅设单一本地管理员；出厂无共享默认密码。
    - 首次初始化必须经**物理按键触发**开启限时 **10 分钟**初始化窗口，窗口内仅允许首个客户端原子完成初始化，成功或超时立即关闭。
 3. **会话与 Web 防护**：
-   - 浏览器会话使用 `Secure; HttpOnly; SameSite=Strict` Cookie（仅存易失 RAM，重启全失效；空闲 30 分钟 / 绝对 24 小时过期；后台心跳与轮询不续期，会话失效时主动断开关联 WSS 连接）。
+   - 浏览器会话使用 `Secure; HttpOnly; SameSite=Strict` Cookie（仅存易失 RAM，重启全失效；受 `limits.maxSessions` 有界限制，满载时按 LRU 淘汰最旧会话；空闲 30 分钟 / 绝对 24 小时过期；后台心跳与轮询不续期，会话失效或被淘汰时主动以 `4401` 断开关联 WSS 连接）。
    - 密码须经规范化校验（12–128 字节 ASCII + 离线弱密码库）与目标板基准选定的强 KDF（如 Argon2id 或 PBKDF2-HMAC-SHA-256）加盐存储；KDF 执行前实施限速与全局并发排队上限。
    - 强制校验精确 `Origin` 与 `X-CSRF-Token`；实施严格 CSP（基于构建期脚本/样式 SHA-256 哈希白名单，禁止未签名内联脚本与第三方 CDN），所有 API 响应设置 `Cache-Control: no-store`（静态单页前端资源使用 `Cache-Control: no-cache` 配合 `ETag`）。
 4. **设备本地身份与离线 15 年生命周期支持**：
-   - 设备本地生成唯一私钥（永不导出）与 PKCS#10 CSR；导入签发证书时严格校验信任链、SAN 主机名（`esp-<factory-id>.local`）、TLS Server Auth EKU、可信时间有效期及公钥匹配，失败回滚保留原证书。
+   - 设备本地生成唯一私钥（永不导出）与 PKCS#10 CSR；导入签发证书时依据 `ca_bundle_pem` 严格校验信任链、SAN 主机名（`esp-<factory-id>.local`）、TLS Server Auth EKU、公钥匹配及 `not_after > not_before`（`trusted_utc=false` 时跳过当前时钟比对；设备端不硬性拦截超过 398 天的叶证书），失败回滚保留原证书；`READY` 态导入成功后短暂重载 HTTPS/WSS 监听上下文使新证书即时生效。
    - 常规 HTTPS 不可用时，支持**物理按键触发**开启受设备独立高熵密码保护的限时隔离 SoftAP 恢复通道（仅挂载 CSR 导出与证书导入端点，不暴露常规 RPC）。
    - 执行本地恢复出厂设置时，清除管理员凭据、会话、审计历史与用户数据，但**保留设备证书/私钥与稳定主机名**。
 5. **有界安全审计**：设备本地持久化有界安全事件日志（不记录明文凭据、Token 或客户端 IP），时钟未校准时明确标记 `time_valid=false`。

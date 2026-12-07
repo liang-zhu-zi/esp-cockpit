@@ -16,8 +16,8 @@
 
 | 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM/NVS 配置 | 网络接口与硬件引脚/天线配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（BSP冒烟/构建/功能/安全/5+5） | 不可变证据归档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
-| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；33 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
 
 ### 1.1 前置 BSP 与外设驱动冒烟验证门禁（`esp32s31` + ESP-IDF v6.1）
 
@@ -40,7 +40,7 @@
 | **订阅容量与频率** | `maxSubscriptionsPerConnection` / `maxSubscriptionsPerInstance` / `maxSubscriptionPaths` / `maxUpdatesPerSecondPerSubscription` | 订阅数 / 路径数 / 次每秒 | 待实测 | 待实测 |
 | **订阅背压预算** | `maxPendingNotificationBytesPerSubscription` / `PerConnection` / `PerInstance` | 字节 | 待实测 | 待实测 |
 | **异步长操作** | `maxOperations` / `operationRetentionMs` / `maxOperationDurationMs` | 个数 / 毫秒 | 待实测 | 待实测 |
-| **认证与限速** | `maxConcurrentPasswordVerifications` / `maxQueuedPasswordVerifications` / `maxLoginAttemptsPerMinute` / `loginFailureWindowMs` / `maxLoginDelayMs` | 并发数 / 队列数 / 次每分 / 毫秒 | 待基于 KDF 基准确定 | 待基于 KDF 基准确定 |
+| **认证、会话与限速** | `maxConcurrentPasswordVerifications` / `maxQueuedPasswordVerifications` / `maxLoginAttemptsPerMinute` / `loginFailureWindowMs` / `maxLoginDelayMs` / `maxSessions` | 并发数 / 队列数 / 次每分 / 毫秒 / 会话数 | 待基于 KDF 基准确定 | 待基于 KDF 基准确定 |
 | **静态注册表** | `maxClusters` / `maxAttributesPerCluster` / `maxCommandsPerCluster` / `maxApplicationMethods` / `maxCapabilities` | 注册项数 | 待实测 | 待实测 |
 
 ## 3. 浏览器信任、CSP 与首次使用验收矩阵
@@ -64,8 +64,8 @@
 
 | 验收层级 | 验收项 | 责任角色 | 核心通过门槛 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及无明文 HTTP 降级。 | **未验收** |
-| **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、基于 `ca_bundle_pem` 的错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换并即时重载 HTTPS/WSS 监听上下文、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及常规管理面无明文 HTTP 降级。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期且导入跳过当前时钟比对（仍校验 `not_after > not_before`）、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口（`http://192.168.4.1`）仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
 | **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖与恢复出厂擦除的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败及 Zip-Bomb 超限时安全回退至内嵌前端，且下发的 CSP 哈希头在浏览器零报错通过。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（叶证书 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超 398 天设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、Encrypted NVS 已启用、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
