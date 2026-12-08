@@ -31,7 +31,7 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 ```
 
-(注：对于组件自建的 Argon2id 或 PBKDF2 工作区，在 C 代码中显式使用 `heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` 分配。)
+(注：对于组件自建的 PBKDF2 工作区（及远期预留的 KDF 工作区），在 C 代码中显式使用 `heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` 分配。)
 
 ### 2. 配置 Encrypted NVS（加密存储）
 

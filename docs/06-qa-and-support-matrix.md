@@ -16,8 +16,8 @@
 
 | 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM/NVS 配置 | 网络接口与硬件引脚/天线配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（BSP冒烟/构建/功能/安全/5+5） | 不可变证据归档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
-| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（精确 commit 待记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（$\ge 100,000$）/ Argon2id 实测参数待记 | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
 
 ### 1.1 前置 BSP 与外设驱动冒烟验证门禁（`esp32s31` + ESP-IDF v6.1）
 
@@ -25,6 +25,7 @@
 
 1. **PSRAM 与加密 NVS 稳定性**：验证 16 MB 外部 PSRAM 读写带宽与稳定性，及 `CONFIG_NVS_ENCRYPTION` 开启后的掉电读写一致性。
 2. **双网卡独立与共存调度**：验证板载 Wi-Fi 6 STA 接入稳定性、RGMII Ethernet PHY 链路协商与收发稳定性，以及在 `Config-B`（Ethernet 活跃）或 `Config-A`（Wi-Fi STA 停止后）下临时拉起板载 Wi-Fi 隔离 SoftAP（`192.168.4.1/24`）并安全销毁还原的驱动兼容性。
+3. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
 
 ## 2. 逐配置实测资源上限（`limits`）登记表
 
@@ -47,7 +48,7 @@
 
 首次使用流程要求用户从厂商 HTTPS 指南下载根证书、核对设备/包装标签上的根证书指纹并安装至系统/浏览器信任库后，无警告访问 `https://esp-<factory-id>.local`；同时浏览器必须无任何 CSP 拦截告警正常加载内联单页 WebUI。
 
-> **现代浏览器证书有效期合规红线**：Apple（iOS / iPadOS / macOS）与主流 Chromium 浏览器对私有/自建 PKI 签发的叶节点设备证书强制执行最长 **398 天**有效期限制；超过 398 天的设备证书即使已安装根证书也会被浏览器直接拒绝连接。产品 PKI 策略须遵守此上限并结合离线 CSR 轮换支撑长期运行。
+> **现代浏览器证书有效期合规红线**：Apple（HT210176）对用户或管理员手动安装的私有根 CA 签发的 TLS 叶证书强制执行最长 **825 天**有效期硬上限；Apple（HT211025）与主流 Chromium 浏览器的 **398 天**限制仅适用于系统/浏览器预置的公共受信任根 CA。产品 PKI **推荐**采用叶证书 $\le 398$ 天策略（且硬上限绝不得超过 825 天），并结合离线 CSR 轮换支撑长期运行。
 
 | 操作系统 / 浏览器组合 | 精确 OS Build / 浏览器版本 | 根证书安装与指纹核对步骤 | 证书链/SAN/有效期校验、严格 CSP（无 `unsafe-inline` 报错）与初始化结果 | 测试日期 / 证据 / 状态 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -67,7 +68,7 @@
 | **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、基于 `ca_bundle_pem` 的错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换并即时重载 HTTPS/WSS 监听上下文、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及常规管理面无明文 HTTP 降级。 | **未验收** |
 | **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期且导入跳过当前时钟比对（仍校验 `not_after > not_before`）、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口（`http://192.168.4.1`）仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
 | **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖与恢复出厂擦除的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败及 Zip-Bomb 超限时安全回退至内嵌前端，且下发的 CSP 哈希头在浏览器零报错通过。 | **未验收** |
-| **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（叶证书 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超 398 天设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
+| **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（须满足私有根浏览器硬上限 $\le 825$ 天，推荐策略 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超过所选出厂叶证书有效期的设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、Encrypted NVS 已启用、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **按键 UX、远程恢复与 RMA/报废运营** | 产品 PKI / 客服负责人 | 验证单/多物理按键触发时序无误触；验证远程恢复门户（一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废）与本地恢复 SoftAP 接入凭据（`recovery_ap_password`）的完整衔接闭环、遗失后的授权维修/RMA 闭环及设备报废/二手流转时的密钥彻底销毁流程。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **根 CA 保护与法规合规结论** | 产品安全 / 法规负责人 | 根 CA 私钥离线保护与应急响应演练通过；出具书面法规（如 RED / EN 18031-1）适用性与符合性评估档案。 | **未验收** |

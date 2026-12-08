@@ -11,7 +11,7 @@
 | **嵌入式固件 / 宿主应用开发** | `02-spec-c-api.md` + `03-spec-wire-protocol.md` | `esp_cockpit.h` 接口、生命周期状态机、内存所有权、单工作线程回调与错误码映射。 |
 | **Web 前端 / 构建工具开发** | `03-spec-wire-protocol.md` + `04-spec-webui.md` | JSON-RPC 方法契约、Cookie/CSRF 会话恢复、Schema 渲染、`-32003` 冲突合并与 `FEXTRA` 签名打包。 |
 | **产品经理 / 安全与合规评估** | `01-prd-v1-scope.md` + `05-plugins-and-roadmap.md` | 首版（v1.0）交付边界、组件 vs 厂商 PKI/运营责任划分、远期 OTA 与托管配网插件约束。 |
-| **QA 测试 / BSP 与发布负责人** | `01-prd-v1-scope.md` + `06-qa-and-support-matrix.md` | 5+5 并发压测基线、`limits` 实测阈值登记、浏览器信任矩阵（398 天规则）与白盒故障注入桩。 |
+| **QA 测试 / BSP 与发布负责人** | `01-prd-v1-scope.md` + `06-qa-and-support-matrix.md` | 5+5 并发压测基线、`limits` 实测阈值登记、浏览器信任矩阵（私有根 825 天硬上限 / 398 天推荐策略）与白盒故障注入桩。 |
 
 ## 1. 文档地图与治理规则
 
@@ -25,9 +25,10 @@
 | **需求基线** | 对产品范围、非目标、安全责任与验收门槛作规范性约束 | 可以；不得据此宣称已实现 | 范围或门槛变更需产品与架构评审 |
 | **冻结规范** | 规范性接口与协议契约已冻结；兼容实现必须严格遵守 | **必须** | 破坏性变更须提升主版本号并记录迁移方案 |
 | **扩展规范** | 非首版交付的可选插件（如 OTA、托管配网）设计约束 | 仅在启用对应插件时适用 | 晋升为首版或正式发布前须补齐矩阵验收 |
+| **内部设计** | 定义组件内部模块划分、任务/队列并发模型、异步 HTTP/KDF 调度与内存预算 | 仅指导组件内部实现，不对外构成兼容契约 | 骨架阶段起草，全面编码前冻结 |
 | **验收记录** | 登记特定硬件/网络/浏览器配置的实际测试结果与证据 | 仅用于判定已记录配置的验证状态 | 严禁预填推测值；无证据一律标记为未验收 |
 
-### 1.2 仓库权威文档地图（7 份核心文档体系）
+### 1.2 仓库权威文档地图（核心文档体系）
 
 | 文档路径 | 状态 | 目标读者 | 唯一权威范围（SSOT） |
 | :--- | :--- | :--- | :--- |
@@ -38,6 +39,7 @@
 | [**04-spec-webui.md**](./04-spec-webui.md) | 冻结规范 | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
 | [**05-plugins-and-roadmap.md**](./05-plugins-and-roadmap.md) | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
 | [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
+| [**07-internal-design.md**](./07-internal-design.md) | 内部设计（草案） | 组件核心开发者 | 组件目录/模块拆分、`esp_https_server` 异步 handler 与 KDF/回调线程模型、JSON 严格词法解析选型及内部内存预算（不构成外部兼容契约）。 |
 
 ### 1.3 冲突裁决与变更规则
 
@@ -109,3 +111,7 @@
 | **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（规范已冻结）** |
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
+| **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（模块拆分、任务/队列模型、异步 `esp_https_server` handler 承载 KDF 与工作线程等待、JSON 解析选型、内存预算）。 | [07-internal-design.md](./07-internal-design.md) | 骨架阶段细化（全面编码前冻结） |
+| **ODI-06** | 软硬件基线锁定 | 在开发板就位后锁定 ESP-IDF v6.1 精确 commit/tag、芯片/板卡 Rev 及 RGMII PHY 型号并登记。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | BSP 冒烟阶段锁定 |
+
+> **下一阶段推进约定**：项目下一阶段先执行 **BSP 冒烟验证 + 组件工程骨架**（目录结构、CMake/Kconfig、`idf_component.yml`、CI 与可编译通过的 `esp_cockpit.h` 桩实现），完成软硬件基线锁定并将 `07-internal-design.md` 冻结及文档收口后，再进入全面功能编码。
