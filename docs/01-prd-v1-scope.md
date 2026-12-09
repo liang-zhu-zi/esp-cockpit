@@ -59,7 +59,7 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 
 | 编号 | 需求域 | 核心业务要求 | 权威规范引用 |
 | :--- | :--- | :--- | :--- |
-| **FUNC-01** | **前后端解耦与资源覆盖** | 组件默认内嵌基础 WebUI；宿主应用可在编译期替换为自定义默认前端，亦可在运行时通过 Flash 文件系统更新单文件 Gzip 资源包（须通过数字签名与完整性校验，失败时自动安全回退）。 | [04-spec-webui.md §1](./04-spec-webui.md) |
+| **FUNC-01** | **前后端解耦与资源覆盖** | 组件默认内嵌基础 WebUI；宿主应用可在编译期替换为自定义默认前端，亦可在运行时通过 Flash 文件系统更新单文件 Gzip 资源包（须通过数字签名、防回滚与完整性校验，失败时自动安全回退）。 | [04-spec-webui.md §1](./04-spec-webui.md) |
 | **FUNC-02** | **设备能力与 Schema 发现** | 客户端连接后先获取实例实际启用的方法、能力清单、Cluster 版本及资源硬上限（`limits`），再按需分页加载受限标量 Schema 渲染界面；未编译或未启用的入口自动隐藏。 | [03-spec-wire-protocol.md §3](./03-spec-wire-protocol.md) |
 | **FUNC-03** | **通用状态读写与并发控制** | 支持多路径批量 `Read` 与 `Write`（允许部分成功）；通过不透明运行时路径版本号（`version`）实现乐观锁并发冲突检测（`-32003`），冲突时保留用户草稿由人工裁决，禁止静默覆盖。 | [03-spec-wire-protocol.md §3](./03-spec-wire-protocol.md)<br>[04-spec-webui.md §4](./04-spec-webui.md) |
 | **FUNC-04** | **命令调用与长操作追踪** | 支持同步 `Invoke` 命令及跨异步周期的设备级 `Operation`（`queued` / `running` / `succeeded` / `failed`）；支持与通用路径正交的应用命名空间专用 RPC 方法。 | [02-spec-c-api.md §1（Operation API）](./02-spec-c-api.md)<br>[03-spec-wire-protocol.md §3](./03-spec-wire-protocol.md) |

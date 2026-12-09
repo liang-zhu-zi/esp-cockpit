@@ -2,7 +2,7 @@
 
 > **文档状态**：内部设计（骨架阶段草案，全面编码前冻结）。
 >
-> **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、模块职责、FreeRTOS 任务与队列并发模型、`esp_https_server` 异步请求处理、JSON 严格词法解析选型及内部内存预算约束。本文档**不替代**外部冻结规范，也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
+> **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、模块职责、FreeRTOS 任务与队列并发模型、`esp_https_server` 异步请求处理、JSON 严格词法解析选型及内部内存预算约束。本文档**不替代**外部规范（RC），也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
 >
 > * 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
 > * 嵌入式 C 集成规范：[02-spec-c-api.md](./02-spec-c-api.md)
@@ -23,12 +23,12 @@
 
 | 目录 / 文件 | 职责范围 | 关键内部约束 |
 | :--- | :--- | :--- |
-| `include/esp_cockpit.h` | 公共 C API 与描述符声明 | 严格与 `02-spec-c-api.md §1` 冻结契约一致；注释使用英文 |
+| `include/esp_cockpit.h` | 公共 C API 与描述符声明 | 严格与 `02-spec-c-api.md §1` RC 规范契约一致；注释使用英文 |
 | `src/core/` | 实例生命周期状态机、进程级配额保留、`maintenance_lock`、事件派发及 `esp_cockpit_get_security_status()` | 控制状态迁移与配额原子性；遵守“先放内部锁再调外部回调”锁层级 |
-| `src/transport/` | `esp_https_server` / WSS 会话管理、异步 HTTP 挂起/恢复适配、本地身份恢复 SoftAP 与端口 80 恢复服务 | 单任务 `httpd` 事件循环零阻塞；恢复窗口复用唯一活动 Web 服务配额槽位 |
+| `src/transport/` | `esp_https_server` / WSS 会话管理、异步 HTTP 挂起/恢复适配、本地身份恢复 SoftAP 与端口 80 恢复服务 | 单任务 `httpd` 事件循环零阻塞；外部网络单接口绑定经 `esp_netif_get_netif_impl_name()` 映射至 `httpd_config_t.if_name`（不支持按 IP 绑定）；恢复窗口复用唯一活动 Web 服务配额槽位 |
 | `src/rpc/` | JSON-RPC 2.0 信封校验、严格词法 JSON 解析器、方法路由分发、`Operation` 状态机与参数深拷贝队列 | 拒绝 `42.0`/`1e2` 作为 `integer`；64 位整数统一字符串编解码；HTTP/WSS 通道白名单校验 |
 | `src/security/` | 会话 RAM 表（LRU）、`Origin` / `X-CSRF-Token` 校验、PBKDF2-HMAC-SHA-256（mbedTLS）、弱密码拒绝表、CSR/证书校验与原子切换、Encrypted NVS 环形审计 | KDF 在独立并发上下文执行；大尺寸缓冲优先 PSRAM 分配；掉电一致性提交 |
-| `src/webui/` | `FEXTRA` Gzip 解析、ECDSA-SHA256 验签、Zip-Bomb 防护、`ETag`/`CSP` 响应头组装及 `frontend_install_*` 原子替换 | 校验逻辑以 [FEXTRA-packaging-and-c-validation.md](./FEXTRA-packaging-and-c-validation.md) 为基线 |
+| `src/webui/` | `FEXTRA` Gzip 解析、ECDSA-SHA256 验签、`bundle_version` 防回滚校验、Zip-Bomb 防护、`ETag`/`CSP` 响应头组装及 `frontend_install_*` 原子替换 | 流式解压显式依赖 ESP Component Registry 的 `zlib` 组件（于 `idf_component.yml` 锁定版本）；校验逻辑以 [FEXTRA-packaging-and-c-validation.md](./FEXTRA-packaging-and-c-validation.md) 为基线 |
 | `src/sub/` | 订阅注册表、有界背压字节账本、脏标记与工作线程 1:1 交替刷新、序号合并与故障隔离（`FI-01` ~ `FI-03`） | 绝不在 `esp_cockpit_attribute_changed()` 调用线程执行回调或网络 I/O |
 | `test/` | Host/QEMU Unity + CMock 单元测试、白盒故障注入头文件 `esp_cockpit_test_fi.h`（仅 `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y` 启用） | 生产构建严禁编译故障注入桩 |
 
@@ -71,7 +71,7 @@ ESP-IDF 原生 `esp_http_server` / `esp_https_server` 默认在**单一 server �
 
 1. **Context B（KDF 并发池）**：受 `limits.max_concurrent_password_verifications`（默认 `2`）与 `limits.max_queued_password_verifications`（默认 `4`）严格限制；超出排队准入上限在 Context A 预分发层直接返回 HTTP `429`，不启动异步 KDF 任务。KDF 临时缓冲优先从外部 PSRAM（`MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT`）分配。
 2. **Context C（应用回调工作线程）**：遵循 `02-spec-c-api.md §4.1` 单工作线程与锁层级约定；工作线程在调用 `read`/`write`/`invoke` 前释放全部组件内部锁。对于 HTTP 挂起的异步请求，使用 `httpd_req_async_handler_begin()` 克隆请求句柄并在结果就绪后通过 `httpd_queue_work()` 回到 Context A 安全完成发送并调用 `httpd_req_async_handler_complete()`；对于 WSS 请求，通过 `httpd_ws_send_frame_async()` 回写结果或推送 `subscription.report`。
-3. **本地身份恢复窗口配额切换时序**：当从 `READY` 或 `WAITING_FOR_NETWORK` 调用 `esp_cockpit_open_identity_recovery_window()` 时，组件先原子切入 `PROVISIONING`，停止所有网卡（含 Ethernet 与 STA）上的常规 `esp_https_server` 监听实例，随后在同一活动 Web 服务配额槽位上拉起隔离 SoftAP（`"esp_cockpit_rec_ap"`，`192.168.4.1/24`）及端口 80 明文 `esp_http_server`；窗口关闭或取消时先销毁端口 80 服务与 SoftAP `esp_netif`、释放配额槽位，再统一返回 `WAITING_FOR_NETWORK` 重新评估网络就绪与证书身份状态。
+3. **本地身份恢复窗口配额切换与 Wi-Fi 驱动归属时序**：当从 `READY` 或 `WAITING_FOR_NETWORK` 调用 `esp_cockpit_open_identity_recovery_window()` 时，组件先原子切入 `PROVISIONING`，停止所有网卡（含 Ethernet 与 STA）上的常规 `esp_https_server` 监听实例，随后检查 Wi-Fi 驱动是否已初始化——若未初始化（如纯 Ethernet 配置 `Config-B`），由组件自行调用 `esp_wifi_init()` 并置位内部所有权标志；接着在同一活动 Web 服务配额槽位上拉起隔离 SoftAP（`"esp_cockpit_rec_ap"`，`192.168.4.1/24`）及端口 80 明文 `esp_http_server`。窗口关闭或取消时，先销毁端口 80 服务与 SoftAP `esp_netif`、释放配额槽位，**仅当上述内部所有权标志为真时才执行 `esp_wifi_deinit()`**（否则保留既有的 Wi-Fi 驱动处于已停止状态交还宿主应用），最后统一返回 `WAITING_FOR_NETWORK` 重新评估网络就绪与证书身份状态。
 
 ---
 

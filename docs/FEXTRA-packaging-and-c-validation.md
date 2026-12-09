@@ -16,7 +16,7 @@
 | `14..15` | `LEN` | 2 B | 小端 `uint16` | 子字段载荷长度，等于 `106 + sig_len`（`106 <= LEN <= 200`） |
 | `16..19` | `magic` | 4 B | ASCII 字符 | `"ECUI"` (`0x45, 0x43, 0x55, 0x49`) |
 | `20..21` | `protocol_major` | 2 B | 小端 `uint16` | 协议主版本号，首版固定为 `1` |
-| `22..25` | `bundle_version` | 4 B | 小端 `uint32` | 单调递增构建版本号 |
+| `22..25` | `bundle_version` | 4 B | 小端 `uint32` | 单调递增构建版本号（安装时不得低于当前已安装 Flash 包或固件内嵌包版本；相等允许重装） |
 | `26..57` | `uncompressed_sha256` | 32 B | 原始摘要 | 解压后单页 HTML 完整字节流的 SHA-256 |
 | `58..89` | `script_sha256` | 32 B | 原始摘要 | 唯一内联 `<script>` 标签内部 UTF-8 字节流的 SHA-256（无则全 `0`） |
 | `90..121` | `style_sha256` | 32 B | 原始摘要 | 唯一内联 `<style>` 标签内部 UTF-8 字节流的 SHA-256（无则全 `0`） |
@@ -190,7 +190,7 @@ if __name__ == "__main__":
 
 ## 3. 嵌入式 C 解析与校验参考实现（ESP-IDF）
 
-以下代码基于 ESP-IDF 的 `mbedtls` 与 `zlib`（ESP-IDF 组件库已内置 `zlib`）实现：
+以下代码基于 ESP-IDF 内置的 `mbedtls` 与 ESP Component Registry 中的 `zlib` 组件（ESP-IDF 本体不内置 `zlib`，须在组件 `idf_component.yml` 中显式声明并锁定版本）实现：
 
 1. **严格边界解析**：校验 RFC 1952 头、外层 `XLEN` 及子字段 `LEN`，防止畸形包越界读取；
 2. **ECDSA-SHA256 验签**：支持可选或强制验签（Flash FS 动态更新包强制验签），使用 `mbedtls_pk_verify` 验证 106 字节定长元数据；
@@ -233,6 +233,9 @@ typedef struct {
  * @param pubkey_pem_len         Length of pubkey_pem including trailing NUL (0 if NULL).
  * @param require_signature      True for Flash FS bundles; false for compile-time embedded bundles.
  * @param expected_proto_major   Expected JSON-RPC protocol major version (e.g., 1).
+ * @param min_bundle_version     Minimum allowed bundle_version for anti-rollback (e.g., max of currently
+ *                               installed Flash bundle and firmware-embedded bundle; 0 disables check).
+ *                               Rejects lower versions with ESP_ERR_INVALID_VERSION; equal version is allowed.
  * @param max_uncompressed_bytes Hard decompression budget (e.g., 2097152).
  * @param out_meta               Populated manifest metadata on ESP_OK.
  */
@@ -243,6 +246,7 @@ esp_err_t esp_cockpit_bundle_verify(
     size_t pubkey_pem_len,
     bool require_signature,
     uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
     size_t max_uncompressed_bytes,
     esp_cockpit_bundle_meta_t *out_meta);
 
@@ -351,6 +355,7 @@ esp_err_t esp_cockpit_bundle_verify(
     size_t pubkey_pem_len,
     bool require_signature,
     uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
     size_t max_uncompressed_bytes,
     esp_cockpit_bundle_meta_t *out_meta)
 {
@@ -443,6 +448,10 @@ esp_err_t esp_cockpit_bundle_verify(
         if (sig_err != ESP_OK) {
             return sig_err;
         }
+    }
+
+    if (min_bundle_version > 0u && meta.bundle_version < min_bundle_version) {
+        return ESP_ERR_INVALID_VERSION;
     }
 
     /* 4. Skip optional RFC 1952 fields (FNAME, FCOMMENT, FHCRC) if present */
@@ -591,7 +600,7 @@ esp_err_t esp_cockpit_bundle_format_csp(
 
 ## 4. 单元测试与边界用例清单（Unity / Host 侧）
 
-建议将以下 6 组用例纳入 Unity 单元测试套，用于验证打包脚本与 C 解析器的互操作性：
+建议将以下 7 组用例纳入 Unity 单元测试套，用于验证打包脚本与 C 解析器的互操作性：
 
 1. **标准签名包正向通过**：使用 `pack_webui.py` 生成带 P-256 签名的 `.gz`，验证 `esp_cockpit_bundle_verify()` 返回 `ESP_OK`，且 `esp_cockpit_bundle_format_csp()` 输出与浏览器实测哈希完全一致。
 2. **`XLEN` 篡改与截断防护**：将偏移 `10..11` 的 `XLEN` 改小（`< 110`）或改大超出文件总长度，验证 C 解析器在读取扩展字段前即返回 `ESP_ERR_INVALID_SIZE`，无越界读。
@@ -602,3 +611,5 @@ esp_err_t esp_cockpit_bundle_format_csp(
 5. **高压缩比 Zip-Bomb 拦截**：构造尾部 `ISIZE` 伪造为 `1024` 字节、但实际 Deflate 流解压后超过 `max_uncompressed_bytes`（`2 MiB`）的恶意包，验证解压循环在累计字节超限时立即中止并返回 `ESP_ERR_NO_MEM`。
 
 6. **标准 `gunzip` 工具兼容性**：对 `pack_webui.py` 输出产物执行 Linux 标准 `gzip -t` 与 `gunzip -c`，验证标准工具可无警告完整还原原始 `index.html`。
+
+7. **`bundle_version` 防回滚拦截**：传入 `min_bundle_version = 10`，验证合法签名的 `bundle_version = 9` 包被拒绝并返回 `ESP_ERR_INVALID_VERSION`；`bundle_version = 10` 允许通过（支持同版本重装）。

@@ -1,6 +1,6 @@
 # ESP-Cockpit 嵌入式 C 集成与生命周期规范
 
-> **文档状态**：冻结规范（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`）。
+> **文档状态**：候选冻结（RC）（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 固件侧 C/ESP-IDF 集成的**唯一权威参考**，合并了原分散在《最小互操作基线》《公共 C API 补充规范》与《网络生命周期设计补充》中的所有公共头文件声明、内存所有权规则、实例生命周期状态机、线程上下文与物理安全窗口行为。
 >
@@ -262,6 +262,13 @@ typedef esp_cockpit_callback_status_t (*esp_cockpit_read_fn)(
     esp_cockpit_callback_error_t *error,
     void *user_ctx);
 
+/**
+ * @brief Application attribute write callback.
+ * @note The host application owns optimistic-locking version conflict detection and must compare
+ *       expected_version, apply the write, and generate out_version atomically under the same
+ *       business lock. Return ESP_COCKPIT_CALLBACK_CONFLICT on mismatch; the component only
+ *       passes expected_version through and maps CONFLICT to JSON-RPC -32003.
+ */
 typedef esp_cockpit_callback_status_t (*esp_cockpit_write_fn)(
     const char *attribute_id,
     const esp_cockpit_value_t *value,
@@ -470,8 +477,7 @@ typedef struct {
  * @brief External network mode configuration.
  */
 typedef struct {
-    const char *bind_if_key;            /**< Optional: explicit esp_netif key; NULL binds by bind_addr */
-    const char *bind_addr;              /**< Optional: explicit IPv4/IPv6 bind address; NULL binds all on interface */
+    const char *bind_if_key;            /**< Optional: explicit esp_netif key for single-interface binding (resolved internally via esp_netif_get_netif_impl_name() into httpd_config_t.if_name); NULL binds all interfaces */
 } esp_cockpit_external_network_config_t;
 
 /**
@@ -638,7 +644,7 @@ esp_err_t esp_cockpit_unregister_event_handler(
 
 /**
  * @brief Report external network serviceability in EXTERNAL mode (idempotent, async dispatch).
- * @note In multi-NIC setups, the app must report true only when the configured bind_if_key/bind_addr interface is ready.
+ * @note In multi-NIC setups, the app must report true only when the configured bind_if_key interface is ready.
  */
 esp_err_t esp_cockpit_set_external_network_ready(
     esp_cockpit_handle_t handle,
@@ -698,8 +704,12 @@ typedef struct {
  *       never exposes RPC or collects remote recovery codes. The application must supply the per-device
  *       high-entropy recovery_ap_password (e.g., from protected factory NVS or displayed on device screen/LEDs)
  *       so the user can join the SoftAP and exchange CSR/cert with the vendor recovery portal.
- *       In EXTERNAL Wi-Fi mode, the application must stop its own Wi-Fi driver/netif usage before invoking this API;
- *       returns ESP_ERR_NOT_SUPPORTED if SoftAP recovery capability is not compiled in.
+ *       Wi-Fi driver ownership: if the Wi-Fi driver is not yet initialized (e.g., Ethernet-only Config-B), the
+ *       component calls esp_wifi_init() internally and calls esp_wifi_deinit() only for the part it initialized
+ *       upon closing. In EXTERNAL Wi-Fi mode, the application must stop its own STA/AP activity and destroy its
+ *       WIFI_IF_AP netif (if any) before invoking this API without needing to deinit the driver; upon closing,
+ *       the component leaves the pre-existing Wi-Fi driver in the stopped state for the app to resume.
+ *       Returns ESP_ERR_NOT_SUPPORTED if SoftAP recovery capability is not compiled in.
  */
 esp_err_t esp_cockpit_open_identity_recovery_window(
     esp_cockpit_handle_t handle,
@@ -835,8 +845,12 @@ esp_err_t esp_cockpit_frontend_install_write(
     size_t len);
 
 /**
- * @brief Verify FEXTRA ECDSA-SHA256 signature, Zip-Bomb budget, CRC32/SHA-256, and atomically rename into place.
- * @note Always releases maintenance_lock and removes the staging file on error; installer handle is consumed.
+ * @brief Verify FEXTRA ECDSA-SHA256 signature, anti-rollback bundle_version, Zip-Bomb budget, CRC32/SHA-256,
+ *        and atomically rename into place.
+ * @note Rejects candidate bundles whose bundle_version is lower than the currently installed valid Flash bundle
+ *       (or the firmware-embedded bundle) with ESP_ERR_INVALID_VERSION; equal bundle_version is allowed for
+ *       reinstallation, and rolling back requires re-signing with a higher bundle_version. Always releases
+ *       maintenance_lock and removes the staging file on error; installer handle is consumed.
  */
 esp_err_t esp_cockpit_frontend_install_commit(
     esp_cockpit_frontend_installer_handle_t installer);
@@ -859,8 +873,8 @@ esp_err_t esp_cockpit_frontend_install_abort(
 1. **宿主应用准备全局设施**：调用 `esp_cockpit_start()` 前，宿主应用启动层必须已初始化安全加密 NVS（生产部署须启用 `CONFIG_NVS_ENCRYPTION` 并通过 `nvs_flash_secure_init()` 初始化，确保 `tls.storage_namespace` 中的轮换私钥与 KDF 凭据加密落盘）、`esp_netif_init()` 及默认事件循环 `esp_event_loop_create_default()`。
 2. **禁止销毁共享设施**：组件仅向默认事件循环注册并按实例精确注销自身拥有的 `esp_event_handler_instance_t`，在 `stop()` 或 `del()` 时绝不销毁共享的默认事件循环、NVS 分区或外部网络接口（`esp_netif`）。
 3. **外部网络模式与恢复 SoftAP 所有权契约**：
-   * 在常规运行下，当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口或修改接口 IP/DNS 配置；多网卡场景下应用仅在 `bind_if_key`/`bind_addr` 指定接口就绪后调用 `esp_cockpit_set_external_network_ready(handle, true)`。
-   * 当编译启用 `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=y` 且触发 `esp_cockpit_open_identity_recovery_window()` 时，组件将临时创建独立的隔离 SoftAP `esp_netif`（绑定专属接口键 `"esp_cockpit_rec_ap"` 与隔离网段 `192.168.4.1/24`）并在窗口关闭时精确销毁该 `esp_netif` 与停止 AP。若宿主应用在 `EXTERNAL` 模式下自身也使用板载 Wi-Fi，应用在调用 `open_identity_recovery_window()` 前**必须先停止并注销其自身的 `WIFI_IF_AP`（若存在）及 STA 连接活动**，待收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后再恢复自身 Wi-Fi 调度；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
+   * 在常规运行下，当 `mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL` 时，组件绝不调用 `esp_wifi_*` 控制接口或修改接口 IP/DNS 配置；v1.0 仅支持通过 `bind_if_key`（内部经 `esp_netif_get_netif_impl_name()` 映射为 `httpd_config_t.if_name`）绑定单一网络接口，或设为 `NULL` 监听全部接口（不支持按 IP 地址绑定）；多网卡场景下应用仅在 `bind_if_key` 指定接口就绪后调用 `esp_cockpit_set_external_network_ready(handle, true)`。
+   * 当编译启用 `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=y` 且触发 `esp_cockpit_open_identity_recovery_window()` 时，组件将临时创建独立的隔离 SoftAP `esp_netif`（绑定专属接口键 `"esp_cockpit_rec_ap"` 与隔离网段 `192.168.4.1/24`）并在窗口关闭时精确销毁该 `esp_netif` 与停止 AP。若进入恢复窗口时 Wi-Fi 驱动尚未初始化（如纯 Ethernet 配置 `Config-B`），组件将自行调用 `esp_wifi_init()`，并在窗口关闭后仅对自身初始化过的部分执行 `esp_wifi_deinit()`；若宿主应用在 `EXTERNAL` 模式下自身使用板载 Wi-Fi，应用在调用 `open_identity_recovery_window()` 前**必须先停止自身 STA/AP 连接活动并销毁自身的 `WIFI_IF_AP` netif（若存在）**（无需反初始化 Wi-Fi 驱动），窗口关闭销毁恢复 AP 后组件将保留既有 Wi-Fi 驱动处于已停止状态，待应用收到 `ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED` 后自行恢复自身 Wi-Fi 调度；若固件未编译 SoftAP 恢复能力，该调用返回 `ESP_ERR_NOT_SUPPORTED`。
 4. **初始设备私钥规则**：`esp_cockpit_tls_config_t.initial_key_pem` 在受保护 NVS 命名空间中已存在轮换后的有效私钥时可传 `NULL`。若首次出厂、私钥丢失或恢复后 NVS 中无可用密钥且 `initial_key_pem == NULL`，`esp_cockpit_start()` **仍允许成功启动**，但实例保持常规 HTTPS 锁定状态（`identity_usable = false`, `https_locked = true`），以便宿主应用随时经物理按键调用 `esp_cockpit_open_identity_recovery_window()` 生成本地私钥并导入新证书完成恢复。
 5. **安全审计日志 NVS 持久化与防磨损策略**：启用 `CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT` 时，审计环形缓冲区复用 `tls.storage_namespace` 的 Encrypted NVS 存储（默认容量 `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY = 64` 条，通过原子双槽或定长槽位元数据提交保证掉电一致性）。高危状态变更事件（`init`、`password_changed`、`cert_rotated`、`recovery_window`、`factory_reset`）立即提交 `nvs_commit()`；连续 `login_failure` 事件首次立即落盘，后续在 60 秒聚合窗口内于 RAM 累加 `aggregated_count`，窗口到期、发生其他审计事件或 `esp_cockpit_stop()` 时合并写回，避免暴力破解触发 Flash 磨损。
 
@@ -959,6 +973,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 * **JSON 词法解析约束**：实现协议层 JSON 解析时，禁止直接依赖标准 `cJSON` 的 `valuedouble` 隐式转换来判定 `integer` 类型；必须保留并检查数字字面量的词法特征，严格拒绝带小数点（如 `42.0`）、指数或超出 `int32_t` 范围的输入（返回 `-32602`）。
 * **队列准入与背压**：HTTP 与 WebSocket 请求在通过认证、Origin/CSRF、路径存在性与 Schema 参数校验后，深拷贝参数并进入实例级有界 FIFO 等待队列。若队列槽位满、排队参数字节总预算耗尽或排队等待超过 `max_queue_wait_ms`，组件在调用回调前直接返回 `-32006`（`busy`）。
 * **多路径请求原子执行**：单条包含多个路径的 `read` 或 `write` 请求作为一个整体队列项出队，按请求顺序连续执行完所有路径后，工作线程才会处理下一条队列请求（多路径 `write` 允许部分成功，不提供事务回滚）。
+* **乐观锁版本冲突职责边界**：`esp_cockpit.write` 的版本冲突检测由宿主应用在 `write_fn` 回调内负责；应用必须在同一把业务锁保护下原子完成“比对 `expected_version` $\rightarrow$ 应用写入 $\rightarrow$ 生成新 `out_version`”，不匹配时返回 `ESP_COCKPIT_CALLBACK_CONFLICT`，组件仅负责透传 `expected_version` 并将其映射为 `-32003`。
 * **断连与停止处理**：客户端断连或调用 `stop()` 时，仍在队列中等待的请求被取消并释放预算；**已经开始执行的应用回调不会被强制中断**，工作线程会等待当前请求的所有路径回调自然返回。
 
 ### 4.2 回调状态码映射规则
@@ -987,6 +1002,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI` 或恢复 SoftAP）；对不可订阅属性调用 `attribute_changed()` |
 | `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册 |
 | `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满 |
+| `ESP_ERR_INVALID_VERSION` | `frontend_install_commit()` 检测到前端包 `protocol_major` 不匹配或 `bundle_version` 低于防回滚基线 |
 | `ESP_FAIL` | 实例处于运行态，但订阅刷新子系统已发生内部故障（需调用 `get_refresh_fault()` 诊断） |
 
 ## 6. Kconfig 编译裁剪与能力依赖矩阵
@@ -1008,3 +1024,12 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` | 内置默认词表 | 无 | 离线弱密码拒绝列表源文件路径（约 Top 10k 许可证清晰来源词表，编译期嵌入只读段） |
 | `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES` | `10000` | 无 | 内嵌离线弱密码拒绝列表最大条目上限（用于约束 Flash 占用） |
 | `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` | `n` | 仅限测试构建 | 白盒故障注入桩（`FI-01` ~ `FI-05`），生产固件构建严禁开启 |
+
+## 7. 修订记录（RC 阶段）
+
+* **v1.0-rc.1（文档评审修订）**：
+  * **状态调整（Q1）**：文档状态调整为“候选冻结（RC）”，允许在骨架与首个实现阶段不升主版本修订并记录变更日志。
+  * **乐观锁职责明确（Q2）**：明确版本冲突检测由宿主应用在 `write_fn` 的同一把业务锁内原子完成，组件仅透传 `expected_version` 并映射 `-32003`。
+  * **外部网络单接口绑定（Q4b）**：移除 `esp_cockpit_external_network_config_t.bind_addr`，保留 `bind_if_key` 经 `esp_netif_get_netif_impl_name()` 映射至 `httpd_config_t.if_name`（`NULL` 绑定全部接口）。
+  * **前端包防回滚（Q6）**：明确 `esp_cockpit_frontend_install_commit()` 校验 `bundle_version` 防回滚并在版本过低时返回 `ESP_ERR_INVALID_VERSION`。
+  * **恢复 SoftAP 驱动归属（Q8）**：明确组件在 Wi-Fi 未初始化时自行调用 `esp_wifi_init()`，关闭窗口时仅对自身初始化过的部分执行 `esp_wifi_deinit()`。

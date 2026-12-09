@@ -77,7 +77,7 @@
 
 ### 5.1 测试分层工具链
 
-* **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器（含 `integer` 词法严格边界）、Schema 约束校验、版本冲突检测、密码规范化/拒绝列表、环形审计日志覆盖与 `FEXTRA` Gzip（含外层 `XLEN` 偏移）签名/防炸弹解析。
+* **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器（含 `integer` 词法严格边界）、Schema 约束校验、版本冲突映射（`CONFLICT` $\rightarrow$ `-32003`）、密码规范化/拒绝列表、环形审计日志覆盖与 `FEXTRA` Gzip（含外层 `XLEN` 偏移）签名/防炸弹与 `bundle_version` 防回滚解析。
 * **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试及冷启动/掉电恢复验证。
 * **浏览器端到端自动化测试**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 

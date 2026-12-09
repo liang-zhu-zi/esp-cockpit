@@ -23,6 +23,7 @@
 | :--- | :--- | :--- | :--- |
 | **治理与架构** | 定义仓库文档结构、冲突裁决规则与架构设计理由（ADR） | 仅用于理解边界与维护文档 | 随架构或文档结构调整同步更新 |
 | **需求基线** | 对产品范围、非目标、安全责任与验收门槛作规范性约束 | 可以；不得据此宣称已实现 | 范围或门槛变更需产品与架构评审 |
+| **候选冻结（RC）** | 规范性接口与协议契约已基本定型，待骨架验证与首个实现检验 | **必须** | 骨架与首个实现阶段允许不升主版本修订并须在文档末尾记录变更日志；通过 v1.0 发布门禁后正式晋升为“冻结规范” |
 | **冻结规范** | 规范性接口与协议契约已冻结；兼容实现必须严格遵守 | **必须** | 破坏性变更须提升主版本号并记录迁移方案 |
 | **扩展规范** | 非首版交付的可选插件（如 OTA、托管配网）设计约束 | 仅在启用对应插件时适用 | 晋升为首版或正式发布前须补齐矩阵验收 |
 | **内部设计** | 定义组件内部模块划分、任务/队列并发模型、异步 HTTP/KDF 调度与内存预算 | 仅指导组件内部实现，不对外构成兼容契约 | 骨架阶段起草，全面编码前冻结 |
@@ -34,9 +35,9 @@
 | :--- | :--- | :--- | :--- |
 | [**00-architecture-and-governance.md**](./00-architecture-and-governance.md) | 治理与架构 | 全体研发与审阅者 | 文档地图、状态定义、冲突裁决、系统分层图、职责边界与架构决策记录（ADR）。 |
 | [**01-prd-v1-scope.md**](./01-prd-v1-scope.md) | 需求基线 | 产品、QA、硬件与合规 | 首版（v1.0）硬件范围、非目标（Non-Goals）、5+5 并发压测基准、信任责任划分与发布门槛。 |
-| [**02-spec-c-api.md**](./02-spec-c-api.md) | 冻结规范 | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
-| [**03-spec-wire-protocol.md**](./03-spec-wire-protocol.md) | 冻结规范 | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
-| [**04-spec-webui.md**](./04-spec-webui.md) | 冻结规范 | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
+| [**02-spec-c-api.md**](./02-spec-c-api.md) | 候选冻结（RC） | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
+| [**03-spec-wire-protocol.md**](./03-spec-wire-protocol.md) | 候选冻结（RC） | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
+| [**04-spec-webui.md**](./04-spec-webui.md) | 候选冻结（RC） | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
 | [**05-plugins-and-roadmap.md**](./05-plugins-and-roadmap.md) | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
 | [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
 | [**07-internal-design.md**](./07-internal-design.md) | 内部设计（草案） | 组件核心开发者 | 组件目录/模块拆分、`esp_https_server` 异步 handler 与 KDF/回调线程模型、JSON 严格词法解析选型及内部内存预算（不构成外部兼容契约）。 |
@@ -90,8 +91,8 @@
 | 责任域 | ESP-Cockpit 组件（通用基础设施） | 宿主应用 / 平台集成层 | 产品厂商 / 制造商（运营与合规） |
 | :--- | :--- | :--- | :--- |
 | **全局基础设施** | 按实例注册/注销自身事件处理器；绝不销毁共享事件循环或 NVS。 | 初始化 `nvs_flash`、`esp_netif`、默认事件循环及板级硬件。 | — |
-| **网络接入与 IP** | `EXTERNAL` 模式（首版默认）下仅观察就绪状态并监听指定地址；不修改接口配置。 | 管理 Wi-Fi / RGMII Ethernet 驱动、连接状态机、DHCP/静态 IP 与 mDNS 发布。 | 提供外部网络接入方案或产品级配网体验。 |
-| **业务数据与持久化** | 提供静态 Schema 注册表、类型/范围校验、单工作线程回调调度与版本冲突检测。 | 实现 `read`/`write`/`invoke` 回调、属性版本原子同步及 NVS/Flash 持久化。 | 定义产品数据模型与跨版本配置迁移策略。 |
+| **网络接入与 IP** | `EXTERNAL` 模式（首版默认）下仅观察就绪状态并监听指定网络接口（或全部接口）；不修改接口配置。 | 管理 Wi-Fi / RGMII Ethernet 驱动、连接状态机、DHCP/静态 IP 与 mDNS 发布。 | 提供外部网络接入方案或产品级配网体验。 |
+| **业务数据与持久化** | 提供静态 Schema 注册表、类型/范围校验、单工作线程回调调度，以及 `expected_version` 透传与冲突错误码（`-32003`）映射。 | 实现 `read`/`write`/`invoke` 回调、属性版本冲突检测与原子更新（在同一业务锁内完成比较、写入与版本递增）及 NVS/Flash 持久化。 | 定义产品数据模型与跨版本配置迁移策略。 |
 | **设备身份与 PKI** | 提供 HTTPS/WSS 服务、本地私钥/CSR 生成（私钥永不导出）、证书链/SAN/有效期校验与原子切换。 | 注入初始设备证书/密钥存储与可信 UTC 时钟状态（SNTP/RTC）。 | 运营专用根/中间 CA、工厂 `factory-id` 绑定、根证书分发、标签指纹与恢复门户/RMA。 |
 | **安全访问与窗口** | 执行单管理员 KDF 认证、Cookie/CSRF/Origin 校验、限速、安全审计及物理安全窗口隔离。 | 检测物理按键/维护动作并调用 `open_init_window()` / `factory_reset()` 等抽象接口。 | 定义按键交互 UX、发布支持矩阵与法规（如 RED/EN 18031-1）符合性评估。 |
 
@@ -107,8 +108,8 @@
 
 | 议题编号 | 所属模块 | 待决定设计事项 | 归口规范文档 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **ODI-01** | 构建与前端注入 | 确定编译期应用替换默认前端资源包的 CMake 变量/Kconfig 选项名及构建期 Gzip 校验规则。 | [04-spec-webui.md §1.1](./04-spec-webui.md) | **已关闭（规范已冻结）** |
-| **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（规范已冻结）** |
+| **ODI-01** | 构建与前端注入 | 确定编译期应用替换默认前端资源包的 CMake 变量/Kconfig 选项名及构建期 Gzip 校验规则。 | [04-spec-webui.md §1.1](./04-spec-webui.md) | **已关闭（已纳入 RC 规范）** |
+| **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（已纳入 RC 规范）** |
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（模块拆分、任务/队列模型、异步 `esp_https_server` handler 承载 KDF 与工作线程等待、JSON 解析选型、内存预算）。 | [07-internal-design.md](./07-internal-design.md) | 骨架阶段细化（全面编码前冻结） |

@@ -1,6 +1,6 @@
 # ESP-Cockpit 通用 WebUI 交互与资源打包规范
 
-> **文档状态**：冻结规范（统一整合版，适用于首版通用 WebUI 及前端构建工具）。
+> **文档状态**：候选冻结（RC）（统一整合版，适用于首版通用 WebUI 及前端构建工具；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit Web 前端开发与构建打包的**唯一权威参考**，合并了原《通用 WebUI 交互与 Schema 渲染补充规范》与《需求与初步设计》第 6.4 节中的前端加载优先级、单文件 Gzip `FEXTRA` 签名格式、解压防炸弹保护及版本兼容回退规则。
 >
@@ -38,13 +38,13 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 | `LEN` | 2 字节 | 小端无符号整数（`uint16_t`），表示后续子字段 Manifest 载荷字节数 |
 | `magic` | 4 字节 | 固定魔数 `"ECUI"` |
 | `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
-| `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号 |
+| `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号（安装时强制执行防回滚校验） |
 | `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要（同时用于静态资源 `ETag`） |
 | `script_sha256` | 32 字节 | HTML 中唯一内联 `<script>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联脚本时填全 `0`） |
 | `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`） |
 | `signature` | 变长 | 非对称数字签名（Flash FS 动态资源包必填；固件内嵌包可选） |
 
-**签名算法与验签覆盖范围（冻结契约）**：
+**签名算法与验签覆盖范围（RC 契约）**：
 
 * **算法标准**：采用 **ECDSA-SHA256 on NIST P-256 (`prime256v1`)**，签名编码为标准 **ASN.1 DER** 格式；`bundle_pubkey_pem` 为对应的 SubjectPublicKeyInfo (`PEM`) 公钥。
 * **签名输入消息**：对 Manifest 中紧随 `LEN` 之后、签名字段之前的所有定长元数据字段按顺序拼接求 SHA-256 并签名，即：
@@ -53,7 +53,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 **原子更新、预验证、协商缓存与解压防炸弹（Zip Bomb）红线**：
 
-1. **Flash 前端包原子安装入口与预验证**：首版（v1.0）仅通过组件 C API（`esp_cockpit_frontend_install_begin/write/commit/abort`，内部自动获取 `maintenance_lock`）向 `fs_bundle_path` 写入新资源包，不开放网页端二进制上传端点（留待远期插件扩展）。接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256` 并验证 `FEXTRA` ECDSA-SHA256 数字签名，全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
+1. **Flash 前端包原子安装入口与预验证**：首版（v1.0）仅通过组件 C API（`esp_cockpit_frontend_install_begin/write/commit/abort`，内部自动获取 `maintenance_lock`）向 `fs_bundle_path` 写入新资源包，不开放网页端二进制上传端点（留待远期插件扩展）。接收新资源包时必须先写入临时文件，流式解压验证 Gzip 尾部 `CRC32`/`ISIZE`、校验 `uncompressed_sha256`、验证 `FEXTRA` ECDSA-SHA256 数字签名并执行 `bundle_version` 防回滚校验（拒绝 `bundle_version` 小于当前已安装有效 Flash 资源包或当前固件内嵌资源包的候选包并返回 `ESP_ERR_INVALID_VERSION`；`bundle_version` 相等时允许同版本重装；确需回退旧前端内容时须以更高 `bundle_version` 重新签名打包），全部通过后才执行原子文件替换（`rename`）；任一步骤失败立即删除临时文件并保留旧包。
 2. **解压防炸弹硬上限**：流式解压校验过程中必须累计实际解压输出字节数；一旦累计字节数超过 Gzip 尾部声明的 `ISIZE` 或 `esp_cockpit_frontend_config_t.max_uncompressed_bytes`（默认 `2 MiB`）预算上限，必须立即中止解压并拒绝该资源包，防止恶意高压缩比文件耗尽设备 CPU 与内存。
 3. **响应头与协商缓存**：HTTP Server 必须在发送 `200 OK` 响应头前确认当前选定前端包可读且合法，从其 `FEXTRA` Manifest 读取 `script_sha256` 与 `style_sha256` 动态组装 `Content-Security-Policy` 响应头，并下发 `Cache-Control: no-cache` 与 `ETag: "<HEX_UNCOMPRESSED_SHA256>"`；若客户端携带匹配的 `If-None-Match`，直接返回 `304 Not Modified` 避免重复传输整包；绝不允许在发送部分响应体后因 I/O 错误导致浏览器白屏。
    1. 静态前端包引入 `Cache-Control: no-cache` 与 `ETag` 后，当固件返回 `304 Not Modified` 时，部分浏览器会更新缓存条目的响应头。故即便是 `304` 响应，HTTP Server 也必须从 `FEXTRA` 读取摘要并附带完整的 `Content-Security-Policy` 哈希白名单头，防止缓存刷新后 CSP 策略丢失。
@@ -61,7 +61,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ## 2. 启动、能力发现与 Schema 加载状态机
 
 1. **会话恢复与协议版本门禁**：
-   * 浏览器整页刷新（F5）或收到 WebSocket Close Code `4401`（会话过期）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；若返回 HTTP `401`，则清除本地会话态并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图。
+   * 浏览器整页刷新（F5）或收到 WebSocket Close Code `4401`（会话过期）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；任意已认证 HTTP `POST /rpc` 请求（包括 `auth.session.get`）若返回 HTTP `401 Unauthorized`，均判定为会话缺失、失效或已被淘汰，前端须立即清除内存中的 `csrfToken` 并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图（JSON-RPC `-32001` 仅出现在登录密码错误或改密 `currentPassword` 错误场景）。
      * WebSocket 重连逻辑需区分普通网络异常断连（允许指数退避重连并重新调用 `capabilities.get`）与收到 `4401` 关闭码（判定为会话过期，严禁自动重连，立即清空内存中的 `csrfToken` 并跳转至登录视图）。
    * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
    * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
@@ -133,3 +133,10 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 * 所有动态生成的控件必须绑定 `<label for="...">`；校验错误与帮助文本通过 `aria-describedby` 关联，校验失败时设置 `aria-invalid="true"`。
 * 所有交互控件与模态框支持纯键盘操作（`Tab` / `Shift+Tab` / `Enter` / `Space` / `Esc`），保持清晰焦点轮廓（`:focus-visible` 对比度 `>= 3:1`），正文对比度 `>= 4.5:1`。
 * 保存结果、版本冲突警报与 Operation 状态变化必须挂载至 `aria-live="polite"` 或 `role="alert"` 区域供屏幕阅读器实时播报。
+
+## 7. 修订记录（RC 阶段）
+
+* **v1.0-rc.1（文档评审修订）**：
+  * **状态调整（Q1）**：文档状态调整为“候选冻结（RC）”，允许在骨架与首个实现阶段不升主版本修订并记录变更日志。
+  * **HTTP `401` 会话失效处理统一（Q5）**：明确所有已认证 HTTP RPC 返回 `401` 时均按会话失效清空 `csrfToken` 并转入 `auth.status` 流程，`-32001` 仅用于登录/改密凭据校验失败。
+  * **前端包防回滚（Q6）**：明确 `bundle_version` 在 Flash 包安装提交时强制执行防回滚校验（相等允许重装，回退须以更高版本号重新签名）。

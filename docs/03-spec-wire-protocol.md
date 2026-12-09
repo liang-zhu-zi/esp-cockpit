@@ -1,6 +1,6 @@
-# ESP-Cockpit 线协议与错误码契约（v1.0 统一冻结版）
+# ESP-Cockpit 线协议与错误码契约（v1.0 RC）
 
-> **文档状态**：冻结规范（统一整合版，适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`）。
+> **文档状态**：候选冻结（RC）（统一整合版，适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 前后端联调、通用 WebUI 及外部客户端实现的**唯一权威线协议参考**，合并了原《最小互操作基线》《JSON-RPC 协议契约》与《设备身份、恢复与审计线协议契约》中的所有传输规则、方法定义、通知信封、稳定错误码与 `limits` 字典。
 >
@@ -49,7 +49,7 @@
   * 登录或初始化成功时旋转会话 ID，下发 host-only Cookie `esp_cockpit_session`（`Path=/; Secure; HttpOnly; SameSite=Strict`），并在 `result.csrfToken` 返回 CSRF 令牌（前端仅保存在 JS 内存变量中，禁止写入 Web Storage）。
   * **所有**浏览器 HTTP 请求（含只读查询）与 WebSocket 握手均须精确校验 `Origin`（不匹配返回 HTTP `403`）。除 `auth.status`、`auth.initialize`、`auth.login` 及只读查询方法外，所有状态变更 HTTP `POST /rpc` 请求**必须**携带匹配的 `X-CSRF-Token` 请求头；WSS 连接在握手阶段已强制校验精确 `Origin` 与 `SameSite=Strict` 会话 Cookie，其单帧消息无需额外携带 `X-CSRF-Token`。
   * 会话仅存 RAM（重启即失效），受 `limits.maxSessions`（默认 `8`）有界限制；满载时合法新登录按 LRU 淘汰最久未活跃会话，以 `4401` 断开其关联 WSS 连接并记入 `session_revoked` 审计事件。会话在**空闲 30 分钟**或**绝对存续 24 小时**后失效。无论经由 HTTP `POST /rpc` 还是 WSS `/rpc/ws`，仅成功的用户发起业务/操作请求重置 30 分钟空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。
-  * **会话失效时的 WSS 主动断连**：一旦某会话触发 30 分钟空闲超时、24 小时绝对上限、改密或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
+  * **会话失效与预分发 `401` 统一拦截**：当 HTTP `POST /rpc` 或 WebSocket Upgrade 请求携带缺失、无效、已过期或已被 LRU 淘汰的 `esp_cockpit_session` Cookie 时，服务端**必须**在预分发层直接返回 **HTTP `401 Unauthorized`**，不得进入 JSON-RPC 分发层。一旦某会话触发 30 分钟空闲超时、24 小时绝对上限、改密或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
 
 ## 3. 核心 JSON-RPC 方法与通知契约
 
@@ -126,7 +126,7 @@
 | `200 OK` | 所有已进入 JSON-RPC 分发的常规请求（含协议错误与业务错误），以及恢复端点成功响应 | 常规 RPC 返回标准 JSON-RPC `result` 或 `error` 信封 |
 | `304 Not Modified` | 静态前端资源 `GET /` 请求的 `If-None-Match` 命中当前生效资源包的 `ETag`（`uncompressed_sha256`） | 空响应体，附带 `Cache-Control: no-cache`、`ETag` 及完整 `Content-Security-Policy` 哈希白名单头 |
 | `400` / `405` / `415` | 非法 HTTP 报文、不支持的 HTTP 方法（如 `GET /rpc`）或错误的 `Content-Type` | 不分发 RPC；恢复端点返回 `{"error": "...", "message": "..."}` |
-| `401 Unauthorized` | 常规管理 RPC 或 WS Upgrade 缺少有效 `esp_cockpit_session` Cookie | 不分发 RPC |
+| `401 Unauthorized` | 常规管理 HTTP RPC 或 WS Upgrade 缺少、无效、已过期或已被 LRU 淘汰的 `esp_cockpit_session` Cookie | 不分发 RPC |
 | `403 Forbidden` | 浏览器 `Origin` 不匹配，或状态变更请求缺少/错误 `X-CSRF-Token` | 不分发 RPC |
 | `404 Not Found` | 未知路径，或本地身份恢复窗口期间访问 `/rpc`、`/rpc/ws` 等非白名单路径 | 恢复通道下隔离常规接口 |
 | `413 Payload Too Large` | 请求体超过 `limits.maxRequestBytes` | 不分发 RPC |
@@ -141,7 +141,7 @@
 | Code | 名称 | 触发条件与客户端处理建议 |
 | ---: | :--- | :--- |
 | `-32000` | `internal_error` | 组件内部错误，或应用回调返回未在声明区间内的错误码 |
-| `-32001` | `unauthenticated` | 已分发后的认证凭据无效（如登录密码错误）或会话失效 |
+| `-32001` | `unauthenticated` | 仅用于已分发认证方法中的凭据校验失败（即 `esp_cockpit.auth.login` 密码错误，或 `esp_cockpit.auth.password.change` 中 `currentPassword` 错误）；会话缺失/无效/过期统一在预分发层返回 HTTP `401` |
 | `-32002` | `not_authorized` | 已认证但目标属性/操作拒绝访问 |
 | `-32003` | `version_conflict` | `write` 的 `expectedVersion` 与设备当前版本不匹配（仅置于逐项 `items[].error` 中） |
 | `-32004` | `not_found` | 未知 `clusterId`、未知 `operationId`（含重启后 RAM 记录丢失）或未知资源 |
@@ -174,3 +174,9 @@
 | `maxConcurrentPasswordVerifications`, `maxQueuedPasswordVerifications` | 并发密码 KDF 校验数、KDF 等待排队上限 |
 | `maxLoginAttemptsPerMinute`, `loginFailureWindowMs`, `maxLoginDelayMs`, `maxSessions` | 全局每分钟登录尝试上限、失败计数窗口毫秒数、渐进延迟上限毫秒数、并发管理员会话上限（满载按 LRU 淘汰并 `4401` 断开关联 WSS） |
 | `maxClusters`, `maxAttributesPerCluster`, `maxCommandsPerCluster`, `maxApplicationMethods`, `maxCapabilities` | 静态注册表各维度最大条目数量 |
+
+## 8. 修订记录（RC 阶段）
+
+* **v1.0-rc.1（文档评审修订）**：
+  * **状态调整（Q1）**：文档状态调整为“候选冻结（RC）”，允许在骨架与首个实现阶段不升主版本修订并记录变更日志。
+  * **会话失效与 `-32001` 边界统一（Q5）**：明确 HTTP RPC 与 WS Upgrade 携带缺失、无效、过期或被淘汰会话 Cookie 时一律在预分发层返回 HTTP `401`；`-32001` 收敛为仅用于 `auth.login` 与 `auth.password.change` 的密码凭据校验失败。
