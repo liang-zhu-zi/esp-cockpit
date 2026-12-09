@@ -112,6 +112,6 @@
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（模块拆分、任务/队列模型、异步 `esp_https_server` handler 承载 KDF 与工作线程等待、JSON 解析选型、内存预算）。 | [07-internal-design.md](./07-internal-design.md) | 骨架阶段细化（全面编码前冻结） |
-| **ODI-06** | 软硬件基线锁定 | 在开发板就位后锁定 ESP-IDF v6.1 精确 commit/tag、芯片/板卡 Rev 及 RGMII PHY 型号并登记。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | BSP 冒烟阶段锁定 |
+| **ODI-06** | 软硬件基线锁定 | 在开发板就位后锁定 ESP-IDF v6.1.1 精确 commit/tag、芯片/板卡 Rev 及 RGMII PHY 型号并登记。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | BSP 冒烟阶段锁定 |
 
 > **下一阶段推进约定**：项目下一阶段先执行 **BSP 冒烟验证 + 组件工程骨架**（目录结构、CMake/Kconfig、`idf_component.yml`、CI 与可编译通过的 `esp_cockpit.h` 桩实现），完成软硬件基线锁定并将 `07-internal-design.md` 冻结及文档收口后，再进入全面功能编码。

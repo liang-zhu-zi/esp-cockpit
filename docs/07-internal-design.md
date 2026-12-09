@@ -14,7 +14,7 @@
 
 项目采用分阶段推进，在进入全面功能编码前必须先后完成以下两项前置工作：
 
-1. **BSP 冒烟与基线锁定**：在已就位的 `ESP32-S31-Function-CoreBoard-1` 上按 [BSP-smoke-test.md](./BSP-smoke-test.md) 完成 16 MB PSRAM、Encrypted NVS、RGMII Ethernet 与隔离 SoftAP 切换冒烟，并将 `ESP-IDF v6.1` 精确 commit/tag、芯片与板卡 Rev、RGMII PHY 型号回填至 [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md)。
+1. **BSP 冒烟与基线锁定**：在已就位的 `ESP32-S31-Function-CoreBoard-1` 上按 [BSP-smoke-test.md](./BSP-smoke-test.md) 完成 16 MB PSRAM、Encrypted NVS、RGMII Ethernet 与隔离 SoftAP 切换冒烟，并将 `ESP-IDF v6.1.1` 精确 commit/tag、芯片与板卡 Rev、RGMII PHY 型号回填至 [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md)。
 2. **组件工程骨架与内部设计冻结**：建立组件目录、根目录 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、CI 流水线及可编译通过的 `esp_cockpit.h` 桩实现；在骨架验证通过后，将本文档第 4 节待定稿选型全部冻结并完成一轮文档收口，再启动全面功能编码。
 
 ---

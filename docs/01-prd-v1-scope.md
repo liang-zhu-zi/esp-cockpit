@@ -23,7 +23,7 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 
 | 维度 | 首版限定配置 | 边界与排除项 |
 | :--- | :--- | :--- |
-| **软件框架** | **ESP-IDF v6.1** | 不承诺跨 ESP-IDF 主/次版本或不同工具链的二进制 ABI 兼容。 |
+| **软件框架** | **ESP-IDF v6.1.1** | 不承诺跨 ESP-IDF 主/次版本或不同工具链的二进制 ABI 兼容。 |
 | **目标芯片与模组** | **`esp32s31`**（ESP32-S31-WROOM-3，16 MB Flash / 16 MB PSRAM） | 同系列其他未测试 SoC 变体默认不支持。 |
 | **开发板卡** | **ESP32-S31-Function-CoreBoard-1** | 依赖板卡实际硬件版本与实测登记。 |
 | **首版网络接口** | 1. 板载 **Wi-Fi 6**<br>2. 板载 **RGMII Ethernet PHY / RJ45**（须保留板载 Wi-Fi 射频及天线以支持隔离 SoftAP 身份恢复） | **明确排除**：SPI Ethernet 等外部以太网控制器、外接 Wi-Fi 协处理器、RMII/MII 板卡。 |
@@ -123,11 +123,11 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 
 ## 6. 首版发布门禁（Release Gate）
 
-开发按两步推进：首先完成 **BSP 冒烟验证 + 组件工程骨架**（锁定 ESP-IDF v6.1 精确 commit、板卡 Rev、RGMII PHY 型号，验证 `esp_cockpit.h` 桩可编译）及内部设计文档（[07-internal-design.md](./07-internal-design.md)）冻结；随后进入全面功能编码与以下发布门禁验收。
+开发按两步推进：首先完成 **BSP 冒烟验证 + 组件工程骨架**（锁定 ESP-IDF v6.1.1 精确 commit、板卡 Rev、RGMII PHY 型号，验证 `esp_cockpit.h` 桩可编译）及内部设计文档（[07-internal-design.md](./07-internal-design.md)）冻结；随后进入全面功能编码与以下发布门禁验收。
 
 只有在以下全部条件满足并归档至 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md) 后，ESP-Cockpit v1.0 方可对外发布并声明生产支持：
 
-1. **构建、单元测试与 BSP 冒烟门禁**：在 ESP-IDF v6.1 下完成 `esp32s31` 构建；通过 Unity / CMock 单元测试及开启白盒故障注入桩（Fault Injection Hooks）的并发边界测试；在 `ESP32-S31-Function-CoreBoard-1` 上完成板载 Wi-Fi 6、RGMII Ethernet PHY 驱动及 Ethernet 模式下临时拉起隔离 SoftAP 恢复通道的 BSP 冒烟验证。
+1. **构建、单元测试与 BSP 冒烟门禁**：在 ESP-IDF v6.1.1 下完成 `esp32s31` 构建；通过 Unity / CMock 单元测试及开启白盒故障注入桩（Fault Injection Hooks）的并发边界测试；在 `ESP32-S31-Function-CoreBoard-1` 上完成板载 Wi-Fi 6、RGMII Ethernet PHY 驱动及 Ethernet 模式下临时拉起隔离 SoftAP 恢复通道的 BSP 冒烟验证。
 2. **实机双接口性能与功能门禁**：在 `ESP32-S31-Function-CoreBoard-1` 的 **Wi-Fi** 与 **Ethernet** 两种配置上分别完成：
    - 核心 WebUI、JSON-RPC 读写/订阅/长操作、示例工程端到端验收；
    - 首版安全核心验收（初始化窗口、KDF 限速压测、CSR 签发导入回滚、可信时间边界、物理恢复通道、审计日志覆盖与恢复出厂）；

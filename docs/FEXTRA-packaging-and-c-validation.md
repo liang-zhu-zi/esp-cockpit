@@ -326,7 +326,7 @@ static esp_err_t verify_ecdsa_p256_sha256(
     }
 
     /* Enforce 256-bit ECDSA key (NIST P-256 / secp256r1).
-     * Note: Under ESP-IDF v6.1 (mbedTLS 3.6+ / PSA Crypto), grp.id is hidden behind MBEDTLS_PRIVATE;
+     * Note: Under ESP-IDF v6.1.1 (mbedTLS 3.6+ / PSA Crypto), grp.id is hidden behind MBEDTLS_PRIVATE;
      * production code should verify the exact curve via PSA key attributes
      * (PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1)) or mbedtls_ecp_keypair_get_type
      * instead of accessing pk struct fields directly. */

@@ -14,7 +14,7 @@
 ## 构建与常用指令
 
 - 当前仓库处于需求与规范设计阶段，根目录尚未提交构建脚本（如 `CMakeLists.txt`、`Kconfig`）或组件源码；新增可构建工程后请同步更新实际构建命令。
-- 首版目标基线为 `ESP-IDF v6.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；文档中约定的基础配置命令为 `idf.py set-target esp32s31`、`idf.py menuconfig`。
+- 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；文档中约定的基础配置命令为 `idf.py set-target esp32s31`、`idf.py menuconfig`。
 - 内置通用 WebUI 采用 `Preact + TypeScript + Vite` 单文件构建并经 `pack_webui.py` 打包为预构建 `webui_default.gz` 提交入库，ESP-IDF 固件构建不依赖 Node.js。
 - 前端单文件 Gzip（`FEXTRA`）打包参考实现见 `docs/FEXTRA-packaging-and-c-validation.md`，生成产物可用 `gzip -t <bundle.gz>` 与 `gunzip -c <bundle.gz>` 验证标准工具兼容性。
 

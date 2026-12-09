@@ -12,20 +12,20 @@
 
 ## 1. 首版硬件与网络接入支持矩阵
 
-首版候选范围严格限定为 **ESP-IDF v6.1**、`esp32s31` target 与 **ESP32-S31-Function-CoreBoard-1**（ESP32-S31-WROOM-3 模组，16 MB Flash / 16 MB PSRAM）上的两条独立网络接口配置。两条配置必须分别完成全套验收：
+首版候选范围严格限定为 **ESP-IDF v6.1.1**、`esp32s31` target 与 **ESP32-S31-Function-CoreBoard-1**（ESP32-S31-WROOM-3 模组，16 MB Flash / 16 MB PSRAM）上的两条独立网络接口配置。两条配置必须分别完成全套验收：
 
 | 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM/NVS 配置 | 网络接口与硬件引脚/天线配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（BSP冒烟/构建/功能/安全/5+5） | 不可变证据归档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
-| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
 
-### 1.1 前置 BSP 与外设驱动冒烟验证门禁（`esp32s31` + ESP-IDF v6.1）
+### 1.1 前置 BSP 与外设驱动冒烟验证门禁（`esp32s31` + ESP-IDF v6.1.1）
 
-由于 `esp32s31` 与 ESP-IDF v6.1 属于较新的软硬件基线，在全面开展 5+5 并发压测前，必须先在 `ESP32-S31-Function-CoreBoard-1` 上完成以下前置硬件与底层驱动冒烟验证：
+由于 `esp32s31` 与 ESP-IDF v6.1.1 属于较新的软硬件基线，在全面开展 5+5 并发压测前，必须先在 `ESP32-S31-Function-CoreBoard-1` 上完成以下前置硬件与底层驱动冒烟验证：
 
 1. **PSRAM 与加密 NVS 稳定性**：验证 16 MB 外部 PSRAM 读写带宽与稳定性，及 `CONFIG_NVS_ENCRYPTION` 开启后的掉电读写一致性。
 2. **双网卡独立与共存调度**：验证板载 Wi-Fi 6 STA 接入稳定性、RGMII Ethernet PHY 链路协商与收发稳定性，以及在 `Config-B`（Ethernet 活跃）或 `Config-A`（Wi-Fi STA 停止后）下临时拉起板载 Wi-Fi 隔离 SoftAP（`192.168.4.1/24`）并安全销毁还原的驱动兼容性。
-3. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
+3. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
 
 ## 2. 逐配置实测资源上限（`limits`）登记表
 
