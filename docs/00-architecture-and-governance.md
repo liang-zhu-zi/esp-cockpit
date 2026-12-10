@@ -42,6 +42,13 @@
 | [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
 | [**07-internal-design.md**](./07-internal-design.md) | 内部设计（草案） | 组件核心开发者 | 组件目录/模块拆分、`esp_https_server` 异步 handler 与 KDF/回调线程模型、JSON 严格词法解析选型及内部内存预算（不构成外部兼容契约）。 |
 
+**配套工程指南与参考实现（非对外规范契约）**：
+
+| 文档路径 | 类型 | 目标读者 | 覆盖内容 |
+| :--- | :--- | :--- | :--- |
+| [**BSP-smoke-test.md**](./BSP-smoke-test.md) | 工程指南 | 嵌入式 / BSP 工程师 | `ESP32-S31-Function-CoreBoard-1`（ESP-IDF v6.1.1）PSRAM、加密 NVS、RGMII/SoftAP 切换、PBKDF2 耗时与 `httpd` 异步/socket 冒烟步骤。 |
+| [**FEXTRA-packaging-and-c-validation.md**](./FEXTRA-packaging-and-c-validation.md) | 参考实现 | 前端构建与嵌入式工程师 | RFC 1952 `FEXTRA` 二进制布局、`pack_webui.py` 打包脚本及流式 C 端校验参考实现。 |
+
 ### 1.3 冲突裁决与变更规则
 
 1. **按主题裁决冲突**：协议字段、错误码与传输行为以 `03-spec-wire-protocol.md` 为准；C 结构体、签名与内存生命周期以 `02-spec-c-api.md` 为准；前端交互与资源校验以 `04-spec-webui.md` 为准；产品范围与发布门禁以 `01-prd-v1-scope.md` 为准。ADR 说明与架构图示不得覆盖规范性契约。
@@ -112,7 +119,7 @@
 | **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（已纳入 RC 规范）** |
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
-| **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（模块拆分、任务/队列模型、异步 `esp_https_server` handler 承载 KDF 与工作线程等待、JSON 解析选型、内存预算）。 | [07-internal-design.md](./07-internal-design.md) | 骨架阶段细化（全面编码前冻结） |
+| **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（JSON 严格词法预检 + `cJSON` 选型与 5+5 Socket 容量已定稿；PBKDF2 迭代数实机校准与分模块内存预算待 BSP 冒烟数据回填后冻结）。 | [07-internal-design.md](./07-internal-design.md) | 骨架阶段待实测冻结 |
 | **ODI-06** | 软硬件基线锁定 | 在开发板就位后锁定 ESP-IDF v6.1.1 精确 commit/tag、芯片/板卡 Rev 及 RGMII PHY 型号并登记。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | BSP 冒烟阶段锁定 |
 
 > **下一阶段推进约定**：项目下一阶段先执行 **BSP 冒烟验证 + 组件工程骨架**（目录结构、CMake/Kconfig、`idf_component.yml`、CI 与可编译通过的 `esp_cockpit.h` 桩实现），完成软硬件基线锁定并将 `07-internal-design.md` 冻结及文档收口后，再进入全面功能编码。

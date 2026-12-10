@@ -23,7 +23,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * 当启用自定义编译期前端时，组件 `CMakeLists.txt` 仅通过 `target_add_binary_data` 嵌入应用指定的 `.gz` 文件，**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
   * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空、前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`）或缺少合法 `FEXTRA` Manifest 头，构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
   * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针（须为包含合法 `FEXTRA` Manifest 的单文件 `.gz`），则运行时指针优先于构建期链接的默认资源。
-* **运行时失败回退**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、解压防炸弹检查、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。
+* **运行时失败回退与版本校验**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、解压防炸弹检查、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。启动加载阶段若检测到 `fs.bundle_version < embedded.bundle_version`（例如固件升级后内嵌前端已更新），同样必须自动回退使用更新的固件内嵌包并记录本地诊断日志，但不自动删除 Flash 文件系统中的旧包。
 
 ### 1.2 单文件 Gzip `FEXTRA` Manifest 封装与签名规范
 
@@ -40,8 +40,8 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 | `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
 | `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号（安装时强制执行防回滚校验） |
 | `uncompressed_sha256` | 32 字节 | 解压后单页 HTML 原始字节流的 SHA-256 摘要（同时用于静态资源 `ETag`） |
-| `script_sha256` | 32 字节 | HTML 中唯一内联 `<script>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联脚本时填全 `0`） |
-| `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`） |
+| `script_sha256` | 32 字节 | HTML 中唯一内联 `<script>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联脚本时填全 `0`，服务端对应生成 `script-src 'none'`） |
+| `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`，服务端对应生成 `style-src 'none'`） |
 | `signature` | 变长 | 非对称数字签名（Flash FS 动态资源包必填；固件内嵌包可选） |
 
 **签名算法与验签覆盖范围（RC 契约）**：
@@ -108,7 +108,8 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 * **订阅故障降级（`-32010` / `terminated`）**：收到 `subscription.terminated` 或 `-32010` 时，立即移除“实时同步中”绿色指示灯，切换为“实时更新不可用（当前为静态快照）”警告横幅，严禁后台死循环重连（仅提供手动“重新订阅”按钮）。
 * **长操作（`Operation`）轮询**：`invoke` 返回 `{status: "accepted", operationId}` 后，纳入非阻塞任务栏并以 **1000 ms** 固定间隔轮询 `esp_cockpit.operation.get`（后台轮询不重置会话空闲计时）。`progress != null` 时显示确定性进度条，`progress === null` 时显示旋转指示器；首版不渲染取消按钮。若返回 `-32004`（设备重启导致 RAM 记录丢失），提示“任务记录已随设备重启清除，请刷新设备当前状态”。
 * **网络超时安全边界**：`Write` 或 `Invoke` 因超时/断连导致结果未知时，保留草稿并提示刷新状态；**仅当** Schema 明确声明 `retrySafe === true` 时才显示“重试”按钮。
-* **证书导入即时生效重载**：在 `READY` 态通过 `esp_cockpit.cert.import` 成功导入新证书并收到 `{"imported": true}` 响应后，设备端立即短暂重载 HTTPS/WSS 监听上下文以启用新证书；WebUI 容忍该预期内的短暂断连并在重连后自动调用 `esp_cockpit.cert.info.get` 核对新证书状态。
+* **证书导入即时生效重载**：在 `READY` 态通过 `esp_cockpit.cert.import` 成功导入新证书并收到 `{"imported": true}` 响应后，设备端立即短暂重载 HTTPS/WSS 监听上下文以启用新证书且**保留当前 RAM 管理员会话**；WebUI 容忍该预期内的短暂断连并在重连后直接沿用既有会话 Cookie 与 `csrfToken` 自动调用 `esp_cockpit.cert.info.get` 核对新证书状态（无需重新登录）。
+* **安全审计日志展示**：`esp_cockpit.audit.list` 线协议按 `recordSeq` 升序分页返回；WebUI 拉取后可在本地界面按最新优先（倒序）渲染展示。
 
 ## 6. 本地化（i18n）、安全存储与无障碍（WCAG 2.2 AA）
 
@@ -121,7 +122,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ### 6.2 浏览器安全存储与 CSP
 
 * **零 Web Storage 原则**：会话凭据完全由 `HttpOnly; Secure; SameSite=Strict` Cookie 承载；`csrfToken` **仅允许保存在 JS 运行时内存变量中**，严禁写入 `localStorage`、`sessionStorage` 或 URL 查询参数。
-* **基于哈希白名单的严格 CSP 策略**：为兼顾单文件零额外往返与防 XSS 注入，构建产物须将所有 JS 与 CSS 分别打包进单页 HTML 内的**唯一 `<script>`** 与**唯一 `<style>`** 标签中，并在 `FEXTRA` Manifest 写入其 Base64 编码的 SHA-256 摘要。HTTP Server 在下发单页 HTML 时动态设置严格哈希白名单策略（严禁使用 `'unsafe-inline'`）：
+* **基于哈希白名单的严格 CSP 策略**：为兼顾单文件零额外往返与防 XSS 注入，构建产物须将所有 JS 与 CSS 分别打包进单页 HTML 内的**唯一 `<script>`** 与**唯一 `<style>`** 标签中，并在 `FEXTRA` Manifest 写入其 Base64 编码的 SHA-256 摘要（若无对应内联标签则填全 `0`，HTTP Server 必须生成 `'none'` 而非对全 `0` 做 Base64 编码）。HTTP Server 在下发单页 HTML 时动态设置严格哈希白名单策略（严禁使用 `'unsafe-inline'`）：
   ```http
   Content-Security-Policy: default-src 'none'; script-src 'sha256-<BASE64_SCRIPT_SHA256>'; style-src 'sha256-<BASE64_STYLE_SHA256>'; img-src 'self' data:; connect-src 'self' wss:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
   ```
@@ -140,3 +141,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * **状态调整（Q1）**：文档状态调整为“候选冻结（RC）”，允许在骨架与首个实现阶段不升主版本修订并记录变更日志。
   * **HTTP `401` 会话失效处理统一（Q5）**：明确所有已认证 HTTP RPC 返回 `401` 时均按会话失效清空 `csrfToken` 并转入 `auth.status` 流程，`-32001` 仅用于登录/改密凭据校验失败。
   * **前端包防回滚（Q6）**：明确 `bundle_version` 在 Flash 包安装提交时强制执行防回滚校验（相等允许重装，回退须以更高版本号重新签名）。
+* **v1.0-rc.2（全量文档交叉评审修订）**：
+  * **运行期防回滚补充**：启动加载阶段当 `fs.bundle_version < embedded.bundle_version` 时自动回退使用固件内嵌包（不删除 Flash 文件）。
+  * **全零摘要 CSP 修正**：明确 `script_sha256` / `style_sha256` 为全 `0` 时输出 `'none'` 而非 `'sha256-AAAA...'`。
+  * **重载保活与审计顺序**：明确 `cert.import` 监听重载后保留 RAM 会话无需重新登录，以及 `audit.list` 升序分页与前端本地倒序渲染约定。

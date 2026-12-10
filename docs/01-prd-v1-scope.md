@@ -101,11 +101,11 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 3. **会话与 Web 防护**：
    - 浏览器会话使用 `Secure; HttpOnly; SameSite=Strict` Cookie（仅存易失 RAM，重启全失效；受 `limits.maxSessions` 有界限制，满载时按 LRU 淘汰最旧会话；空闲 30 分钟 / 绝对 24 小时过期；后台心跳与轮询不续期，会话失效或被淘汰时主动以 `4401` 断开关联 WSS 连接）。
    - 密码须经规范化校验（12–128 字节 ASCII + 基于 Kconfig 可配置的内嵌固定规模、许可证清晰词表的离线弱密码拒绝列表）与基于 mbedTLS 的 **PBKDF2-HMAC-SHA-256**（迭代次数经 `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` 配置且下限 $\ge 100,000$，凭据记录版本头为远期 Argon2id 预留算法 ID）加盐存储；KDF 执行前实施限速与全局并发排队上限。
-   - HTTP `POST /rpc` 状态变更请求强制校验精确 `Origin` 与 `X-CSRF-Token`，WSS 握手阶段强制校验精确 `Origin` 与 `SameSite=Strict` 会话 Cookie；实施严格 CSP（基于构建期脚本/样式 SHA-256 哈希白名单，禁止未签名内联脚本与第三方 CDN），所有 API 响应设置 `Cache-Control: no-store`（静态单页前端资源使用 `Cache-Control: no-cache` 配合 `ETag`）。
+   - HTTP `POST /rpc`（含只读与公开认证方法）及 WSS `/rpc/ws` 握手强制携带并精确校验 `Origin`（严格匹配 `https://<device_hostname>[:<https_port>]`，缺失或不匹配返回 `403`）；状态变更 HTTP `POST /rpc` 另强制校验 `X-CSRF-Token`；实施严格 CSP（基于构建期脚本/样式 SHA-256 哈希白名单，无对应内联标签时输出 `'none'`，禁止未签名内联脚本与第三方 CDN），所有 API 响应设置 `Cache-Control: no-store`（静态单页前端资源使用 `Cache-Control: no-cache` 配合 `ETag`）。
 4. **设备本地身份与离线 15 年生命周期支持**：
-   - 设备本地生成唯一私钥（永不导出）与 PKCS#10 CSR；导入签发证书时依据 `ca_bundle_pem` 严格校验信任链、SAN 主机名（`esp-<factory-id>.local`）、TLS Server Auth EKU、公钥匹配及 `not_after > not_before`（`trusted_utc=false` 时跳过当前时钟比对；设备端不硬性拦截叶证书总有效期上限——浏览器对用户安装私有根的硬上限为 Apple 825 天，厂商推荐策略为 $\le 398$ 天），失败回滚保留原证书；`READY` 态导入成功后短暂重载 HTTPS/WSS 监听上下文使新证书即时生效。
+   - 设备本地生成唯一 ECDSA NIST P-256 私钥（永不导出；未消费的待轮换 `pending_key` 持久化于 Encrypted NVS）与 SHA-256 PKCS#10 CSR；导入签发证书时依据 `ca_bundle_pem` 严格校验信任链、SAN 主机名（`esp-<factory-id>.local`）、TLS Server Auth EKU、公钥匹配及 `not_after > not_before`（`trusted_utc=false` 时跳过当前时钟比对；设备端不硬性拦截叶证书总有效期上限——浏览器对用户安装私有根的硬上限为 Apple 825 天，厂商推荐策略为 $\le 398$ 天），失败回滚保留原证书；`READY` 态导入成功后短暂重载 HTTPS/WSS 监听上下文使新证书即时生效并保留活动 RAM 会话。
    - 常规 HTTPS 不可用时，支持**物理按键触发**开启受设备独立高熵密码保护的限时隔离 SoftAP 恢复通道（仅挂载 CSR 导出与证书导入端点，不暴露常规 RPC）。
-   - 执行本地恢复出厂设置时，组件清除自身管理的管理员凭据、活动会话（以 `4401` 断开关联 WSS）、审计历史与托管 Wi-Fi 凭据，但**保留设备证书/私钥与稳定主机名**；宿主应用自身的业务持久化数据由应用在收到 `ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED` 事件后自行清理。
+   - 执行本地恢复出厂设置时，组件清除自身管理的管理员凭据、活动会话（以 `4401` 断开关联 WSS）、审计历史、未消费 `pending_key` 与托管 Wi-Fi 凭据，但**保留当前活动设备证书/私钥与稳定主机名**；宿主应用自身的业务持久化数据由应用在收到 `ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED` 事件后自行清理。
 5. **有界安全审计**：设备本地持久化有界安全事件日志（不记录明文凭据、Token 或客户端 IP），时钟未校准时明确标记 `time_valid=false`。
 
 ### 5.2 责任划分：组件维护者 vs 产品厂商 / 制造方
@@ -127,7 +127,7 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 
 只有在以下全部条件满足并归档至 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md) 后，ESP-Cockpit v1.0 方可对外发布并声明生产支持：
 
-1. **构建、单元测试与 BSP 冒烟门禁**：在 ESP-IDF v6.1.1 下完成 `esp32s31` 构建；通过 Unity / CMock 单元测试及开启白盒故障注入桩（Fault Injection Hooks）的并发边界测试；在 `ESP32-S31-Function-CoreBoard-1` 上完成板载 Wi-Fi 6、RGMII Ethernet PHY 驱动及 Ethernet 模式下临时拉起隔离 SoftAP 恢复通道的 BSP 冒烟验证。
+1. **构建、单元测试与 BSP 冒烟门禁**：在 ESP-IDF v6.1.1 下完成 `esp32s31` 构建；通过 Unity / CMock 单元测试及开启白盒故障注入桩（Fault Injection Hooks）的并发边界测试；在 `ESP32-S31-Function-CoreBoard-1` 上完成板载 Wi-Fi 6、RGMII Ethernet PHY 驱动、Ethernet 模式下临时拉起隔离 SoftAP 恢复通道、PBKDF2 硬件加速耗时校准及 `esp_https_server` 5+5 Socket/异步 handler 冒烟验证。
 2. **实机双接口性能与功能门禁**：在 `ESP32-S31-Function-CoreBoard-1` 的 **Wi-Fi** 与 **Ethernet** 两种配置上分别完成：
    - 核心 WebUI、JSON-RPC 读写/订阅/长操作、示例工程端到端验收；
    - 首版安全核心验收（初始化窗口、KDF 限速压测、CSR 签发导入回滚、可信时间边界、物理恢复通道、审计日志覆盖与恢复出厂）；

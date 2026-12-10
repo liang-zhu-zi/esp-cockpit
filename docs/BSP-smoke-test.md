@@ -2,7 +2,7 @@
 
 执行 `ESP32-S31-Function-CoreBoard-1`（`ESP-IDF v6.1.1`）的 BSP 冒烟验证，核心目的是在正式编写组件业务代码前，把底层硬件驱动（RGMII 与 Wi-Fi 射频切换）、外部 PSRAM 内存分配及加密 NVS 的隐患暴露出来。
 
-建议按以下 **4 个步骤**搭建独立冒烟工程并执行验证：
+建议按以下 **3 个阶段、6 项核心冒烟测试用例**搭建独立冒烟工程并执行验证：
 
 ---
 
@@ -55,19 +55,21 @@ factory,  app,  factory, ,        2M,
 
 ```
 
-### 3. 启用 RGMII Ethernet 与 Wi-Fi 共存编译选项
+### 3. 启用 RGMII Ethernet、Wi-Fi 共存、硬件 SHA 与 LwIP Socket 容量
 
 ```ini
 CONFIG_ETH_USE_ESP32_EMAC=y
 CONFIG_ESP_WIFI_ENABLED=y
+CONFIG_MBEDTLS_HARDWARE_SHA=y
+CONFIG_LWIP_MAX_SOCKETS=16
 
 ```
 
 ---
 
-## 二、 编写 4 项核心冒烟测试用例
+## 二、 编写 6 项核心冒烟测试用例
 
-在 `main/` 中编写自动化测试任务（可基于 Unity 框架），依次执行以下 4 项验证：
+在 `main/` 中编写自动化测试任务（可基于 Unity 框架），依次执行以下 6 项验证：
 
 ### 用例 1：PSRAM 分配与内部 SRAM 水位基线验证
 
@@ -113,26 +115,48 @@ CONFIG_ESP_WIFI_ENABLED=y
 1. **模拟 Ethernet 在线 + 动态拉起/销毁隔离 SoftAP（20 次循环）**：
 
 * 保持 RGMII Ethernet 持续与外部 PC 通信；
-* 调用 `esp_netif_create_default_wifi_ap()` 创建独立隔离 AP 接口，配置静态 IP `192.168.4.1/24` 并启动 DHCP Server 与强密码 WPA2-PSK SoftAP；
+* 当 Wi-Fi 驱动尚未初始化时，由恢复流程调用 `esp_wifi_init()`；使用 `esp_netif_inherent_config_t`（`if_key = "esp_cockpit_rec_ap"`）配合 `esp_netif_create_wifi(WIFI_IF_AP, &inherent_cfg)` 创建独立隔离 AP 接口（禁用 `esp_netif_create_default_wifi_ap()`，避免占用宿主 `WIFI_AP_DEF`），配置静态 IP `192.168.4.1/24` 并启动 DHCP Server 与强密码 WPA2-PSK SoftAP；
 * 手机/PC 连接该 SoftAP 并请求一次测试 HTTP 页面；
-* 停止 Wi-Fi AP 并调用 `esp_netif_destroy()` 销毁该接口，确保绝不影响已有的 Ethernet `esp_netif` 与默认事件循环。
+* 停止 Wi-Fi AP、调用 `esp_netif_destroy()` 销毁该接口，并在自身初始化过驱动时调用 `esp_wifi_deinit()`，确保绝不影响已有的 Ethernet `esp_netif` 与默认事件循环。
 
-1. **模拟 External Wi-Fi STA 与恢复 SoftAP 互斥切换（20 次循环）**：
+2. **模拟 External Wi-Fi STA 与恢复 SoftAP 互斥切换（20 次循环）**：
 
-* 宿主 STA 连接路由器并获取 IP $\rightarrow$ 停止并销毁宿主 STA `esp_netif` $\rightarrow$ 创建并启动隔离 SoftAP (`192.168.4.1/24`) $\rightarrow$ 销毁隔离 SoftAP $\rightarrow$ 重建宿主 STA 并重连路由器。
+* 宿主 STA 连接路由器并获取 IP $\rightarrow$ 停止宿主 STA/AP 活动（**保留宿主 STA `esp_netif` 且不反初始化 Wi-Fi 驱动**；若宿主此前创建了自身 `WIFI_IF_AP` netif 则销毁之）$\rightarrow$ 创建并启动自定义键 `"esp_cockpit_rec_ap"` 隔离 SoftAP (`192.168.4.1/24`) $\rightarrow$ 停止并销毁 `"esp_cockpit_rec_ap"`（保留 Wi-Fi 驱动处于已停止状态）$\rightarrow$ 宿主重新调用 `esp_wifi_start()` 恢复 STA 并重连路由器。
 
 * **通过标准**：
 * 20 次循环切换无任何 `ESP_ERR_WIFI_STATE`、`esp_netif` 键名冲突或 Watchdog 复位；
 * 每次销毁恢复 AP 后，内部 SRAM 自由内存水位保持平稳（允许波动 `< 512 B`），且 RGMII Ethernet 通信全程不中断。
 
+### 用例 5：PBKDF2-HMAC-SHA-256 硬件加速耗时与并发基线
+
+* **测试动作**：
+
+1. 开启 `CONFIG_MBEDTLS_HARDWARE_SHA=y` 与外部 PSRAM KDF 工作区，在 `esp32s31` 上分别实测 `100,000`、`150,000`、`200,000` 轮 PBKDF2-HMAC-SHA-256 的单路耗时；
+2. 创建 2 个独立任务并发执行上述计算（模拟 `max_concurrent_password_verifications = 2`），记录双路并发耗时及 CPU 调度对其他后台任务的影响。
+
+* **通过标准**：
+* 形成清晰的“迭代次数 $\leftrightarrow$ 单路/双路耗时”实测对照表，据此校准 `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` 生产默认值并写入 `07-internal-design.md`。
+
+### 用例 6：`esp_https_server` 5+5 Socket 容量与异步 Handler 冒烟
+
+* **测试动作**：
+
+1. 在 `CONFIG_LWIP_MAX_SOCKETS >= 16` 下启动 `esp_https_server`（`max_open_sockets = 12`、`lru_purge_enable = true`）；
+2. 同时建立 5 路常驻 WSS 连接（每路以 1 Hz 接收推送），并发向短连接 HTTP 端点突发发送 5 路请求，该 HTTP handler 调用 `httpd_req_async_handler_begin()` 挂起请求至工作任务延迟 50 ms 后经 `httpd_queue_work()` 回包并调用 `httpd_req_async_handler_complete()`。
+
+* **通过标准**：
+* 5 路 WSS 心跳/推送零超时、零断连，5 路突发异步 HTTP 请求全部成功返回且无 socket 耗尽报错或内存泄漏。
+
 ---
 
 ## 三、 登记实测证据至支持矩阵
 
-冒烟测试全部通过后，立即将以下硬件与底层参数实测值回填至 `06-qa-and-support-matrix.md` 第 1 节表格中，正式解除后续组件开发的硬件前置风险：
+冒烟测试全部通过后，立即将以下硬件与底层参数实测值回填至 `06-qa-and-support-matrix.md` 第 1 节与 `07-internal-design.md` 第 4 节中，正式解除后续组件开发的硬件前置风险：
 
 1. **精确基线信息**：`ESP-IDF v6.1.1` 的精确 Git Commit Hash、`esp32s31` 芯片修订版（Chip Rev）及开发板硬件版本；
 
 2. **RGMII 与天线实测配置**：板载 RGMII PHY 具体芯片型号、复位 GPIO 编号，以及板载 Wi-Fi 恢复天线在屏蔽箱/桌面环境下的实际连通性；
 
-3. **内存安全水位基线**：开启 PSRAM 与 Encrypted NVS 后的初始空闲内部 SRAM 字节数，作为后续配置 34 项 `limits` 生产阈值的基准依据。
+3. **内存安全水位基线**：开启 PSRAM 与 Encrypted NVS 后的初始空闲内部 SRAM 字节数，作为后续配置 34 项 `limits` 生产阈值的基准依据；
+
+4. **PBKDF2 校准与 Socket 容量基线**：单路/双路 PBKDF2 实测耗时及建议迭代次数，以及 `max_open_sockets >= 12` / `CONFIG_LWIP_MAX_SOCKETS >= 16` 下的 5+5 异步 handler 实测水位。

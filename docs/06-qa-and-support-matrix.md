@@ -24,8 +24,9 @@
 由于 `esp32s31` 与 ESP-IDF v6.1.1 属于较新的软硬件基线，在全面开展 5+5 并发压测前，必须先在 `ESP32-S31-Function-CoreBoard-1` 上完成以下前置硬件与底层驱动冒烟验证：
 
 1. **PSRAM 与加密 NVS 稳定性**：验证 16 MB 外部 PSRAM 读写带宽与稳定性，及 `CONFIG_NVS_ENCRYPTION` 开启后的掉电读写一致性。
-2. **双网卡独立与共存调度**：验证板载 Wi-Fi 6 STA 接入稳定性、RGMII Ethernet PHY 链路协商与收发稳定性，以及在 `Config-B`（Ethernet 活跃）或 `Config-A`（Wi-Fi STA 停止后）下临时拉起板载 Wi-Fi 隔离 SoftAP（`192.168.4.1/24`）并安全销毁还原的驱动兼容性。
-3. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
+2. **双网卡独立与共存调度**：验证板载 Wi-Fi 6 STA 接入稳定性、RGMII Ethernet PHY 链路协商与收发稳定性，以及在 `Config-B`（Ethernet 活跃）或 `Config-A`（宿主 Wi-Fi 停止后保留 STA `esp_netif`）下临时拉起自定义键 `"esp_cockpit_rec_ap"` 隔离 SoftAP（`192.168.4.1/24`）并安全销毁还原的驱动兼容性。
+3. **PBKDF2 耗时校准与 `httpd` Socket/异步冒烟**：实测开启 `CONFIG_MBEDTLS_HARDWARE_SHA=y` 与 PSRAM 工作区下 PBKDF2-HMAC-SHA-256 单路/2 路并发耗时以校准迭代次数，并验证 `max_open_sockets >= 12` / `CONFIG_LWIP_MAX_SOCKETS >= 16` 下 `httpd_req_async_handler_begin()` 5+5 并发稳态。
+4. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
 
 ## 2. 逐配置实测资源上限（`limits`）登记表
 
@@ -65,9 +66,9 @@
 
 | 验收层级 | 验收项 | 责任角色 | 核心通过门槛 | 当前状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证私钥不可导出、CSR 导出、基于 `ca_bundle_pem` 的错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换并即时重载 HTTPS/WSS 监听上下文、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及常规管理面无明文 HTTP 降级。 | **未验收** |
-| **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期且导入跳过当前时钟比对（仍校验 `not_after > not_before`）、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口（`http://192.168.4.1`）仅开放 `/recovery/*`（`/rpc` 返回 `404`）。 | **未验收** |
-| **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖与恢复出厂擦除的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败及 Zip-Bomb 超限时安全回退至内嵌前端，且下发的 CSP 哈希头在浏览器零报错通过。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证 ECDSA P-256 私钥不可导出、CSR 导出与 `pending_key` 跨重启/恢复窗口 NVS 持久化、基于 `ca_bundle_pem` 的错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换并即时重载 HTTPS/WSS 监听上下文（保留活动 RAM 会话）、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及常规管理面无明文 HTTP 降级。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期且导入跳过当前时钟比对（仍校验 `not_after > not_before`）、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口（`http://192.168.4.1`）仅开放 `/recovery/*`（`/rpc` 返回 `404`）；验证 `POST /rpc` 与 `GET /rpc/ws` 缺失或不匹配 `Origin` 一律返回 `403`。 | **未验收** |
+| **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖（`audit.list` 升序返回）与恢复出厂擦除（清理未消费 `pending_key` 但保留活动证书/私钥）的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败、Zip-Bomb 超限及启动加载时 `fs.bundle_version < embedded.bundle_version` 安全回退至内嵌前端，且下发的 CSP 哈希头（含全零摘要 `'none'`）在浏览器零报错通过。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（须满足私有根浏览器硬上限 $\le 825$ 天，推荐策略 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超过所选出厂叶证书有效期的设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、Encrypted NVS 已启用、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **按键 UX、远程恢复与 RMA/报废运营** | 产品 PKI / 客服负责人 | 验证单/多物理按键触发时序无误触；验证远程恢复门户（一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废）与本地恢复 SoftAP 接入凭据（`recovery_ap_password`）的完整衔接闭环、遗失后的授权维修/RMA 闭环及设备报废/二手流转时的密钥彻底销毁流程。 | **未验收** |
@@ -77,7 +78,7 @@
 
 ### 5.1 测试分层工具链
 
-* **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器（含 `integer` 词法严格边界）、Schema 约束校验、版本冲突映射（`CONFLICT` $\rightarrow$ `-32003`）、密码规范化/拒绝列表、环形审计日志覆盖与 `FEXTRA` Gzip（含外层 `XLEN` 偏移）签名/防炸弹与 `bundle_version` 防回滚解析。
+* **单元测试（Host / QEMU）**：使用 **Unity / CMock** 验证 JSON-RPC 解析器（含 `integer` 词法严格边界、空/重复多路径拒绝）、Schema 约束校验、版本冲突映射（`CONFLICT` $\rightarrow$ `-32003`）、密码规范化/拒绝列表、环形审计日志升序读取与覆盖、以及 `FEXTRA` Gzip（含外层 `XLEN` 偏移）流式签名/防炸弹、`bundle_version` 防回滚解析、全零摘要 `'none'` CSP 与 `pack_webui.py` HTML 标签解析边界。
 * **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试及冷启动/掉电恢复验证。
 * **浏览器端到端自动化测试**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 

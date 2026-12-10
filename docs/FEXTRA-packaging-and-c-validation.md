@@ -40,11 +40,11 @@ Dependencies: pip install cryptography
 import argparse
 import base64
 import hashlib
-import re
 import struct
 import zlib
+from html.parser import HTMLParser
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -57,26 +57,60 @@ SUBFIELD_ID = b"EC"
 MANIFEST_MAGIC = b"ECUI"
 
 
-def extract_single_inline_tag(html_text: str, tag_name: str) -> bytes:
-    """
-    Extract inner UTF-8 bytes of the single inline <script> or <style> tag.
-    Enforces strict CSP requirement: at most one inline tag, no external src, no inline event/style attrs.
-    """
-    pattern = re.compile(
-        rf"<{tag_name}\b([^>]*)>(.*?)</{tag_name}>",
-        re.IGNORECASE | re.DOTALL,
-    )
-    matches = list(pattern.finditer(html_text))
-    if len(matches) == 0:
-        return b"\x00" * 32
-    if len(matches) > 1:
-        raise ValueError(f"HTML must contain at most ONE <{tag_name}> tag, found {len(matches)}")
+class StrictCspHtmlInspector(HTMLParser):
+    """Inspect HTML tags for strict CSP compliance without false-positives on JS/CSS text."""
 
-    attrs, inner_text = matches[0].group(1), matches[0].group(2)
-    if tag_name.lower() == "script" and re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
-        raise ValueError("External <script src=...> is forbidden in self-contained bundle")
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.scripts: List[str] = []
+        self.styles: List[str] = []
+        self._active_tag: Optional[str] = None
+        self._active_buf: List[str] = []
 
-    return hashlib.sha256(inner_text.encode("utf-8")).digest()
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        tag_lower = tag.lower()
+        for attr_name, _ in attrs:
+            attr_lower = attr_name.lower()
+            if attr_lower.startswith("on"):
+                raise ValueError(
+                    f"Inline event handler attribute '{attr_name}' on <{tag_lower}> violates strict CSP"
+                )
+            if attr_lower == "style":
+                raise ValueError(
+                    f"Inline style=\"...\" attribute on <{tag_lower}> violates strict CSP"
+                )
+            if tag_lower == "script" and attr_lower == "src":
+                raise ValueError("External <script src=...> is forbidden in self-contained bundle")
+
+        if tag_lower in ("script", "style"):
+            if self._active_tag is not None:
+                raise ValueError(f"Nested <{tag_lower}> inside <{self._active_tag}> is invalid")
+            self._active_tag = tag_lower
+            self._active_buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._active_tag is not None:
+            self._active_buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_lower = tag.lower()
+        if self._active_tag == tag_lower:
+            content = "".join(self._active_buf)
+            if tag_lower == "script":
+                self.scripts.append(content)
+            else:
+                self.styles.append(content)
+            self._active_tag = None
+            self._active_buf = []
+
+    def close(self) -> None:
+        super().close()
+        if self._active_tag is not None:
+            raise ValueError(f"Unclosed <{self._active_tag}> tag in HTML bundle")
+        if len(self.scripts) > 1:
+            raise ValueError(f"HTML must contain at most ONE <script> tag, found {len(self.scripts)}")
+        if len(self.styles) > 1:
+            raise ValueError(f"HTML must contain at most ONE <style> tag, found {len(self.styles)}")
 
 
 def build_fextra_bundle(
@@ -87,15 +121,21 @@ def build_fextra_bundle(
 ) -> Tuple[bytes, bytes, bytes]:
     html_text = html_bytes.decode("utf-8")
 
-    # Enforce no inline event handlers (onclick=...) or inline style="..." attributes
-    if re.search(r"\bon[a-z]+\s*=", html_text, re.IGNORECASE):
-        raise ValueError("Inline event handler attributes (e.g. onclick=...) violate strict CSP")
-    if re.search(r"<[a-z0-9-]+\b[^>]*\bstyle\s*=", html_text, re.IGNORECASE):
-        raise ValueError("Inline style=\"...\" attributes violate strict CSP")
+    inspector = StrictCspHtmlInspector()
+    inspector.feed(html_text)
+    inspector.close()
 
     uncompressed_sha256 = hashlib.sha256(html_bytes).digest()
-    script_sha256 = extract_single_inline_tag(html_text, "script")
-    style_sha256 = extract_single_inline_tag(html_text, "style")
+    script_sha256 = (
+        hashlib.sha256(inspector.scripts[0].encode("utf-8")).digest()
+        if inspector.scripts
+        else b"\x00" * 32
+    )
+    style_sha256 = (
+        hashlib.sha256(inspector.styles[0].encode("utf-8")).digest()
+        if inspector.styles
+        else b"\x00" * 32
+    )
 
     # 1. Pack 106-byte fixed SignedPayload (little-endian integers)
     signed_payload = struct.pack(
@@ -176,9 +216,20 @@ def main() -> None:
     assert zlib.decompress(gz_bytes, wbits=16 + zlib.MAX_WBITS) == html_bytes
 
     args.output.write_bytes(gz_bytes)
+    zero_hash = b"\x00" * 32
+    script_src = (
+        "'none'"
+        if script_sha == zero_hash
+        else f"'sha256-{base64.b64encode(script_sha).decode('ascii')}'"
+    )
+    style_src = (
+        "'none'"
+        if style_sha == zero_hash
+        else f"'sha256-{base64.b64encode(style_sha).decode('ascii')}'"
+    )
     print(f"Packed {args.output} ({len(html_bytes)} B raw -> {len(gz_bytes)} B gz)")
-    print(f"script-src 'sha256-{base64.b64encode(script_sha).decode('ascii')}'")
-    print(f"style-src  'sha256-{base64.b64encode(style_sha).decode('ascii')}'")
+    print(f"script-src {script_src}")
+    print(f"style-src  {style_src}")
 
 
 if __name__ == "__main__":
@@ -195,9 +246,9 @@ if __name__ == "__main__":
 1. **严格边界解析**：校验 RFC 1952 头、外层 `XLEN` 及子字段 `LEN`，防止畸形包越界读取；
 2. **ECDSA-SHA256 验签**：支持可选或强制验签（Flash FS 动态更新包强制验签），使用 `mbedtls_pk_verify` 验证 106 字节定长元数据；
 
-3. **流式防 Zip Bomb 解压**：按块流式解压，实时累加解压字节数并与 `max_uncompressed_bytes`（默认 `2 MiB`）及尾部 `ISIZE` 对比，一旦超限立即中止；同时核对 `CRC32` 与 `uncompressed_sha256`；
+3. **流式防 Zip Bomb 解压与零整包常驻内存**：提供基于流式回调接口的 `esp_cockpit_bundle_verify_stream()`，以及面向 XIP 内嵌资源的 `_mem()` 与面向 Flash FS 文件的 `_file()` 封装；`start()`、`frontend_install_commit()` 及 `GET /` 均无需将整份 Flash FS 资源包读入连续 RAM 缓冲（校验完成后缓存 `ETag` 与 CSP 元数据，`GET /` 按 4 KiB 分块流式发送）；
 
-4. **动态 CSP 响应头生成**：从 Manifest 摘要生成 Base64 哈希并拼装完整 `Content-Security-Policy` 响应头。
+4. **动态 CSP 响应头生成**：从 Manifest 摘要生成 Base64 哈希并拼装完整 `Content-Security-Policy` 响应头（全零摘要对应 `'none'`）。
 
 ### `esp_cockpit_bundle.h`
 
@@ -224,22 +275,31 @@ typedef struct {
 } esp_cockpit_bundle_meta_t;
 
 /**
- * @brief Parse FEXTRA manifest, verify ECDSA-SHA256 signature, and stream-verify deflate payload
- *        with Zip-Bomb protection and SHA-256 / CRC32 integrity checks.
- *
- * @param gz_data                Pointer to complete .gz buffer in memory/mmap.
- * @param gz_len                 Total byte length of .gz buffer.
- * @param pubkey_pem             Optional NUL-terminated NIST P-256 public key PEM.
- * @param pubkey_pem_len         Length of pubkey_pem including trailing NUL (0 if NULL).
- * @param require_signature      True for Flash FS bundles; false for compile-time embedded bundles.
- * @param expected_proto_major   Expected JSON-RPC protocol major version (e.g., 1).
- * @param min_bundle_version     Minimum allowed bundle_version for anti-rollback (e.g., max of currently
- *                               installed Flash bundle and firmware-embedded bundle; 0 disables check).
- *                               Rejects lower versions with ESP_ERR_INVALID_VERSION; equal version is allowed.
- * @param max_uncompressed_bytes Hard decompression budget (e.g., 2097152).
- * @param out_meta               Populated manifest metadata on ESP_OK.
+ * @brief Streaming byte reader callback for gzip bundle verification.
+ * @return > 0 bytes read, 0 on EOF, < 0 on I/O failure.
  */
-esp_err_t esp_cockpit_bundle_verify(
+typedef int (*esp_cockpit_bundle_read_fn)(void *ctx, uint8_t *buf, size_t max_len);
+
+/**
+ * @brief Stream-parse FEXTRA manifest, verify ECDSA-SHA256 signature, and stream-verify deflate payload
+ *        with Zip-Bomb protection and SHA-256 / CRC32 integrity checks without full-file buffering.
+ */
+esp_err_t esp_cockpit_bundle_verify_stream(
+    esp_cockpit_bundle_read_fn read_fn,
+    void *read_ctx,
+    size_t total_gz_len,
+    const uint8_t *pubkey_pem,
+    size_t pubkey_pem_len,
+    bool require_signature,
+    uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
+    size_t max_uncompressed_bytes,
+    esp_cockpit_bundle_meta_t *out_meta);
+
+/**
+ * @brief Convenience wrapper over esp_cockpit_bundle_verify_stream() for in-memory / XIP embedded bundles.
+ */
+esp_err_t esp_cockpit_bundle_verify_mem(
     const uint8_t *gz_data,
     size_t gz_len,
     const uint8_t *pubkey_pem,
@@ -251,7 +311,21 @@ esp_err_t esp_cockpit_bundle_verify(
     esp_cockpit_bundle_meta_t *out_meta);
 
 /**
+ * @brief Convenience wrapper over esp_cockpit_bundle_verify_stream() for Flash FS bundle files.
+ */
+esp_err_t esp_cockpit_bundle_verify_file(
+    const char *file_path,
+    const uint8_t *pubkey_pem,
+    size_t pubkey_pem_len,
+    bool require_signature,
+    uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
+    size_t max_uncompressed_bytes,
+    esp_cockpit_bundle_meta_t *out_meta);
+
+/**
  * @brief Format strict Content-Security-Policy header value from verified bundle metadata.
+ * @note Emits 'none' for script-src / style-src when the corresponding SHA-256 is all zeros.
  */
 esp_err_t esp_cockpit_bundle_format_csp(
     const esp_cockpit_bundle_meta_t *meta,
@@ -269,8 +343,9 @@ esp_err_t esp_cockpit_bundle_format_csp(
 ```c
 #include "esp_cockpit_bundle.h"
 
-#include <string.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include "zlib.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/md.h"
@@ -287,6 +362,7 @@ esp_err_t esp_cockpit_bundle_format_csp(
 #define GZIP_FLG_RESERVED       0xE0u
 
 #define FEXTRA_SUBFIELD_HDR_LEN 4u    /* SI1(1) + SI2(1) + LEN(2) */
+#define FEXTRA_MAX_XLEN         1024u /* Bounded FEXTRA buffer cap */
 #define MANIFEST_SIGNED_LEN     106u  /* magic(4) + major(2) + ver(4) + 3*sha256(96) */
 #define STREAM_CHUNK_BYTES      4096u
 
@@ -301,6 +377,55 @@ static inline uint32_t read_le32(const uint8_t *p)
            ((uint32_t)p[1] << 8) |
            ((uint32_t)p[2] << 16) |
            ((uint32_t)p[3] << 24);
+}
+
+static bool is_all_zero_32(const uint8_t hash[32])
+{
+    uint8_t acc = 0;
+    for (size_t i = 0; i < 32u; i++) {
+        acc |= hash[i];
+    }
+    return acc == 0u;
+}
+
+static esp_err_t read_exact(
+    esp_cockpit_bundle_read_fn read_fn,
+    void *ctx,
+    uint8_t *dst,
+    size_t len)
+{
+    size_t done = 0;
+    while (done < len) {
+        int n = read_fn(ctx, dst + done, len - done);
+        if (n < 0) {
+            return ESP_FAIL;
+        }
+        if (n == 0) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        done += (size_t)n;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t skip_cstring_stream(
+    esp_cockpit_bundle_read_fn read_fn,
+    void *ctx,
+    size_t *consumed,
+    size_t max_allowed_end)
+{
+    uint8_t ch = 0;
+    while (*consumed < max_allowed_end) {
+        esp_err_t err = read_exact(read_fn, ctx, &ch, 1u);
+        if (err != ESP_OK) {
+            return err;
+        }
+        (*consumed)++;
+        if (ch == 0u) {
+            return ESP_OK;
+        }
+    }
+    return ESP_ERR_INVALID_SIZE;
 }
 
 static esp_err_t verify_ecdsa_p256_sha256(
@@ -348,9 +473,10 @@ cleanup:
     return err;
 }
 
-esp_err_t esp_cockpit_bundle_verify(
-    const uint8_t *gz_data,
-    size_t gz_len,
+esp_err_t esp_cockpit_bundle_verify_stream(
+    esp_cockpit_bundle_read_fn read_fn,
+    void *read_ctx,
+    size_t total_gz_len,
     const uint8_t *pubkey_pem,
     size_t pubkey_pem_len,
     bool require_signature,
@@ -359,53 +485,64 @@ esp_err_t esp_cockpit_bundle_verify(
     size_t max_uncompressed_bytes,
     esp_cockpit_bundle_meta_t *out_meta)
 {
-    if (gz_data == NULL || out_meta == NULL || max_uncompressed_bytes == 0) {
+    if (read_fn == NULL || out_meta == NULL || max_uncompressed_bytes == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (gz_len < GZIP_HEADER_BASE_LEN + 2u + FEXTRA_SUBFIELD_HDR_LEN + MANIFEST_SIGNED_LEN + GZIP_TRAILER_LEN) {
+    if (total_gz_len < GZIP_HEADER_BASE_LEN + 2u + FEXTRA_SUBFIELD_HDR_LEN + MANIFEST_SIGNED_LEN + GZIP_TRAILER_LEN) {
         return ESP_ERR_INVALID_SIZE;
     }
 
-    /* 1. Validate RFC 1952 base header */
-    if (gz_data[0] != 0x1Fu || gz_data[1] != 0x8Bu || gz_data[2] != 8u) {
+    /* 1. Read and validate RFC 1952 base header + 2-byte XLEN */
+    uint8_t base_hdr[GZIP_HEADER_BASE_LEN + 2u];
+    esp_err_t err = read_exact(read_fn, read_ctx, base_hdr, sizeof(base_hdr));
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (base_hdr[0] != 0x1Fu || base_hdr[1] != 0x8Bu || base_hdr[2] != 8u) {
         return ESP_ERR_INVALID_ARG;
     }
-    const uint8_t flg = gz_data[3];
+    const uint8_t flg = base_hdr[3];
     if ((flg & GZIP_FLG_RESERVED) != 0u || (flg & GZIP_FLG_FEXTRA) == 0u) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    /* 2. Parse outer XLEN and locate 'E''C' subfield */
-    size_t pos = GZIP_HEADER_BASE_LEN;
-    const uint16_t xlen = read_le16(&gz_data[pos]);
-    pos += 2u;
-
+    const uint16_t xlen = read_le16(&base_hdr[GZIP_HEADER_BASE_LEN]);
+    size_t consumed = sizeof(base_hdr);
     if (xlen < FEXTRA_SUBFIELD_HDR_LEN + MANIFEST_SIGNED_LEN ||
-        pos + (size_t)xlen + GZIP_TRAILER_LEN > gz_len) {
+        xlen > FEXTRA_MAX_XLEN ||
+        consumed + (size_t)xlen + GZIP_TRAILER_LEN > total_gz_len) {
         return ESP_ERR_INVALID_SIZE;
     }
 
-    const size_t xextra_end = pos + (size_t)xlen;
+    /* 2. Read bounded FEXTRA block and locate 'E''C' subfield */
+    uint8_t xextra_buf[FEXTRA_MAX_XLEN];
+    err = read_exact(read_fn, read_ctx, xextra_buf, (size_t)xlen);
+    if (err != ESP_OK) {
+        return err;
+    }
+    consumed += (size_t)xlen;
+
+    size_t pos = 0;
     const uint8_t *ec_payload = NULL;
     uint16_t ec_len = 0;
 
-    while (pos < xextra_end) {
-        if (pos + FEXTRA_SUBFIELD_HDR_LEN > xextra_end) {
+    while (pos < (size_t)xlen) {
+        if (pos + FEXTRA_SUBFIELD_HDR_LEN > (size_t)xlen) {
             return ESP_ERR_INVALID_SIZE;
         }
-        const uint8_t si1 = gz_data[pos];
-        const uint8_t si2 = gz_data[pos + 1u];
-        const uint16_t slen = read_le16(&gz_data[pos + 2u]);
+        const uint8_t si1 = xextra_buf[pos];
+        const uint8_t si2 = xextra_buf[pos + 1u];
+        const uint16_t slen = read_le16(&xextra_buf[pos + 2u]);
         pos += FEXTRA_SUBFIELD_HDR_LEN;
 
-        if (pos + (size_t)slen > xextra_end) {
+        if (pos + (size_t)slen > (size_t)xlen) {
             return ESP_ERR_INVALID_SIZE;
         }
         if (si1 == (uint8_t)'E' && si2 == (uint8_t)'C') {
             if (ec_payload != NULL) {
                 return ESP_ERR_INVALID_ARG; /* Duplicate EC subfield forbidden */
             }
-            ec_payload = &gz_data[pos];
+            ec_payload = &xextra_buf[pos];
             ec_len = slen;
         }
         pos += (size_t)slen;
@@ -455,45 +592,40 @@ esp_err_t esp_cockpit_bundle_verify(
     }
 
     /* 4. Skip optional RFC 1952 fields (FNAME, FCOMMENT, FHCRC) if present */
+    const size_t max_hdr_end = total_gz_len - GZIP_TRAILER_LEN;
     if ((flg & GZIP_FLG_FNAME) != 0u) {
-        while (pos < gz_len - GZIP_TRAILER_LEN && gz_data[pos] != 0u) {
-            pos++;
+        err = skip_cstring_stream(read_fn, read_ctx, &consumed, max_hdr_end);
+        if (err != ESP_OK) {
+            return err;
         }
-        if (pos >= gz_len - GZIP_TRAILER_LEN) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        pos++;
     }
     if ((flg & GZIP_FLG_FCOMMENT) != 0u) {
-        while (pos < gz_len - GZIP_TRAILER_LEN && gz_data[pos] != 0u) {
-            pos++;
+        err = skip_cstring_stream(read_fn, read_ctx, &consumed, max_hdr_end);
+        if (err != ESP_OK) {
+            return err;
         }
-        if (pos >= gz_len - GZIP_TRAILER_LEN) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        pos++;
     }
     if ((flg & GZIP_FLG_FHCRC) != 0u) {
-        if (pos + 2u > gz_len - GZIP_TRAILER_LEN) {
+        if (consumed + 2u > max_hdr_end) {
             return ESP_ERR_INVALID_SIZE;
         }
-        pos += 2u;
+        uint8_t hcrc[2];
+        err = read_exact(read_fn, read_ctx, hcrc, sizeof(hcrc));
+        if (err != ESP_OK) {
+            return err;
+        }
+        consumed += 2u;
     }
 
     /* 5. Streaming raw Deflate decompression with Zip-Bomb guard + SHA256/CRC32 check */
-    const size_t deflate_len = (gz_len - GZIP_TRAILER_LEN) - pos;
-    const uint8_t *trailer = &gz_data[gz_len - GZIP_TRAILER_LEN];
-    const uint32_t expected_crc32 = read_le32(&trailer[0]);
-    const uint32_t expected_isize = read_le32(&trailer[4]);
-
-    if ((size_t)expected_isize > max_uncompressed_bytes) {
-        return ESP_ERR_NO_MEM;
+    if (consumed >= max_hdr_end) {
+        return ESP_ERR_INVALID_SIZE;
     }
+    size_t deflate_remaining = max_hdr_end - consumed;
 
-    uint8_t chunk_buf[STREAM_CHUNK_BYTES];
+    uint8_t in_buf[STREAM_CHUNK_BYTES];
+    uint8_t out_buf[STREAM_CHUNK_BYTES];
     z_stream strm = {0};
-    strm.next_in = (Bytef *)&gz_data[pos];
-    strm.avail_in = (uInt)deflate_len;
 
     if (inflateInit2(&strm, -MAX_WBITS) != Z_OK) {
         return ESP_FAIL;
@@ -508,24 +640,36 @@ esp_err_t esp_cockpit_bundle_verify(
     esp_err_t result = ESP_OK;
 
     while (true) {
-        strm.next_out = chunk_buf;
-        strm.avail_out = sizeof(chunk_buf);
-
-        int zret = inflate(&strm, Z_NO_FLUSH);
-        size_t produced = sizeof(chunk_buf) - (size_t)strm.avail_out;
-
-        if (produced > 0u) {
-            total_out += produced;
-            if (total_out > max_uncompressed_bytes || total_out > (size_t)expected_isize) {
-                result = ESP_ERR_NO_MEM; /* Zip-Bomb / ISIZE mismatch aborted */
+        if (strm.avail_in == 0u && deflate_remaining > 0u) {
+            size_t to_read = deflate_remaining < sizeof(in_buf) ? deflate_remaining : sizeof(in_buf);
+            err = read_exact(read_fn, read_ctx, in_buf, to_read);
+            if (err != ESP_OK) {
+                result = err;
                 break;
             }
-            running_crc = crc32(running_crc, chunk_buf, (uInt)produced);
-            mbedtls_sha256_update(&sha_ctx, chunk_buf, produced);
+            deflate_remaining -= to_read;
+            strm.next_in = in_buf;
+            strm.avail_in = (uInt)to_read;
+        }
+
+        strm.next_out = out_buf;
+        strm.avail_out = sizeof(out_buf);
+
+        int zret = inflate(&strm, Z_NO_FLUSH);
+        size_t produced = sizeof(out_buf) - (size_t)strm.avail_out;
+
+        if (produced > 0u) {
+            if (produced > max_uncompressed_bytes - total_out) {
+                result = ESP_ERR_NO_MEM; /* Zip-Bomb budget exceeded */
+                break;
+            }
+            total_out += produced;
+            running_crc = crc32(running_crc, out_buf, (uInt)produced);
+            mbedtls_sha256_update(&sha_ctx, out_buf, produced);
         }
 
         if (zret == Z_STREAM_END) {
-            if (strm.avail_in != 0u) {
+            if (deflate_remaining != 0u || strm.avail_in != 0u) {
                 result = ESP_ERR_INVALID_ARG; /* Trailing garbage before trailer */
             }
             break;
@@ -544,6 +688,19 @@ esp_err_t esp_cockpit_bundle_verify(
     if (result != ESP_OK) {
         return result;
     }
+
+    /* 6. Read and validate 8-byte Gzip trailer (CRC32 + ISIZE) */
+    uint8_t trailer[GZIP_TRAILER_LEN];
+    err = read_exact(read_fn, read_ctx, trailer, sizeof(trailer));
+    if (err != ESP_OK) {
+        return err;
+    }
+    const uint32_t expected_crc32 = read_le32(&trailer[0]);
+    const uint32_t expected_isize = read_le32(&trailer[4]);
+
+    if ((size_t)expected_isize > max_uncompressed_bytes) {
+        return ESP_ERR_NO_MEM;
+    }
     if ((uint32_t)total_out != expected_isize || (uint32_t)running_crc != expected_crc32) {
         return ESP_ERR_INVALID_CRC;
     }
@@ -556,6 +713,105 @@ esp_err_t esp_cockpit_bundle_verify(
     return ESP_OK;
 }
 
+typedef struct {
+    const uint8_t *data;
+    size_t len;
+    size_t offset;
+} mem_reader_ctx_t;
+
+static int mem_read_cb(void *ctx, uint8_t *buf, size_t max_len)
+{
+    mem_reader_ctx_t *m = (mem_reader_ctx_t *)ctx;
+    size_t rem = m->len - m->offset;
+    size_t n = rem < max_len ? rem : max_len;
+    if (n > 0u) {
+        memcpy(buf, m->data + m->offset, n);
+        m->offset += n;
+    }
+    return (int)n;
+}
+
+esp_err_t esp_cockpit_bundle_verify_mem(
+    const uint8_t *gz_data,
+    size_t gz_len,
+    const uint8_t *pubkey_pem,
+    size_t pubkey_pem_len,
+    bool require_signature,
+    uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
+    size_t max_uncompressed_bytes,
+    esp_cockpit_bundle_meta_t *out_meta)
+{
+    if (gz_data == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    mem_reader_ctx_t ctx = {
+        .data = gz_data,
+        .len = gz_len,
+        .offset = 0u,
+    };
+    return esp_cockpit_bundle_verify_stream(
+        mem_read_cb,
+        &ctx,
+        gz_len,
+        pubkey_pem,
+        pubkey_pem_len,
+        require_signature,
+        expected_proto_major,
+        min_bundle_version,
+        max_uncompressed_bytes,
+        out_meta);
+}
+
+static int file_read_cb(void *ctx, uint8_t *buf, size_t max_len)
+{
+    FILE *f = (FILE *)ctx;
+    size_t n = fread(buf, 1u, max_len, f);
+    if (n == 0u && ferror(f)) {
+        return -1;
+    }
+    return (int)n;
+}
+
+esp_err_t esp_cockpit_bundle_verify_file(
+    const char *file_path,
+    const uint8_t *pubkey_pem,
+    size_t pubkey_pem_len,
+    bool require_signature,
+    uint16_t expected_proto_major,
+    uint32_t min_bundle_version,
+    size_t max_uncompressed_bytes,
+    esp_cockpit_bundle_meta_t *out_meta)
+{
+    if (file_path == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    FILE *f = fopen(file_path, "rb");
+    if (f == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    struct stat st;
+    if (fstat(fileno(f), &st) != 0 || st.st_size < 0) {
+        fclose(f);
+        return ESP_FAIL;
+    }
+
+    esp_err_t err = esp_cockpit_bundle_verify_stream(
+        file_read_cb,
+        f,
+        (size_t)st.st_size,
+        pubkey_pem,
+        pubkey_pem_len,
+        require_signature,
+        expected_proto_major,
+        min_bundle_version,
+        max_uncompressed_bytes,
+        out_meta);
+    fclose(f);
+    return err;
+}
+
 esp_err_t esp_cockpit_bundle_format_csp(
     const esp_cockpit_bundle_meta_t *meta,
     char *out_csp,
@@ -565,28 +821,42 @@ esp_err_t esp_cockpit_bundle_format_csp(
         return ESP_ERR_INVALID_ARG;
     }
 
-    unsigned char script_b64[48] = {0};
-    unsigned char style_b64[48] = {0};
+    char script_directive[64];
+    char style_directive[64];
+    unsigned char b64[48] = {0};
     size_t olen = 0;
 
-    if (mbedtls_base64_encode(script_b64, sizeof(script_b64), &olen, meta->script_sha256, 32u) != 0 ||
-        mbedtls_base64_encode(style_b64, sizeof(style_b64), &olen, meta->style_sha256, 32u) != 0) {
-        return ESP_FAIL;
+    if (is_all_zero_32(meta->script_sha256)) {
+        snprintf(script_directive, sizeof(script_directive), "'none'");
+    } else {
+        if (mbedtls_base64_encode(b64, sizeof(b64), &olen, meta->script_sha256, 32u) != 0) {
+            return ESP_FAIL;
+        }
+        snprintf(script_directive, sizeof(script_directive), "'sha256-%s'", (const char *)b64);
+    }
+
+    if (is_all_zero_32(meta->style_sha256)) {
+        snprintf(style_directive, sizeof(style_directive), "'none'");
+    } else {
+        if (mbedtls_base64_encode(b64, sizeof(b64), &olen, meta->style_sha256, 32u) != 0) {
+            return ESP_FAIL;
+        }
+        snprintf(style_directive, sizeof(style_directive), "'sha256-%s'", (const char *)b64);
     }
 
     int written = snprintf(
         out_csp,
         csp_capacity,
         "default-src 'none'; "
-        "script-src 'sha256-%s'; "
-        "style-src 'sha256-%s'; "
+        "script-src %s; "
+        "style-src %s; "
         "img-src 'self' data:; "
         "connect-src 'self' wss:; "
         "form-action 'self'; "
         "frame-ancestors 'none'; "
         "base-uri 'none'",
-        (const char *)script_b64,
-        (const char *)style_b64);
+        script_directive,
+        style_directive);
 
     if (written < 0 || (size_t)written >= csp_capacity) {
         return ESP_ERR_INVALID_SIZE;
@@ -600,9 +870,9 @@ esp_err_t esp_cockpit_bundle_format_csp(
 
 ## 4. 单元测试与边界用例清单（Unity / Host 侧）
 
-建议将以下 7 组用例纳入 Unity 单元测试套，用于验证打包脚本与 C 解析器的互操作性：
+建议将以下 8 组用例纳入 Unity 单元测试与 `pytest` 打包测试套，用于验证打包脚本与 C 解析器的互操作性：
 
-1. **标准签名包正向通过**：使用 `pack_webui.py` 生成带 P-256 签名的 `.gz`，验证 `esp_cockpit_bundle_verify()` 返回 `ESP_OK`，且 `esp_cockpit_bundle_format_csp()` 输出与浏览器实测哈希完全一致。
+1. **标准签名包正向通过**：使用 `pack_webui.py` 生成带 P-256 签名的 `.gz`，验证 `esp_cockpit_bundle_verify_mem()` / `_file()` 返回 `ESP_OK`，且 `esp_cockpit_bundle_format_csp()` 输出与浏览器实测哈希完全一致。
 2. **`XLEN` 篡改与截断防护**：将偏移 `10..11` 的 `XLEN` 改小（`< 110`）或改大超出文件总长度，验证 C 解析器在读取扩展字段前即返回 `ESP_ERR_INVALID_SIZE`，无越界读。
 3. **106 字节元数据任意 1 bit 翻转**：篡改 `bundle_version`、`script_sha256` 或 `uncompressed_sha256` 中的任意 1 位，验证 `mbedtls_pk_verify()` 返回 `ESP_ERR_INVALID_STATE`（拒绝加载并触发回退）。
 
@@ -613,3 +883,5 @@ esp_err_t esp_cockpit_bundle_format_csp(
 6. **标准 `gunzip` 工具兼容性**：对 `pack_webui.py` 输出产物执行 Linux 标准 `gzip -t` 与 `gunzip -c`，验证标准工具可无警告完整还原原始 `index.html`。
 
 7. **`bundle_version` 防回滚拦截**：传入 `min_bundle_version = 10`，验证合法签名的 `bundle_version = 9` 包被拒绝并返回 `ESP_ERR_INVALID_VERSION`；`bundle_version = 10` 允许通过（支持同版本重装）。
+
+8. **全零摘要 `'none'` 与 JS 标识符安全检查**：验证无 `<script>` / `<style>` 时 `esp_cockpit_bundle_format_csp()` 输出 `script-src 'none'` / `style-src 'none'`（而非 `'sha256-AAAA...'`）；同时验证 `pack_webui.py` 对 `<script>const one = 1; btn.onclick = () => {};</script>` 正常打包通过，而对 `<button onclick="alert(1)">` 或 `<div style="color:red">` 抛出 `ValueError`。
