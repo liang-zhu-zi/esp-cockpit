@@ -16,10 +16,10 @@
 
 | 通道类型 | 固定路径 | 承载协议与方法 | 访问与安全前提 |
 | :--- | :--- | :--- | :--- |
-| **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type: application/json; charset=utf-8`） | 强制 HTTPS；校验会话 Cookie、强制校验 `Origin`（须严格匹配 `https://<device_hostname>` 或非 443 时的 `https://<device_hostname>:<https_port>`，缺失或不匹配返 `403`）；除只读查询及登录/初始化外强制校验 `X-CSRF-Token`；响应附带 `Cache-Control: no-store` |
-| **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应（允许除仅限 HTTP 的认证方法外的全部已认证方法及订阅管理）及服务端主动 Notification | 强制 WSS；Handshake 校验 `SameSite=Strict` 会话 Cookie 与强制 `Origin`（同上，缺失或不匹配返 `403`）；单帧无需 `X-CSRF-Token`；用户发起业务/操作请求按 HTTP 同等规则重置空闲计时器（Ping/Pong、`auth.session.get`、`operation.get` 不续期）；关联会话过期时服务端立即关闭连接（Close Code `4401`） |
-| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（常规运行与初始化窗口期，顶层页面导航不要求 `Origin`）；附带基于 Manifest 哈希的严格 `Content-Security-Policy` 响应头，以及 `Cache-Control: no-cache` + `ETag`（取 `uncompressed_sha256` Hex 摘要） |
-| **受限本地身份恢复** | `http://192.168.4.1`（80 端口）：`GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 WPA2-PSK SoftAP 窗口期内开放（独立于常规管理面 HTTPS/HSTS，不属于明文降级）；窗口期内卸载 `/rpc` 与 `/rpc/ws`；动态端点附带 `Cache-Control: no-store` |
+| **常规 HTTP RPC** | `POST /rpc` | 单条 JSON-RPC 2.0 请求/响应（`Content-Type` 接受 `application/json` 及 `application/json; charset=utf-8`，参数大小写不敏感） | 强制 HTTPS（**TLS 1.2+ 且仅启用 ECDHE + AEAD 套件**）；校验会话 Cookie、强制校验 `Origin`（须严格匹配 `https://<device_hostname>` 或非 443 时的 `https://<device_hostname>:<https_port>`，缺失或不匹配返 `403`）；除只读查询及登录/初始化外强制校验 `X-CSRF-Token`；响应附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`（`https_port == 443` 时另附 `Strict-Transport-Security: max-age=31536000`） |
+| **常规 WebSocket** | `GET /rpc/ws` (Upgrade) | 双向 JSON-RPC 2.0 请求/响应（允许除仅限 HTTP 的认证方法外的全部已认证方法及订阅管理）及服务端主动 Notification | 强制 WSS（**TLS 1.2+ ECDHE + AEAD**）；Handshake 校验 `SameSite=Strict` 会话 Cookie 与强制 `Origin`（同上，缺失或不匹配返 `403`）；单帧无需 `X-CSRF-Token`；用户发起业务/操作请求按 HTTP 同等规则重置空闲计时器（Ping/Pong、`auth.session.get`、`operation.get` 及服务端主动推送通知 `subscription.report`/`terminated` 均不续期）；关联会话过期/注销/淘汰时服务端立即关闭连接（Close Code `4401`）；`cert.import` 监听重载以 Close Code `1012`（Service Restart）断开（保留 RAM 会话，前端重连不登出） |
+| **静态前端资源** | `GET /` 等静态路径 | 单页 gzip 压缩前端资源包 | 强制 HTTPS（TLS 1.2+ ECDHE + AEAD；常规运行与初始化窗口期，顶层页面导航不要求 `Origin`）；附带基于 Manifest 哈希的严格 `Content-Security-Policy`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`X-Frame-Options: DENY`（`https_port == 443` 时另附 `Strict-Transport-Security: max-age=31536000`），以及 `Cache-Control: no-cache` + `ETag`（取 `uncompressed_sha256` Hex 摘要） |
+| **受限本地身份恢复** | `http://192.168.4.1`（80 端口）：`GET /`, `GET /recovery/*`, `POST /recovery/*` | 仅限本地 CSR 导出与签发证书导入（见第 5 节） | 仅在物理触发后的隔离强密码 WPA2-PSK SoftAP 窗口期内开放（独立于常规管理面 HTTPS/HSTS，不属于明文降级）；端口 80 服务**必须**将 `httpd_config_t.if_name` 显式绑定至 `"esp_cockpit_rec_ap"` 接口（严禁监听 `0.0.0.0`）并对所有恢复端点校验 `Host: 192.168.4.1`；窗口期内卸载 `/rpc` 与 `/rpc/ws`；动态端点附带 `Cache-Control: no-store` |
 
 ### 1.2 JSON-RPC 2.0 信封与严格校验规则
 
@@ -39,17 +39,28 @@
 
 * **单管理员与 10 分钟物理初始化窗口**：
   * 设备不设用户名、访客或角色（RBAC），全局仅有一个本地管理员身份，允许建立多个并发会话；不内置共享默认密码。
-  * 未初始化的设备拒绝任何常规管理与业务 RPC（返回 `-32008` `initialization_unavailable`）；当设备处于未初始化状态（`initialized == false`）时调用 `esp_cockpit.auth.login`，服务端同样直接返回 `-32008` 而不消耗 KDF 算力。物理按键开启初始化窗口后持续 **10 分钟**，期间仅开放 `auth.status`、`auth.initialize` 与 `auth.login`。
+  * 未初始化时，除公开认证方法外的所有常规管理与业务 RPC 均因无有效会话在预分发层统一返回 HTTP `401`（见下方 `POST /rpc` 精确流水线）；调用 `esp_cockpit.auth.login`（`initialized == false`）或非窗口期/已初始化时调用 `esp_cockpit.auth.initialize` 则直接返回 JSON-RPC **`-32008`（`initialization_unavailable`）** 而不消耗 KDF 算力。物理按键开启初始化窗口后持续 **10 分钟**，期间仅开放 `auth.status`、`auth.initialize` 与 `auth.login`。
   * 窗口期内仅允许**首个合法客户端**原子完成 `esp_cockpit.auth.initialize`，成功后窗口立即关闭；**若因密码不符合强度/拒绝列表规范而初始化失败，窗口保持开放直至超时或某次调用成功**。
+* **`POST /rpc` 预分发与鉴权精确流水线（强制顺序）**：
+  1. **HTTP 层检查**：方法校验（非 `POST` 返 `405`）→ 精确 `Origin` 校验（缺失/不匹配返 `403`）→ `Content-Type` 校验（接受 `application/json` 与 `application/json; charset=utf-8`，否则返 `415`）→ 请求体长度 `<= limits.maxRequestBytes`（超限返 `413`）。
+  2. **JSON 严格词法预检与信封解析**：语法或信封错误返 HTTP `200` + `-32700`/`-32600`；通道绑定违规（如经 HTTP 调用 `subscribe`/`unsubscribe`）返 `-32600`。
+  3. **统一会话门禁**：凡 `method` 不属于公开集合 `{esp_cockpit.auth.status, esp_cockpit.auth.initialize, esp_cockpit.auth.login}`，**无论设备是否已初始化、无论方法是否存在**，一律先校验 `esp_cockpit_session` Cookie；缺失、无效、过期或已被 LRU 淘汰均**直接返回 HTTP `401 Unauthorized`**（不泄露方法清单，并与 WebUI `auth.session.get` 启动探测一致）。
+  4. **CSRF 门禁**：状态变更类已认证 HTTP 方法经恒定时间比对校验 `X-CSRF-Token` → 失败返 HTTP `403`。
+  5. **KDF 限速与准入门禁**：需要执行 KDF 的方法进入 Context B 前检查全局速率限制、渐进冷却窗与并发/排队准入 → 超限直接返 HTTP `429`（不消耗 KDF 算力）。
+  6. **方法分发与参数校验**。
 * **密码规范化、KDF 存储与强度规则**：
-  * `auth.initialize`、`auth.login` 与 `auth.password.change` 的新密码在去除首尾 ASCII 空格（`0x20`）后，必须为 **12–128 字节**可打印 ASCII 字符（保留内部空格，拒绝控制字符，超限明确报错不截断），且不得命中固件内置离线弱密码拒绝列表（采用内嵌固定规模、许可证清晰的词表，默认约 Top 10k 条，源路径与上限通过 Kconfig `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` / `_MAX_ENTRIES` 配置）。
+  * **新密码强度与拒绝列表作用域**：12–128 字节可打印 ASCII 字符校验（去除首尾 `0x20` 后，保留内部空格、拒绝控制字符、超限不截断）及离线弱密码拒绝列表（默认约 Top 10k 许可证清晰词表，经 `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` / `_MAX_ENTRIES` 配置）**仅作用于设置新密码**（`auth.initialize.password` 与 `auth.password.change.newPassword`，不合规返回 `-32602`）。**绝不对 `auth.login.password` 或 `auth.password.change.currentPassword` 套用弱密码拒绝列表**，防止未来词表扩充锁死既有合法管理员。
   * 密码存储必须采用带版本头的结构化记录（包含算法标识、16 字节 CSPRNG 随机盐值与成本参数）：首版（v1.0）仅内置实现基于 mbedTLS 的 **PBKDF2-HMAC-SHA-256**（迭代次数由 `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` 配置，下限 $\ge 100,000$，实机校准参数登记于 `06-qa-and-support-matrix.md`）；记录版本头为远期 **Argon2id** 保留算法 ID，v1.0 不引入第三方 Argon2 依赖，确保后续固件升级平滑兼容既有管理员凭据。
-* **抗暴力破解与 KDF 保护**：在执行高成本密码 KDF 前实施全局限速与并发/排队准入限制；准入拒绝在预分发层直接返回 HTTP `429`（不消耗 KDF 资源）；已分发后的速率限制返回 `-32007`；失败登录采用渐进式延迟，但**绝不永久锁定**唯一管理员。
+* **抗暴力破解、KDF 保护与密码学实现红线**：
+  * 在执行高成本密码 KDF 前实施全局限速、渐进冷却窗与并发/排队准入限制；准入拒绝在预分发层直接返回 HTTP `429`（不消耗 KDF 资源）；已分发后的非 KDF 速率限制返回 `-32007`。
+  * `auth.password.change` 的 `currentPassword` 校验失败计入防爆破限速与 `login_failure` 审计事件。
+  * 失败登录采用渐进式延迟（`maxLoginDelayMs`），**必须基于非阻塞时间戳冷却窗实现，严禁在 Context B KDF Worker 内睡眠阻塞**，且**绝不永久锁定**唯一管理员。
+  * 会话 ID 与 `csrfToken` 必须由硬件 CSPRNG 生成（熵 $\ge 128$ bit，建议 256 bit），Token/摘要比对采用恒定时间比较（如 `mbedtls_ct_memcmp`），明文密码与私钥 RAM/PSRAM 缓冲使用完毕后须立即清零（`mbedtls_platform_zeroize`）。
 * **Cookie、Origin 与 CSRF 规则**：
   * 登录或初始化成功时旋转会话 ID，下发 host-only Cookie `esp_cockpit_session`（`Path=/; Secure; HttpOnly; SameSite=Strict`），并在 `result.csrfToken` 返回 CSRF 令牌（前端仅保存在 JS 内存变量中，禁止写入 Web Storage）。
   * **严格 `Origin` 校验（防 DNS Rebinding）**：`GET /` 静态页导航不要求 `Origin`；所有 `POST /rpc` 请求（含只读查询与公开认证方法）及 `GET /rpc/ws` 握手**必须**携带 `Origin` 请求头且严格匹配 `https://<device_hostname>`（`https_port == 443`）或 `https://<device_hostname>:<https_port>`（`https_port != 443`，scheme 与 host 大小写不敏感），缺失或不匹配一律直接返回 HTTP `403 Forbidden`（非浏览器 CLI/自动化客户端须显式携带匹配的 `Origin` 请求头）。除 `auth.status`、`auth.initialize`、`auth.login` 及只读查询方法外，所有状态变更 HTTP `POST /rpc` 请求**必须**携带匹配的 `X-CSRF-Token` 请求头；WSS 连接在握手阶段已强制校验精确 `Origin` 与 `SameSite=Strict` 会话 Cookie，其单帧消息无需额外携带 `X-CSRF-Token`。
-  * 会话仅存 RAM（重启即失效），受 `limits.maxSessions`（默认 `8`）有界限制；满载时合法新登录按 LRU 淘汰最久未活跃会话，以 `4401` 断开其关联 WSS 连接并记入 `session_revoked` 审计事件。会话在**空闲 30 分钟**或**绝对存续 24 小时**后失效。无论经由 HTTP `POST /rpc` 还是 WSS `/rpc/ws`，仅成功的用户发起业务/操作请求重置 30 分钟空闲计时器；WebSocket Ping/Pong、`auth.session.get` 与后台 `operation.get` 轮询**不续期**。
-  * **会话失效与预分发 `401` 统一拦截**：当 HTTP `POST /rpc` 或 WebSocket Upgrade 请求携带缺失、无效、已过期或已被 LRU 淘汰的 `esp_cockpit_session` Cookie 时，服务端**必须**在预分发层直接返回 **HTTP `401 Unauthorized`**，不得进入 JSON-RPC 分发层。一旦某会话触发 30 分钟空闲超时、24 小时绝对上限、改密或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
+  * 会话仅存 RAM（重启即失效），受 `limits.maxSessions`（默认 `8`）有界限制；满载时合法新登录按 LRU 淘汰最久未活跃会话，以 `4401` 断开其关联 WSS 连接并记入 `session_revoked` 审计事件。会话在**空闲 30 分钟**或**绝对存续 24 小时**后失效。无论经由 HTTP `POST /rpc` 还是 WSS `/rpc/ws`，仅成功的用户发起业务/操作请求重置 30 分钟空闲计时器；WebSocket Ping/Pong、`auth.session.get`、后台 `operation.get` 轮询及服务端主动推送通知（`subscription.report`/`terminated`）均**不续期**。
+  * **会话失效与预分发 `401` 统一拦截**：当 HTTP `POST /rpc`（非公开方法）或 WebSocket Upgrade 请求携带缺失、无效、已过期或已被 LRU 淘汰的 `esp_cockpit_session` Cookie 时，服务端**必须**在预分发层直接返回 **HTTP `401 Unauthorized`**，不得进入 JSON-RPC 分发层。一旦某会话触发 **`esp_cockpit.auth.logout`**、30 分钟空闲超时、24 小时绝对上限、改密、LRU 淘汰或恢复出厂，服务端必须**立即主动关闭**绑定该会话的所有活跃 WebSocket 连接，并下发自定义 Close Code **`4401`**（`session_expired`），禁止保留仅可接收推送的半失效连接。
 
 ## 3. 核心 JSON-RPC 方法与通知契约
 
@@ -68,7 +79,7 @@
 | `esp_cockpit.auth.initialize` | 仅 HTTP；需物理初始化窗口开放（校验 `Origin`） | `{"password": string}` | `{"csrfToken": string}`（下发 `Set-Cookie` 并关闭窗口） |
 | `esp_cockpit.auth.login` | 仅 HTTP；公开（校验 `Origin`） | `{"password": string}` | `{"csrfToken": string}`（下发 `Set-Cookie`） |
 | `esp_cockpit.auth.session.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | 省略或 `{}` | `{"authenticated": true, "csrfToken": string}`（F5 刷新恢复 CSRF） |
-| `esp_cockpit.auth.logout` | 仅 HTTP；有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{}` | `{"loggedOut": true}`（下发 `Max-Age=0` 清除 Cookie） |
+| `esp_cockpit.auth.logout` | 仅 HTTP；有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{}` | `{"loggedOut": true}`（下发 `Max-Age=0` 清除 Cookie，并立即以 Close Code `4401` 关闭该会话关联的全部活跃 WSS 连接） |
 | `esp_cockpit.auth.password.change` | 仅 HTTP；有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"currentPassword": string, "newPassword": string}` | `{"changed": true}`（清除当前 Cookie 并撤销全设备会话与 WS） |
 | `esp_cockpit.capabilities.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"protocolVersion": {"major": 1, "minor": 0}, "methods": [...], "capabilities": [...], "clusters": [{"id", "schemaVersion"}], "limits": {...}}` |
 | `esp_cockpit.schema.list` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"clusterId": string, "limit": integer, "cursor"?: string}` | `{"clusterId": string, "schemaVersion": integer, "items": [...], "nextCursor": string \| null}` |
@@ -83,9 +94,10 @@
 **核心语义补充**：
 
 * **批量路径与分页边界**：
-  * `esp_cockpit.read`、`esp_cockpit.write` 与 `esp_cockpit.subscribe` 均要求 `items` 为非空数组且同一请求内 `(clusterId, attributeId)` 路径唯一；空数组或重复路径一律返回 `-32602`（`Invalid params`）；条目数超过 `limits.maxMultiPathItems`（`read`/`write`）或 `limits.maxSubscriptionPaths`（`subscribe`）返回 `-32005`（`resource_limit`）。
+  * `esp_cockpit.read`、`esp_cockpit.write` 与 `esp_cockpit.subscribe` 均要求 `items` 为非空数组且同一请求内 `(clusterId, attributeId)` 路径唯一；空数组、重复路径或信封/类型结构错误一律整条拒绝并返回 `-32602`（`Invalid params`）；条目数超过 `limits.maxMultiPathItems`（`read`/`write`）或 `limits.maxSubscriptionPaths`（`subscribe`）整条拒绝并返回 `-32005`（`resource_limit`）。
+  * `read`/`write` 通过整条校验后允许部分成功：未知路径（`-32004`）、只读属性写（`-32002`）、单值类型/范围错（`-32602`）、乐观锁版本冲突（`-32003`）及单路径回调错误均归入对应逐项 `items[].error`，其余合法路径继续执行。
   * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 Cluster 的 `method`）；`cursor` 对客户端完全不透明并绑定 `schemaVersion`。
-* **只写属性读取**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径则整条拒绝）。
+* **只写属性读取**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径则整条拒绝并返回 `-32002` `not_authorized`）。
 * **服务端推送 Notification（无 `id`，仅限 WSS）**：
   * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`esp_cockpit.subscribe` 初始快照响应中每个路径的 `sequence` 固定为 `"0"`；后续变更推送的 `sequence` 从 `"1"` 开始单调递增，跳号表示服务端合并了中间更新，客户端按 `BigInt` 数值比较仅应用 `newSeq > lastSeq` 的最新值）。
   * `esp_cockpit.subscription.terminated`：`params: {"subscriptionId": string, "reason": "resource_limit" | "read_failed"}`。
@@ -110,15 +122,15 @@
 
 ## 5. 受限本地身份恢复通道 HTTP 端点契约
 
-当旧设备私钥丢失/缺失或证书已过期导致常规 HTTPS 不可用时，物理按键在 `READY`（含 HTTPS 锁定态）或 `WAITING_FOR_NETWORK` 下触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP（接入凭据由宿主应用传入该设备专属的 `recovery_ap_password`，本地恢复通道本身不采集远程恢复码）。进入恢复窗口时停止所有网卡上的常规 HTTPS/WSS 监听并复用唯一活动 Web 服务配额槽位；窗口关闭后销毁隔离 SoftAP 与 80 端口服务并返回 `WAITING_FOR_NETWORK` 重新评估网络就绪与身份状态。为避免过期/自签证书阻断恢复流程，该隔离恢复通道明确使用 **`http://192.168.4.1`（80 端口）**（由每台设备高熵 WPA2-PSK 密码与仅限 CSR/证书交换的最小界面保护，独立于常规管理面 HTTPS/HSTS，绝不构成常规管理面明文降级）。窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（所有 `POST /recovery/*` 强制校验精确 `Origin: http://192.168.4.1`；响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
+当旧设备私钥丢失/缺失或证书已过期导致常规 HTTPS 不可用时，物理按键在 `READY`（含 HTTPS 锁定态）或 `WAITING_FOR_NETWORK` 下触发 `esp_cockpit_open_identity_recovery_window()` 开启强密码隔离 SoftAP（接入凭据由宿主应用传入该设备专属的 `recovery_ap_password`，本地恢复通道本身不采集远程恢复码）。进入恢复窗口时停止所有网卡上的常规 HTTPS/WSS 监听并复用唯一活动 Web 服务配额槽位；窗口关闭后销毁隔离 SoftAP 与 80 端口服务并返回 `WAITING_FOR_NETWORK` 重新评估网络就绪与身份状态。为避免过期/自签证书阻断恢复流程，该隔离恢复通道明确使用 **`http://192.168.4.1`（80 端口）**（由每台设备高熵 WPA2-PSK 密码与仅限 CSR/证书交换的最小界面保护，独立于常规管理面 HTTPS/HSTS，绝不构成常规管理面明文降级）。端口 80 恢复 `esp_http_server` **必须**通过 `esp_netif_get_netif_impl_name()` 将 `httpd_config_t.if_name` 显式绑定至 `"esp_cockpit_rec_ap"` SoftAP 接口（严禁监听 `0.0.0.0`，确保 `Config-B` 以太网 LAN 侧端口 80 不可达）。窗口期内**完全卸载 `/rpc` 与 `/rpc/ws`**，仅挂载以下白名单端点（所有恢复端点含 `GET /`、`GET /recovery/status`、`POST /recovery/*` 均强制校验 `Host: 192.168.4.1` 以防 DNS Rebinding；所有 `POST /recovery/*` 另强制校验精确 `Origin: http://192.168.4.1`；响应均附带 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY` 及严格 `Content-Security-Policy`）：
 
 | 方法与路径 | 请求要求 | 成功响应 | 行为与隔离约束 |
 | :--- | :--- | :--- | :--- |
-| `GET /` | 无请求体 | `200 OK` (`text/html; charset=utf-8`) | 返回固件内置极简本地恢复单页（仅含 CSR 下载与证书上传）。 |
-| `GET /recovery/status` | 无请求体 | `200 OK` (`application/json`) | `{"active": true, "remainingSeconds": integer, "hasPendingCsr": boolean, "deviceHostname": string}`。 |
-| `POST /recovery/csr` | 空对象 `{}` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`application/x-pem-file`) | 幂等生成/返回待轮换 ECDSA P-256 PKCS#10 CSR（附带 `Content-Disposition: attachment; filename="device.csr"`）；未消费 `pending_key` 持久化于 Encrypted NVS，支持跨恢复窗口重试或重启后完成证书导入。 |
-| `POST /recovery/cert` | `application/x-pem-file` 或 `{"certPem": "..."}` + `Origin: http://192.168.4.1` | `200 OK` (`{"imported": true}`) | 依据 `ca_bundle_pem` 执行完整链/SAN/EKU/公钥与 `notAfter > notBefore` 校验（`trusted_utc=false` 时跳过当前时间比对）；校验失败返回 HTTP `422`，成功后原子切换并在发送响应后立即关闭恢复窗口与 SoftAP。 |
-| `POST /recovery/cancel` | 空对象 `{}` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`{"closed": true}`) | 手动提前关闭恢复窗口并退出恢复模式。 |
+| `GET /` | 无请求体 + `Host: 192.168.4.1` | `200 OK` (`text/html; charset=utf-8`) | 返回固件内置极简本地恢复单页（仅含 CSR 下载与证书上传）。 |
+| `GET /recovery/status` | 无请求体 + `Host: 192.168.4.1` | `200 OK` (`application/json`) | `{"active": true, "remainingSeconds": integer, "hasPendingCsr": boolean, "deviceHostname": string}`。 |
+| `POST /recovery/csr` | 空对象 `{}` + `Host` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`application/x-pem-file`) | 内部受 `maintenance_lock` 保护；本地已存在未消费 `pending_key` 时**幂等复用**该私钥重新签发 CSR（区别于 `esp_cockpit.cert.csr.generate` / `esp_cockpit_generate_csr()` 主动覆盖轮换 `pending_key`），无 `pending_key` 时新生成 ECDSA P-256 PKCS#10 CSR（附带 `Content-Disposition: attachment; filename="device.csr"`）；未消费 `pending_key` 持久化于 Encrypted NVS，支持跨恢复窗口重试或重启后完成证书导入。 |
+| `POST /recovery/cert` | `application/x-pem-file` 或 `{"certPem": "..."}` + `Host` + `Origin: http://192.168.4.1` | `200 OK` (`{"imported": true}`) | 依据 `ca_bundle_pem` 执行完整链/SAN/EKU/公钥与 `notAfter > notBefore` 校验（`trusted_utc=false` 时跳过当前时间比对）；校验失败返回 HTTP `422`，成功后原子切换并在发送响应后立即关闭恢复窗口与 SoftAP。 |
+| `POST /recovery/cancel` | 空对象 `{}` + `Host` + 校验 `Origin: http://192.168.4.1` | `200 OK` (`{"closed": true}`) | 手动提前关闭恢复窗口并退出恢复模式。 |
 
 ## 6. 统一错误码与 HTTP 状态映射总表
 
@@ -134,7 +146,7 @@
 | `404 Not Found` | 未知路径，或本地身份恢复窗口期间访问 `/rpc`、`/rpc/ws` 等非白名单路径 | 恢复通道下隔离常规接口 |
 | `413 Payload Too Large` | 请求体超过 `limits.maxRequestBytes` | 不分发 RPC |
 | `422 Unprocessable Entity` | 恢复端点 `POST /recovery/cert` 证书校验失败（`cert_validation_failed`）或无待轮换 CSR（`no_pending_csr`） | 保留原身份不变 |
-| `429 Too Many Requests` | 密码 KDF 前置全局限速或认证并发准入拒绝 | 不执行 KDF，不分发 RPC |
+| `429 Too Many Requests` | 预分发层 KDF 全局速率限制、渐进冷却窗或并发/排队准入拒绝 | 不执行 KDF，不分发 RPC |
 | `503 Service Unavailable` | Web 服务暂不可用或预分发全局缓冲不足 | 不分发 RPC |
 
 ### 6.2 JSON-RPC 2.0 稳定错误码字典
@@ -150,7 +162,7 @@
 | `-32004` | `not_found` | 未知 `clusterId`、未知 `operationId`（含重启后 RAM 记录丢失）或未知资源 |
 | `-32005` | `resource_limit` | 响应超 `maxResponseBytes`、多路径超限、订阅数/预算超限或 Operation 满载 |
 | `-32006` | `busy` | 应用回调等待队列满、参数字节预算不足或排队超时（`maxQueueWaitMs`） |
-| `-32007` | `rate_limited` | RPC 分发后检测到的操作或认证速率限制 |
+| `-32007` | `rate_limited` | RPC 分发后检测到的非 KDF 操作速率限制（KDF 并发/排队/冷却窗拒绝在预分发层返 HTTP `429`） |
 | `-32008` | `initialization_unavailable` | 设备尚未初始化且物理初始化窗口未开放，或设备已完成初始化 |
 | `-32009` | `stale_cursor` | `schema.list` 游标绑定的 `schemaVersion` 已变更（客户端须刷新能力并重头分页） |
 | `-32010` | `subscription_unavailable` | 订阅刷新子系统内部故障（提示实时更新暂不可用，不自动死循环重试） |
@@ -172,7 +184,7 @@
 | `maxQueueWaitMs` | 请求在等待队列中的最长排队毫秒数（超时返回 `-32006`，不中断已开始回调） |
 | `maxSubscriptionsPerConnection`, `maxSubscriptionsPerInstance`, `maxSubscriptionPaths` | 单连接订阅数、实例总订阅数、单订阅包含路径数上限 |
 | `maxUpdatesPerSecondPerSubscription` | 单订阅每秒最大推送更新频率（超出时按路径合并为最新值） |
-| `maxPendingNotificationBytesPerSubscription`, `...PerConnection`, `...PerInstance` | 单订阅、单连接、全实例待发通知缓冲字节硬上限 |
+| `maxPendingNotificationBytesPerSubscription`, `maxPendingNotificationBytesPerConnection`, `maxPendingNotificationBytesPerInstance` | 单订阅、单连接、全实例待发通知缓冲字节硬上限 |
 | `maxOperations`, `operationRetentionMs`, `maxOperationDurationMs` | 活动及终态 Operation 总容量、终态保留毫秒数、最长允许运行毫秒数 |
 | `maxConcurrentPasswordVerifications`, `maxQueuedPasswordVerifications` | 并发密码 KDF 校验数、KDF 等待排队上限 |
 | `maxLoginAttemptsPerMinute`, `loginFailureWindowMs`, `maxLoginDelayMs`, `maxSessions` | 全局每分钟登录尝试上限、失败计数窗口毫秒数、渐进延迟上限毫秒数、并发管理员会话上限（满载按 LRU 淘汰并 `4401` 断开关联 WSS） |
@@ -187,3 +199,7 @@
   * **`Origin` 严格校验边界**：明确 `GET /` 静态页不要求 `Origin`，`POST /rpc` 与 `GET /rpc/ws` 必须携带 `Origin` 且严格匹配 `https://<device_hostname>[:<https_port>]`，缺失或不匹配返回 `403`。
   * **批量路径、分页与未初始化登录边界**：明确 `read`/`write`/`subscribe` 拒绝空数组或重复路径（`-32602`），`schema.list` 输出顺序与 `limit` 边界，以及未初始化状态调用 `auth.login` 直接返回 `-32008`。
   * **CSR 持久化、重载保活与审计顺序**：冻结 ECDSA P-256 CSR 与 `pending_key` NVS 持久化；明确 `cert.import` 重载监听保留 RAM 会话；明确 `audit.list` 按 `recordSeq` 升序分页。
+* **v1.0-rc.3（BSP 冒烟与工程骨架准入评审修订）**：
+  * **恢复端口 80 单网卡隔离（B-3）**：强制端口 80 恢复服务将 `httpd_config_t.if_name` 绑定至 `"esp_cockpit_rec_ap"` 并对所有恢复端点校验 `Host: 192.168.4.1`，防止 `Config-B` 以太网旁路暴露。
+  * **`POST /rpc` 精确流水线与安全红线收口（M-3）**：冻结 `POST /rpc` 6 步判定顺序彻底解决 `401` vs `-32008` 冲突；弱密码拒绝列表仅作用于设置新密码（`auth.login` 与 `currentPassword` 不套用）；`maxLoginDelayMs` 强制采用非阻塞冷却窗；补齐 `auth.logout` 以 `4401` 断 WSS、常规 HTTPS 安全响应头与 TLS 1.2+ ECDHE+AEAD 基线、Token CSPRNG 熵/恒定时间比对/敏感缓冲清零；`cert.import` 重载使用 WS Close Code `1012`；`POST /recovery/csr` 纳入 `maintenance_lock` 且幂等复用 `pending_key`。
+  * **批量校验与字段展开（M-3）**：明确 `read`/`write` 整条拒绝与逐项 `items[].error` 边界、`subscribe` 只写路径返 `-32002`、`429` vs `-32007` 分工，并展开 `maxPendingNotificationBytesPerConnection` / `PerInstance` 完整字段名。

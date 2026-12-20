@@ -18,11 +18,11 @@ ESP-Cockpit 前端以**自包含的单页 HTML（内联单一确定性 `<script>
 $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text{）} > \text{应用编译期嵌入资源} > \text{组件默认内置资源}$$
 
 * **构建期二选一注入（CMake / Kconfig 契约）**：
-  * 组件提供 Kconfig 开关 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI`（`bool`，默认 `n`）及路径配置 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`（`string`，相对于工程根目录）；同时支持宿主应用在主工程 `CMakeLists.txt` 中设置缓存变量 `ESP_COCKPIT_CUSTOM_WEBUI_GZ`（优先级高于 Kconfig 路径）。
-  * **默认内置 WebUI 技术栈与分发约定**：组件内置通用 WebUI 采用 **Preact + TypeScript + Vite 单文件构建 + `pack_webui.py`**，并在组件仓库中提交经 CI 校验源码一致性的预构建默认资源包（`webui_default.gz`），确保 ESP-IDF C 固件开发与编译期不依赖 Node.js。
-  * 当启用自定义编译期前端时，组件 `CMakeLists.txt` 仅通过 `target_add_binary_data` 嵌入应用指定的 `.gz` 文件，**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
-  * **构建期前置校验**：CMake 配置阶段必须执行存在性与头部校验——若指定文件不存在、为空、前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`）或缺少合法 `FEXTRA` Manifest 头，构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
-  * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针（须为包含合法 `FEXTRA` Manifest 的单文件 `.gz`），则运行时指针优先于构建期链接的默认资源。
+  * 组件提供 Kconfig 开关 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI`（`bool`，默认 `n`）及路径配置 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`（`string`，相对于 `${CMAKE_SOURCE_DIR}`）；同时支持宿主应用在主工程 `CMakeLists.txt` 中设置缓存变量 `ESP_COCKPIT_CUSTOM_WEBUI_GZ`。**联动优先级**：若 `ESP_COCKPIT_CUSTOM_WEBUI_GZ` 非空（相对路径以 `${CMAKE_SOURCE_DIR}` 为基准），则自动启用自定义前端并覆盖 Kconfig 配置；否则当 `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI=y` 时使用 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH`；两者均未启用时使用组件预构建默认包 `assets/webui_default.gz`。
+  * **默认内置 WebUI 技术栈与分发约定**：组件内置通用 WebUI 采用 **Preact + TypeScript + Vite 单文件构建 + `tools/pack_webui.py`**，并在组件仓库中提交经 CI 校验源码一致性的预构建默认资源包（`assets/webui_default.gz`），确保 ESP-IDF C 固件开发与编译期不依赖 Node.js。
+  * **固定链接符号与跳过默认资源**：由组件 `cmake/webui_embed.cmake` 通过 `CMAKE_CONFIGURE_DEPENDS` 追踪源 `.gz` 文件变更，统一拷贝至构建目录固定路径 `${CMAKE_CURRENT_BINARY_DIR}/webui_embedded.gz`，再调用 `target_add_binary_data` 嵌入（C 端恒定引用 `_binary_webui_embedded_gz_start` / `_end`，避免符号名随自定义文件名漂移），同时**跳过组件默认前端资源的链接**，避免两份资源同时占用固件 Flash。
+  * **构建期前置校验（零外部依赖）**：CMake 配置阶段须采用纯 CMake `file(READ ... HEX)` 执行存在性与头部校验（不依赖 Node.js 或第三方 Python `cryptography`）——若指定文件不存在、为空、前 2 字节不等于 Gzip 魔数（`0x1F 0x8B`）或缺少合法 `FEXTRA` Manifest 头（`FLG.FEXTRA = 1`、`'E''C'` 与 `"ECUI"`），构建系统必须立即触发 `message(FATAL_ERROR ...)` 中止编译，防止生成无可用前端的固件。
+  * **运行时代码覆盖**：若运行期调用 `esp_cockpit_new()` 时在 `esp_cockpit_frontend_config_t.app_embedded_gz` 中显式传入非空指针（须为包含合法 `FEXTRA` Manifest 的单文件 `.gz`；该指针为**零拷贝借用只读/XIP 内存**，须在 `esp_cockpit_del()` 返回前保持有效），则运行时指针优先于构建期链接的内嵌资源。
 * **运行时失败回退与版本校验**：当 Flash 文件系统资源不存在，或读取、Gzip 校验、`FEXTRA` 签名验证、解压防炸弹检查、协议主版本兼容性任一检查失败时，组件必须自动回退至固件内嵌前端，并记录本地诊断日志。启动加载阶段若检测到 `fs.bundle_version < embedded.bundle_version`（例如固件升级后内嵌前端已更新），同样必须自动回退使用更新的固件内嵌包并记录本地诊断日志，但不自动删除 Flash 文件系统中的旧包。
 
 ### 1.2 单文件 Gzip `FEXTRA` Manifest 封装与签名规范
@@ -61,8 +61,10 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ## 2. 启动、能力发现与 Schema 加载状态机
 
 1. **会话恢复与协议版本门禁**：
-   * 浏览器整页刷新（F5）或收到 WebSocket Close Code `4401`（会话过期）后，前端应先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；任意已认证 HTTP `POST /rpc` 请求（包括 `auth.session.get`）若返回 HTTP `401 Unauthorized`，均判定为会话缺失、失效或已被淘汰，前端须立即清除内存中的 `csrfToken` 并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图（JSON-RPC `-32001` 仅出现在登录密码错误或改密 `currentPassword` 错误场景）。
-     * WebSocket 重连逻辑需区分普通网络异常断连（允许指数退避重连并重新调用 `capabilities.get`）与收到 `4401` 关闭码（判定为会话过期，严禁自动重连，立即清空内存中的 `csrfToken` 并跳转至登录视图）。
+   * **浏览器整页刷新（F5）**：前端先调用 `esp_cockpit.auth.session.get`（凭 `HttpOnly` Cookie 恢复内存中的 `csrfToken`）；任意已认证 HTTP `POST /rpc` 请求（包括 `auth.session.get`）若返回 HTTP `401 Unauthorized`，均判定为会话缺失、失效或已被淘汰，前端须立即清除内存中的 `csrfToken` 并调用 `esp_cockpit.auth.status` 判断进入“等待物理初始化窗口”或“管理员登录”视图（JSON-RPC `-32001` 仅出现在登录密码错误或改密 `currentPassword` 错误场景）。
+   * **WebSocket 关闭码分流**：
+     * 收到 Close Code **`4401`**（会话过期/注销/淘汰或 `factory_reset()`）：严禁自动重连，立即清空内存中的 `csrfToken` 并**直接调用 `esp_cockpit.auth.status`** 分流至“等待物理初始化窗口”或“管理员登录”视图（避免 `factory_reset()` 后误将未初始化设备渲染成管理员登录页）；
+     * 收到 Close Code **`1012`**（`cert.import` 监听重载）或普通网络异常断连：保留既有会话状态，允许指数退避重连并重新调用 `capabilities.get`。
    * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
    * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
 2. **动态入口裁剪**：仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口；未编译或未启用的入口必须完全隐藏。
@@ -70,7 +72,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
    * 用户导航或展开目标 Cluster 时，调用 `esp_cockpit.schema.list`（`limit <= limits.maxSchemaPageItems`）逐页加载直至 `nextCursor === null`。
    * **完整性门禁**：只有当该 Cluster 的全部 Schema 分页均加载完毕，或当前会话内存在对应 `schemaVersion` 未变化的完整缓存时，才允许渲染表单控件；加载期间展示骨架屏。
    * **版本漂移单次重试**：若分页过程中发现 `schemaVersion` 变化或服务端返回 `-32009`（`stale_cursor`），前端必须丢弃本轮已拉取的所有页面、重新调用 `capabilities.get` 并从头重新分页（每次用户操作最多自动重试 **1** 次；若重试仍失败则停止自动重试并展示手动重试按钮）。
-4. **Cluster 级异常隔离**：若某 Cluster 包含未知 `kind`（除 `attribute`、`command`、`method` 外）、未知 `type`、未知 `access` 或影响数据含义的未知校验规则，或者分页读取失败，WebUI 必须**仅隔离该受影响的 Cluster**，其他兼容 Cluster 仍保持正常可用。
+4. **Cluster 级异常隔离**：若某 Cluster 包含未知 `kind`（除 `attribute`、`command`、`method` 外）、未知 `type`（注：`command`/`method` 的无返回值 `result` 允许合法类型 `{"type": "null", "nullable": true}`，不得因此触发隔离）、未知 `access` 或影响数据含义的未知校验规则，或者分页读取失败，WebUI 必须**仅隔离该受影响的 Cluster**，其他兼容 Cluster 仍保持正常可用。
 
 ## 3. Schema 类型与 UI 控件映射规范
 
@@ -87,7 +89,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 * **可空值（`nullable: true`）**：可写控件旁提供显式“设为空值（Set to Null）”切换控件；`Command`/`Method` 的可选参数（`required: false`）必须区分“未启用该参数（请求中省略该键）”与“启用并显式设为 `null`（请求中发送 `"param": null`）”。
 * **默认值（`default`）仅作建议**：绝不在页面加载时自动触发 `esp_cockpit.write`；仅当属性当前值为 `null` 或用户点击“填入建议值”时才填入本地草稿框。
-* **只写属性（`access: ["write"]`）**：不加入 `subscribe`，输入框默认为空白占位符，不回显旧值；提交前需静默调用 `esp_cockpit.read` 获取当前 `version` 令牌。
+* **只写属性（`access: ["write"]`）**：不加入 `subscribe`，输入框默认为空白占位符，不回显旧值；**加载该 Cluster 表单时**静默调用 `esp_cockpit.read` 获取当前基线 `version` 令牌（禁止在提交前静默重新拉取覆盖，以免破坏 `-32003` 并发冲突保护）。
 * **延迟持久化状态徽章**：若 Cluster 包含表达持久化状态的只读属性（`Applied`、`Pending`、`Persisted`、`Failed`），须在设置区旁醒目展示状态徽章，提醒未落盘前掉电可能丢失修改。
 
 ## 4. 多路径编辑与版本冲突（`-32003`）草稿合并规范
@@ -122,7 +124,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ### 6.2 浏览器安全存储与 CSP
 
 * **零 Web Storage 原则**：会话凭据完全由 `HttpOnly; Secure; SameSite=Strict` Cookie 承载；`csrfToken` **仅允许保存在 JS 运行时内存变量中**，严禁写入 `localStorage`、`sessionStorage` 或 URL 查询参数。
-* **基于哈希白名单的严格 CSP 策略**：为兼顾单文件零额外往返与防 XSS 注入，构建产物须将所有 JS 与 CSS 分别打包进单页 HTML 内的**唯一 `<script>`** 与**唯一 `<style>`** 标签中，并在 `FEXTRA` Manifest 写入其 Base64 编码的 SHA-256 摘要（若无对应内联标签则填全 `0`，HTTP Server 必须生成 `'none'` 而非对全 `0` 做 Base64 编码）。HTTP Server 在下发单页 HTML 时动态设置严格哈希白名单策略（严禁使用 `'unsafe-inline'`）：
+* **基于哈希白名单的严格 CSP 策略**：为兼顾单文件零额外往返与防 XSS 注入，构建产物须将所有 JS 与 CSS 分别打包进单页 HTML 内的**唯一 `<script>`** 与**唯一 `<style>`** 标签中，并在 `FEXTRA` Manifest 写入其 **32 字节原始二进制 SHA-256 摘要**（HTTP Server 下发响应头时再执行 Base64 编码；若无对应内联标签则填 32 字节全 `0`，HTTP Server 必须生成 `'none'` 而非对全 `0` 做 Base64 编码）。HTTP Server 在下发单页 HTML 时动态设置严格哈希白名单策略（严禁使用 `'unsafe-inline'`）：
   ```http
   Content-Security-Policy: default-src 'none'; script-src 'sha256-<BASE64_SCRIPT_SHA256>'; style-src 'sha256-<BASE64_STYLE_SHA256>'; img-src 'self' data:; connect-src 'self' wss:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
   ```
@@ -145,3 +147,6 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * **运行期防回滚补充**：启动加载阶段当 `fs.bundle_version < embedded.bundle_version` 时自动回退使用固件内嵌包（不删除 Flash 文件）。
   * **全零摘要 CSP 修正**：明确 `script_sha256` / `style_sha256` 为全 `0` 时输出 `'none'` 而非 `'sha256-AAAA...'`。
   * **重载保活与审计顺序**：明确 `cert.import` 监听重载后保留 RAM 会话无需重新登录，以及 `audit.list` 升序分页与前端本地倒序渲染约定。
+* **v1.0-rc.3（BSP 冒烟与工程骨架准入评审修订）**：
+  * **CMake 自定义前端契约闭合（B-7）**：明确 `ESP_COCKPIT_CUSTOM_WEBUI_GZ` 与 Kconfig 联动优先级、`cmake/webui_embed.cmake` 纯 CMake 校验与固定拷贝路径（固定符号 `_binary_webui_embedded_gz_start/_end`）及 `assets/webui_default.gz` / `tools/pack_webui.py` 约定。
+  * **内部与跨文档语义冲突修复（M-4）**：统一 F5 刷新（先调 `auth.session.get`）与 WS `4401`（严禁重连，清 `csrfToken` 后直接调 `auth.status` 分流）及 WS `1012`（重载自动重连）；§6.2 修正 `FEXTRA` 写入 32 字节原始 SHA-256 摘要（响应头再 Base64）；只写属性改为加载表单时获取基线 `version`；允许 Void 命令 `result` 的 `type: "null"`；明确 `app_embedded_gz` 为零拷贝借用只读内存且优先于构建期内嵌资源。

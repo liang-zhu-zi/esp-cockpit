@@ -11,7 +11,7 @@
 | `3` | `FLG` | 1 B | 位掩码 | 必须包含 `0x04`（`FEXTRA`）；构建脚本固定输出 `0x04` |
 | `4..7` | `MTIME` | 4 B | 小端 `uint32` | 建议填 `0x00000000` 以保证确定性构建 |
 | `8..9` | `XFL`, `OS` | 2 B | `uint8` × 2 | `0x02`（最高压缩比）, `0xFF`（未知 OS） |
-| **`10..11`** | **`XLEN`** | **2 B** | **小端 `uint16**` | **外层扩展区总字节数，单子字段时严格等于 `4 + LEN**` |
+| **`10..11`** | **`XLEN`** | **2 B** | **小端 `uint16`** | **外层扩展区总字节数，单子字段时严格等于 `4 + LEN`** |
 | `12..13` | `SI1`, `SI2` | 2 B | ASCII 字符 | `'E'` (`0x45`), `'C'` (`0x43`) |
 | `14..15` | `LEN` | 2 B | 小端 `uint16` | 子字段载荷长度，等于 `106 + sig_len`（`106 <= LEN <= 200`） |
 | `16..19` | `magic` | 4 B | ASCII 字符 | `"ECUI"` (`0x45, 0x43, 0x55, 0x49`) |
@@ -34,7 +34,7 @@
 #!/usr/bin/env python3
 """
 ESP-Cockpit Single-Page WebUI FEXTRA Packager & Signer
-Dependencies: pip install cryptography
+Dependencies: stdlib only for unsigned mode; `pip install cryptography` required only when --key is provided.
 """
 
 import argparse
@@ -46,10 +46,9 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
-
 SIGNED_PAYLOAD_LEN = 106  # 4 + 2 + 4 + 32 + 32 + 32
+MAX_SUBFIELD_LEN = 200
+DEFAULT_MAX_UNCOMPRESSED_BYTES = 2 * 1024 * 1024
 GZIP_ID1_ID2 = b"\x1f\x8b"
 GZIP_CM_DEFLATE = 8
 GZIP_FLG_FEXTRA = 0x04
@@ -69,8 +68,10 @@ class StrictCspHtmlInspector(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         tag_lower = tag.lower()
-        for attr_name, _ in attrs:
+        attr_map = {name.lower(): (val or "") for name, val in attrs}
+        for attr_name, attr_val in attrs:
             attr_lower = attr_name.lower()
+            val_str = attr_val or ""
             if attr_lower.startswith("on"):
                 raise ValueError(
                     f"Inline event handler attribute '{attr_name}' on <{tag_lower}> violates strict CSP"
@@ -81,6 +82,21 @@ class StrictCspHtmlInspector(HTMLParser):
                 )
             if tag_lower == "script" and attr_lower == "src":
                 raise ValueError("External <script src=...> is forbidden in self-contained bundle")
+            if attr_lower in ("href", "src", "action", "formaction"):
+                if val_str.lstrip().lower().startswith("javascript:"):
+                    raise ValueError(
+                        f"javascript: URI in '{attr_name}' on <{tag_lower}> violates strict CSP"
+                    )
+
+        if tag_lower == "link":
+            rel_tokens = set(attr_map.get("rel", "").lower().split())
+            href_val = attr_map.get("href", "").lstrip()
+            if rel_tokens & {"stylesheet", "modulepreload", "preload"}:
+                if href_val and not href_val.lower().startswith("data:"):
+                    raise ValueError(
+                        f"External <link rel=\"{attr_map.get('rel', '')}\" href=\"{href_val}\"> "
+                        "is forbidden in self-contained bundle"
+                    )
 
         if tag_lower in ("script", "style"):
             if self._active_tag is not None:
@@ -113,19 +129,39 @@ class StrictCspHtmlInspector(HTMLParser):
             raise ValueError(f"HTML must contain at most ONE <style> tag, found {len(self.styles)}")
 
 
+def normalize_html_bytes(raw_html_bytes: bytes) -> bytes:
+    """Strip optional UTF-8 BOM and normalize CRLF/CR line endings to LF to match HTML5 CSP hashing."""
+    html_text = raw_html_bytes.decode("utf-8")
+    if html_text.startswith("\ufeff"):
+        html_text = html_text[1:]
+    html_text = html_text.replace("\r\n", "\n").replace("\r", "\n")
+    return html_text.encode("utf-8")
+
+
 def build_fextra_bundle(
     html_bytes: bytes,
     protocol_major: int,
     bundle_version: int,
     private_key_pem: Optional[bytes] = None,
-) -> Tuple[bytes, bytes, bytes]:
-    html_text = html_bytes.decode("utf-8")
+    max_uncompressed_bytes: int = DEFAULT_MAX_UNCOMPRESSED_BYTES,
+) -> Tuple[bytes, bytes, bytes, bytes]:
+    if not (0 <= protocol_major <= 0xFFFF):
+        raise ValueError(f"protocol_major out of uint16 range: {protocol_major}")
+    if not (1 <= bundle_version <= 0xFFFFFFFF):
+        raise ValueError(f"bundle_version must be in [1, 0xFFFFFFFF], got {bundle_version}")
+
+    normalized_bytes = normalize_html_bytes(html_bytes)
+    if len(normalized_bytes) > max_uncompressed_bytes:
+        raise ValueError(
+            f"Normalized HTML size {len(normalized_bytes)} exceeds limit {max_uncompressed_bytes}"
+        )
+    html_text = normalized_bytes.decode("utf-8")
 
     inspector = StrictCspHtmlInspector()
     inspector.feed(html_text)
     inspector.close()
 
-    uncompressed_sha256 = hashlib.sha256(html_bytes).digest()
+    uncompressed_sha256 = hashlib.sha256(normalized_bytes).digest()
     script_sha256 = (
         hashlib.sha256(inspector.scripts[0].encode("utf-8")).digest()
         if inspector.scripts
@@ -149,9 +185,12 @@ def build_fextra_bundle(
     )
     assert len(signed_payload) == SIGNED_PAYLOAD_LEN
 
-    # 2. Sign with ECDSA-SHA256 on NIST P-256 (ASN.1 DER) if private key is provided
+    # 2. Lazily import cryptography and sign with ECDSA-SHA256 on NIST P-256 (ASN.1 DER) if key provided
     signature = b""
     if private_key_pem is not None:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
         priv_key = serialization.load_pem_private_key(private_key_pem, password=None)
         if not isinstance(priv_key, ec.EllipticCurvePrivateKey) or not isinstance(
             priv_key.curve, ec.SECP256R1
@@ -161,9 +200,9 @@ def build_fextra_bundle(
 
     # 3. Assemble RFC 1952 FEXTRA field: XLEN (2B) + SI1(1B) + SI2(1B) + LEN(2B) + Payload
     subfield_len = len(signed_payload) + len(signature)
+    if subfield_len > MAX_SUBFIELD_LEN:
+        raise ValueError(f"FEXTRA subfield LEN {subfield_len} exceeds limit {MAX_SUBFIELD_LEN}")
     xlen = 4 + subfield_len
-    if xlen > 0xFFFF:
-        raise ValueError("FEXTRA XLEN exceeds uint16 maximum")
 
     fextra_block = (
         struct.pack("<H2sH", xlen, SUBFIELD_ID, subfield_len)
@@ -184,13 +223,13 @@ def build_fextra_bundle(
 
     # 5. Raw Deflate stream (wbits = -15 omits zlib wrapper) + 8-byte Gzip trailer
     compressor = zlib.compressobj(level=9, method=zlib.DEFLATED, wbits=-15)
-    deflate_payload = compressor.compress(html_bytes) + compressor.flush()
-    crc32_val = zlib.crc32(html_bytes) & 0xFFFFFFFF
-    isize_val = len(html_bytes) & 0xFFFFFFFF
+    deflate_payload = compressor.compress(normalized_bytes) + compressor.flush()
+    crc32_val = zlib.crc32(normalized_bytes) & 0xFFFFFFFF
+    isize_val = len(normalized_bytes) & 0xFFFFFFFF
     gzip_trailer = struct.pack("<II", crc32_val, isize_val)
 
     full_gz = gzip_header + fextra_block + deflate_payload + gzip_trailer
-    return full_gz, script_sha256, style_sha256
+    return full_gz, normalized_bytes, script_sha256, style_sha256
 
 
 def main() -> None:
@@ -199,21 +238,28 @@ def main() -> None:
     parser.add_argument("--output", "-o", type=Path, required=True, help="Output webui.gz")
     parser.add_argument("--key", "-k", type=Path, default=None, help="NIST P-256 private key PEM (optional for embedded)")
     parser.add_argument("--protocol-major", type=int, default=1, help="JSON-RPC protocol major version (default: 1)")
-    parser.add_argument("--bundle-version", type=int, required=True, help="Monotonic uint32 bundle version")
+    parser.add_argument("--bundle-version", type=int, required=True, help="Monotonic uint32 bundle version (>= 1)")
+    parser.add_argument(
+        "--max-uncompressed-bytes",
+        type=int,
+        default=DEFAULT_MAX_UNCOMPRESSED_BYTES,
+        help="Hard uncompressed HTML size cap in bytes (default: 2097152)",
+    )
     args = parser.parse_args()
 
     html_bytes = args.input.read_bytes()
     priv_pem = args.key.read_bytes() if args.key else None
 
-    gz_bytes, script_sha, style_sha = build_fextra_bundle(
+    gz_bytes, normalized_bytes, script_sha, style_sha = build_fextra_bundle(
         html_bytes=html_bytes,
         protocol_major=args.protocol_major,
         bundle_version=args.bundle_version,
         private_key_pem=priv_pem,
+        max_uncompressed_bytes=args.max_uncompressed_bytes,
     )
 
     # Self-verify decompression using Python stdlib zlib (wbits = 16 + MAX_WBITS parses FEXTRA)
-    assert zlib.decompress(gz_bytes, wbits=16 + zlib.MAX_WBITS) == html_bytes
+    assert zlib.decompress(gz_bytes, wbits=16 + zlib.MAX_WBITS) == normalized_bytes
 
     args.output.write_bytes(gz_bytes)
     zero_hash = b"\x00" * 32
@@ -227,7 +273,7 @@ def main() -> None:
         if style_sha == zero_hash
         else f"'sha256-{base64.b64encode(style_sha).decode('ascii')}'"
     )
-    print(f"Packed {args.output} ({len(html_bytes)} B raw -> {len(gz_bytes)} B gz)")
+    print(f"Packed {args.output} ({len(normalized_bytes)} B raw -> {len(gz_bytes)} B gz)")
     print(f"script-src {script_src}")
     print(f"style-src  {style_src}")
 
@@ -264,6 +310,8 @@ if __name__ == "__main__":
 extern "C" {
 #endif
 
+#define ESP_COCKPIT_CSP_MAX_LEN 320u
+
 typedef struct {
     uint16_t protocol_major;
     uint32_t bundle_version;
@@ -271,6 +319,7 @@ typedef struct {
     uint8_t  script_sha256[32];
     uint8_t  style_sha256[32];
     bool     has_signature;
+    bool     signature_verified;
     size_t   uncompressed_size;
 } esp_cockpit_bundle_meta_t;
 
@@ -283,6 +332,7 @@ typedef int (*esp_cockpit_bundle_read_fn)(void *ctx, uint8_t *buf, size_t max_le
 /**
  * @brief Stream-parse FEXTRA manifest, verify ECDSA-SHA256 signature, and stream-verify deflate payload
  *        with Zip-Bomb protection and SHA-256 / CRC32 integrity checks without full-file buffering.
+ * @note When pubkey_pem is non-NULL, pubkey_pem_len must include the trailing NUL byte.
  */
 esp_err_t esp_cockpit_bundle_verify_stream(
     esp_cockpit_bundle_read_fn read_fn,
@@ -344,13 +394,18 @@ esp_err_t esp_cockpit_bundle_format_csp(
 #include "esp_cockpit_bundle.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include "zlib.h"
 #include "mbedtls/base64.h"
 #include "mbedtls/md.h"
 #include "mbedtls/pk.h"
-#include "mbedtls/sha256.h"
+#include "psa/crypto.h"
+
+#ifdef ESP_PLATFORM
+#include "esp_heap_caps.h"
+#endif
 
 #define GZIP_HEADER_BASE_LEN    10u
 #define GZIP_TRAILER_LEN        8u
@@ -363,8 +418,49 @@ esp_err_t esp_cockpit_bundle_format_csp(
 
 #define FEXTRA_SUBFIELD_HDR_LEN 4u    /* SI1(1) + SI2(1) + LEN(2) */
 #define FEXTRA_MAX_XLEN         1024u /* Bounded FEXTRA buffer cap */
+#define FEXTRA_MAX_EC_LEN       200u  /* 106-byte header + ASN.1 DER ECDSA P-256 sig */
 #define MANIFEST_SIGNED_LEN     106u  /* magic(4) + major(2) + ver(4) + 3*sha256(96) */
 #define STREAM_CHUNK_BYTES      4096u
+
+static void *bundle_alloc(size_t size)
+{
+    if (size == 0u) {
+        return NULL;
+    }
+#ifdef ESP_PLATFORM
+    void *ptr = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ptr != NULL) {
+        return ptr;
+    }
+#endif
+    return malloc(size);
+}
+
+static void bundle_free(void *ptr)
+{
+    if (ptr != NULL) {
+#ifdef ESP_PLATFORM
+        heap_caps_free(ptr);
+#else
+        free(ptr);
+#endif
+    }
+}
+
+static voidpf bundle_zalloc(voidpf opaque, uInt items, uInt size)
+{
+    (void)opaque;
+    if (items != 0u && size > (uInt)(SIZE_MAX / items)) {
+        return Z_NULL;
+    }
+    return bundle_alloc((size_t)items * (size_t)size);
+}
+
+static void bundle_zfree(voidpf opaque, voidpf address)
+{
+    (void)opaque;
+    bundle_free(address);
+}
 
 static inline uint16_t read_le16(const uint8_t *p)
 {
@@ -436,17 +532,30 @@ static esp_err_t verify_ecdsa_p256_sha256(
     const uint8_t *pubkey_pem,
     size_t pubkey_pem_len)
 {
-    if (pubkey_pem == NULL || pubkey_pem_len == 0 || sig_len == 0) {
+    if (pubkey_pem == NULL || pubkey_pem_len == 0u ||
+        pubkey_pem[pubkey_pem_len - 1u] != '\0' || sig_len == 0u) {
         return ESP_ERR_INVALID_ARG;
     }
 
+    /* ESP-IDF v6.1.1 ships Mbed TLS 4.0 / TF-PSA-Crypto: SHA-256 uses psa/crypto.h, while
+     * ASN.1 DER ECDSA verification continues through mbedtls_pk_verify() (psa_verify_hash()
+     * expects raw fixed-length r || s, not DER). Ensure psa_crypto_init() ran at startup. */
     uint8_t digest[32];
-    if (mbedtls_sha256(signed_payload, signed_len, digest, 0) != 0) {
+    size_t digest_len = 0u;
+    if (psa_hash_compute(
+            PSA_ALG_SHA_256,
+            signed_payload,
+            signed_len,
+            digest,
+            sizeof(digest),
+            &digest_len) != PSA_SUCCESS ||
+        digest_len != sizeof(digest)) {
         return ESP_FAIL;
     }
 
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
 
     esp_err_t err = ESP_ERR_INVALID_ARG;
     int ret = mbedtls_pk_parse_public_key(&pk, pubkey_pem, pubkey_pem_len);
@@ -454,13 +563,16 @@ static esp_err_t verify_ecdsa_p256_sha256(
         goto cleanup;
     }
 
-    /* Enforce 256-bit ECDSA key (NIST P-256 / secp256r1).
-     * Note: Under ESP-IDF v6.1.1 (mbedTLS 3.6+ / PSA Crypto), grp.id is hidden behind MBEDTLS_PRIVATE;
-     * production code should verify the exact curve via PSA key attributes
-     * (PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1)) or mbedtls_ecp_keypair_get_type
-     * instead of accessing pk struct fields directly. */
-    if (!mbedtls_pk_can_do(&pk, MBEDTLS_PK_ECDSA) ||
-        mbedtls_pk_get_bitlen(&pk) != 256u) {
+    /* Strictly enforce NIST P-256 (secp256r1 / prime256v1) via PSA key attributes. */
+    if (mbedtls_pk_get_psa_attributes(&pk, PSA_KEY_USAGE_VERIFY_HASH, &attr) != 0) {
+        goto cleanup;
+    }
+    const psa_key_type_t key_type = psa_get_key_type(&attr);
+    const size_t key_bits = psa_get_key_bits(&attr);
+    psa_reset_key_attributes(&attr);
+
+    if (key_type != PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1) ||
+        key_bits != 256u) {
         err = ESP_ERR_INVALID_ARG;
         goto cleanup;
     }
@@ -469,6 +581,7 @@ static esp_err_t verify_ecdsa_p256_sha256(
     err = (ret == 0) ? ESP_OK : ESP_ERR_INVALID_STATE;
 
 cleanup:
+    psa_reset_key_attributes(&attr);
     mbedtls_pk_free(&pk);
     return err;
 }
@@ -485,12 +598,21 @@ esp_err_t esp_cockpit_bundle_verify_stream(
     size_t max_uncompressed_bytes,
     esp_cockpit_bundle_meta_t *out_meta)
 {
-    if (read_fn == NULL || out_meta == NULL || max_uncompressed_bytes == 0) {
+    if (read_fn == NULL || out_meta == NULL || max_uncompressed_bytes == 0u) {
         return ESP_ERR_INVALID_ARG;
     }
     if (total_gz_len < GZIP_HEADER_BASE_LEN + 2u + FEXTRA_SUBFIELD_HDR_LEN + MANIFEST_SIGNED_LEN + GZIP_TRAILER_LEN) {
         return ESP_ERR_INVALID_SIZE;
     }
+
+    uint8_t *xextra_buf = NULL;
+    uint8_t *in_buf = NULL;
+    uint8_t *out_buf = NULL;
+    bool zlib_inited = false;
+    bool sha_inited = false;
+    z_stream strm = {0};
+    psa_hash_operation_t sha_op = PSA_HASH_OPERATION_INIT;
+    esp_err_t result = ESP_OK;
 
     /* 1. Read and validate RFC 1952 base header + 2-byte XLEN */
     uint8_t base_hdr[GZIP_HEADER_BASE_LEN + 2u];
@@ -514,11 +636,15 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         return ESP_ERR_INVALID_SIZE;
     }
 
-    /* 2. Read bounded FEXTRA block and locate 'E''C' subfield */
-    uint8_t xextra_buf[FEXTRA_MAX_XLEN];
+    /* 2. Heap-allocate FEXTRA buffer (PSRAM-preferred) sized to actual XLEN */
+    xextra_buf = (uint8_t *)bundle_alloc((size_t)xlen);
+    if (xextra_buf == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
     err = read_exact(read_fn, read_ctx, xextra_buf, (size_t)xlen);
     if (err != ESP_OK) {
-        return err;
+        result = err;
+        goto cleanup;
     }
     consumed += (size_t)xlen;
 
@@ -528,7 +654,8 @@ esp_err_t esp_cockpit_bundle_verify_stream(
 
     while (pos < (size_t)xlen) {
         if (pos + FEXTRA_SUBFIELD_HDR_LEN > (size_t)xlen) {
-            return ESP_ERR_INVALID_SIZE;
+            result = ESP_ERR_INVALID_SIZE;
+            goto cleanup;
         }
         const uint8_t si1 = xextra_buf[pos];
         const uint8_t si2 = xextra_buf[pos + 1u];
@@ -536,11 +663,13 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         pos += FEXTRA_SUBFIELD_HDR_LEN;
 
         if (pos + (size_t)slen > (size_t)xlen) {
-            return ESP_ERR_INVALID_SIZE;
+            result = ESP_ERR_INVALID_SIZE;
+            goto cleanup;
         }
         if (si1 == (uint8_t)'E' && si2 == (uint8_t)'C') {
             if (ec_payload != NULL) {
-                return ESP_ERR_INVALID_ARG; /* Duplicate EC subfield forbidden */
+                result = ESP_ERR_INVALID_ARG; /* Duplicate EC subfield forbidden */
+                goto cleanup;
             }
             ec_payload = &xextra_buf[pos];
             ec_len = slen;
@@ -548,13 +677,17 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         pos += (size_t)slen;
     }
 
-    if (ec_payload == NULL || ec_len < MANIFEST_SIGNED_LEN) {
-        return ESP_ERR_NOT_FOUND;
+    if (ec_payload == NULL || ec_len < MANIFEST_SIGNED_LEN || ec_len > FEXTRA_MAX_EC_LEN) {
+        result = (ec_payload == NULL || ec_len < MANIFEST_SIGNED_LEN)
+            ? ESP_ERR_NOT_FOUND
+            : ESP_ERR_INVALID_SIZE;
+        goto cleanup;
     }
 
     /* 3. Parse 106-byte fixed Manifest fields */
     if (memcmp(ec_payload, "ECUI", 4u) != 0) {
-        return ESP_ERR_INVALID_ARG;
+        result = ESP_ERR_INVALID_ARG;
+        goto cleanup;
     }
 
     esp_cockpit_bundle_meta_t meta = {0};
@@ -564,17 +697,16 @@ esp_err_t esp_cockpit_bundle_verify_stream(
     memcpy(meta.script_sha256, &ec_payload[42], 32u);
     memcpy(meta.style_sha256, &ec_payload[74], 32u);
 
-    if (meta.protocol_major != expected_proto_major) {
-        return ESP_ERR_INVALID_VERSION;
-    }
-
     const size_t sig_len = (size_t)ec_len - MANIFEST_SIGNED_LEN;
     meta.has_signature = (sig_len > 0u);
+    meta.signature_verified = false;
 
     if (require_signature && !meta.has_signature) {
-        return ESP_ERR_INVALID_STATE;
+        result = ESP_ERR_INVALID_STATE;
+        goto cleanup;
     }
-    if (meta.has_signature) {
+    /* Verify signature before checking version metadata so any 1-bit flip fails signature first. */
+    if (require_signature || (meta.has_signature && pubkey_pem != NULL && pubkey_pem_len > 0u)) {
         esp_err_t sig_err = verify_ecdsa_p256_sha256(
             ec_payload,
             MANIFEST_SIGNED_LEN,
@@ -583,69 +715,93 @@ esp_err_t esp_cockpit_bundle_verify_stream(
             pubkey_pem,
             pubkey_pem_len);
         if (sig_err != ESP_OK) {
-            return sig_err;
+            result = sig_err;
+            goto cleanup;
         }
+        meta.signature_verified = true;
     }
 
-    if (min_bundle_version > 0u && meta.bundle_version < min_bundle_version) {
-        return ESP_ERR_INVALID_VERSION;
+    if (meta.protocol_major != expected_proto_major) {
+        result = ESP_ERR_INVALID_VERSION;
+        goto cleanup;
     }
+    if (min_bundle_version > 0u && meta.bundle_version < min_bundle_version) {
+        result = ESP_ERR_INVALID_VERSION;
+        goto cleanup;
+    }
+
+    bundle_free(xextra_buf);
+    xextra_buf = NULL;
 
     /* 4. Skip optional RFC 1952 fields (FNAME, FCOMMENT, FHCRC) if present */
     const size_t max_hdr_end = total_gz_len - GZIP_TRAILER_LEN;
     if ((flg & GZIP_FLG_FNAME) != 0u) {
         err = skip_cstring_stream(read_fn, read_ctx, &consumed, max_hdr_end);
         if (err != ESP_OK) {
-            return err;
+            result = err;
+            goto cleanup;
         }
     }
     if ((flg & GZIP_FLG_FCOMMENT) != 0u) {
         err = skip_cstring_stream(read_fn, read_ctx, &consumed, max_hdr_end);
         if (err != ESP_OK) {
-            return err;
+            result = err;
+            goto cleanup;
         }
     }
     if ((flg & GZIP_FLG_FHCRC) != 0u) {
         if (consumed + 2u > max_hdr_end) {
-            return ESP_ERR_INVALID_SIZE;
+            result = ESP_ERR_INVALID_SIZE;
+            goto cleanup;
         }
         uint8_t hcrc[2];
         err = read_exact(read_fn, read_ctx, hcrc, sizeof(hcrc));
         if (err != ESP_OK) {
-            return err;
+            result = err;
+            goto cleanup;
         }
         consumed += 2u;
     }
 
-    /* 5. Streaming raw Deflate decompression with Zip-Bomb guard + SHA256/CRC32 check */
+    /* 5. Streaming raw Deflate decompression (PSRAM-preferred heap) + Zip-Bomb & SHA-256/CRC32 checks */
     if (consumed >= max_hdr_end) {
-        return ESP_ERR_INVALID_SIZE;
+        result = ESP_ERR_INVALID_SIZE;
+        goto cleanup;
     }
     size_t deflate_remaining = max_hdr_end - consumed;
 
-    uint8_t in_buf[STREAM_CHUNK_BYTES];
-    uint8_t out_buf[STREAM_CHUNK_BYTES];
-    z_stream strm = {0};
-
-    if (inflateInit2(&strm, -MAX_WBITS) != Z_OK) {
-        return ESP_FAIL;
+    in_buf = (uint8_t *)bundle_alloc(STREAM_CHUNK_BYTES);
+    out_buf = (uint8_t *)bundle_alloc(STREAM_CHUNK_BYTES);
+    if (in_buf == NULL || out_buf == NULL) {
+        result = ESP_ERR_NO_MEM;
+        goto cleanup;
     }
 
-    mbedtls_sha256_context sha_ctx;
-    mbedtls_sha256_init(&sha_ctx);
-    mbedtls_sha256_starts(&sha_ctx, 0);
+    strm.zalloc = bundle_zalloc;
+    strm.zfree = bundle_zfree;
+    strm.opaque = Z_NULL;
+    if (inflateInit2(&strm, -MAX_WBITS) != Z_OK) {
+        result = ESP_FAIL;
+        goto cleanup;
+    }
+    zlib_inited = true;
+
+    if (psa_hash_setup(&sha_op, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        result = ESP_FAIL;
+        goto cleanup;
+    }
+    sha_inited = true;
 
     uLong running_crc = crc32(0L, Z_NULL, 0);
     size_t total_out = 0;
-    esp_err_t result = ESP_OK;
 
     while (true) {
         if (strm.avail_in == 0u && deflate_remaining > 0u) {
-            size_t to_read = deflate_remaining < sizeof(in_buf) ? deflate_remaining : sizeof(in_buf);
+            size_t to_read = deflate_remaining < STREAM_CHUNK_BYTES ? deflate_remaining : STREAM_CHUNK_BYTES;
             err = read_exact(read_fn, read_ctx, in_buf, to_read);
             if (err != ESP_OK) {
                 result = err;
-                break;
+                goto cleanup;
             }
             deflate_remaining -= to_read;
             strm.next_in = in_buf;
@@ -653,64 +809,84 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         }
 
         strm.next_out = out_buf;
-        strm.avail_out = sizeof(out_buf);
+        strm.avail_out = STREAM_CHUNK_BYTES;
 
         int zret = inflate(&strm, Z_NO_FLUSH);
-        size_t produced = sizeof(out_buf) - (size_t)strm.avail_out;
+        size_t produced = STREAM_CHUNK_BYTES - (size_t)strm.avail_out;
 
         if (produced > 0u) {
             if (produced > max_uncompressed_bytes - total_out) {
                 result = ESP_ERR_NO_MEM; /* Zip-Bomb budget exceeded */
-                break;
+                goto cleanup;
             }
             total_out += produced;
             running_crc = crc32(running_crc, out_buf, (uInt)produced);
-            mbedtls_sha256_update(&sha_ctx, out_buf, produced);
+            if (psa_hash_update(&sha_op, out_buf, produced) != PSA_SUCCESS) {
+                result = ESP_FAIL;
+                goto cleanup;
+            }
         }
 
         if (zret == Z_STREAM_END) {
             if (deflate_remaining != 0u || strm.avail_in != 0u) {
                 result = ESP_ERR_INVALID_ARG; /* Trailing garbage before trailer */
+                goto cleanup;
             }
             break;
         }
         if (zret != Z_OK) {
             result = ESP_ERR_INVALID_ARG;
-            break;
+            goto cleanup;
         }
     }
 
     uint8_t actual_sha256[32];
-    mbedtls_sha256_finish(&sha_ctx, actual_sha256);
-    mbedtls_sha256_free(&sha_ctx);
-    inflateEnd(&strm);
-
-    if (result != ESP_OK) {
-        return result;
+    size_t actual_sha256_len = 0u;
+    sha_inited = false;
+    if (psa_hash_finish(&sha_op, actual_sha256, sizeof(actual_sha256), &actual_sha256_len) != PSA_SUCCESS ||
+        actual_sha256_len != sizeof(actual_sha256)) {
+        result = ESP_FAIL;
+        goto cleanup;
     }
 
     /* 6. Read and validate 8-byte Gzip trailer (CRC32 + ISIZE) */
     uint8_t trailer[GZIP_TRAILER_LEN];
     err = read_exact(read_fn, read_ctx, trailer, sizeof(trailer));
     if (err != ESP_OK) {
-        return err;
+        result = err;
+        goto cleanup;
     }
     const uint32_t expected_crc32 = read_le32(&trailer[0]);
     const uint32_t expected_isize = read_le32(&trailer[4]);
 
     if ((size_t)expected_isize > max_uncompressed_bytes) {
-        return ESP_ERR_NO_MEM;
+        result = ESP_ERR_NO_MEM;
+        goto cleanup;
     }
-    if ((uint32_t)total_out != expected_isize || (uint32_t)running_crc != expected_crc32) {
-        return ESP_ERR_INVALID_CRC;
+    if (total_out != (size_t)expected_isize || (uint32_t)running_crc != expected_crc32) {
+        result = ESP_ERR_INVALID_CRC;
+        goto cleanup;
     }
     if (memcmp(actual_sha256, meta.uncompressed_sha256, 32u) != 0) {
-        return ESP_ERR_INVALID_CRC;
+        result = ESP_ERR_INVALID_CRC;
+        goto cleanup;
     }
 
     meta.uncompressed_size = total_out;
     *out_meta = meta;
-    return ESP_OK;
+    result = ESP_OK;
+
+cleanup:
+    if (sha_inited) {
+        psa_hash_abort(&sha_op);
+    }
+    if (zlib_inited) {
+        inflateEnd(&strm);
+    }
+    bundle_free(out_buf);
+    bundle_free(in_buf);
+    bundle_free(xextra_buf);
+    return result;
 }
 
 typedef struct {
