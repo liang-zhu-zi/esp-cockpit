@@ -13,15 +13,28 @@
 
 ## 构建与常用指令
 
-- 当前仓库处于需求与规范设计阶段，根目录尚未提交构建脚本（如 `CMakeLists.txt`、`Kconfig`）或组件源码；新增可构建工程后请同步更新实际构建命令。
-- 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；文档中约定的基础配置命令为 `idf.py set-target esp32s31`、`idf.py menuconfig`。
-- 内置通用 WebUI 采用 `Preact + TypeScript + Vite` 单文件构建并经 `pack_webui.py` 打包为预构建 `webui_default.gz` 提交入库，ESP-IDF 固件构建不依赖 Node.js。
+- 当前仓库已进入组件工程骨架阶段（`docs v1.0-rc.3` 基线），根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`assets/webui_default.gz` 与 `examples/basic_external_network/`。
+- 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
+  ```bash
+  source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh
+  cd examples/basic_external_network
+  idf.py set-target esp32s31
+  idf.py build
+  ```
+- 内置通用 WebUI 采用 `Preact + TypeScript + Vite` 单文件构建并经 `tools/pack_webui.py` 打包为预构建 `assets/webui_default.gz` 提交入库，ESP-IDF 固件构建不依赖 Node.js（`cmake/webui_embed.cmake` 使用纯 CMake 校验魔数与 `FEXTRA` 头并拷贝为固定嵌入符号）。
 - 前端单文件 Gzip（`FEXTRA`）打包参考实现见 `docs/FEXTRA-packaging-and-c-validation.md`，生成产物可用 `gzip -t <bundle.gz>` 与 `gunzip -c <bundle.gz>` 验证标准工具兼容性。
 
 ## 测试约定
 
-- 当前仓库尚未提交测试代码或测试运行器配置；规划中的分层测试工具链以 `docs/06-qa-and-support-matrix.md` 为准：
-  - 单元测试（Host / QEMU）：Unity / CMock；故障注入桩仅通过测试专用 Kconfig `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` 启用，生产构建严禁开启。
+- Linux Host 骨架测试已落地于 `test/host/`（`esp32s31` 暂不支持 QEMU，CI 以 Host 为主）：
+  ```bash
+  cmake -S test/host -B build-host
+  cmake --build build-host
+  ctest --test-dir build-host --output-on-failure
+  ```
+  覆盖 C17（`gnu17`）/ C++20（`gnu++20`）编译、全部 30 个公共 API 符号链接、`esp_cockpit_new()` 基础校验、`cmake/webui_embed.cmake` 正反校验及 `tools/pack_webui.py` / `assets/webui_default.gz` 一致性测试。
+- 规划中的完整分层测试工具链以 `docs/06-qa-and-support-matrix.md` 为准：
+  - 单元测试（Linux Host）：Unity / CMock；故障注入桩私有头文件位于 `test/include/esp_cockpit_test_fi.h`，仅通过测试专用 Kconfig `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` 启用，生产与示例构建严禁开启。
   - 实机与压测：pytest-embedded（含 `docs/BSP-smoke-test.md` 冒烟用例与 5+5 并发基线）。
   - 浏览器端到端：Playwright（严格 CSP 与 WCAG 2.2 AA）。
 

@@ -1069,11 +1069,11 @@ esp_err_t esp_cockpit_frontend_install_abort(
 **上游 ESP-IDF 前置配置与 v6.1.1（Mbed TLS 4.x）核验约束**：
 
 * 组件运行期强依赖 `CONFIG_ESP_HTTPS_SERVER_ENABLE=y`、`CONFIG_HTTPD_WS_SUPPORT=y` 与 `CONFIG_LWIP_MAX_SOCKETS >= 20`（`esp_http_server` 内部固定占用 3 个 socket，`max_open_sockets >= 12` 加内部开销达 `15`，须留出系统余量）；上述前置开关由组件 `CMakeLists.txt` 在配置期强制检查，不满足时输出清晰 `FATAL_ERROR`。
-* `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT`（默认 `y`）**严禁**使用 `depends on` 依赖默认关闭的 Mbed TLS 符号（否则会被静默隐藏为 `n`）。在 BSP 冒烟环境核验 `ESP-IDF v6.1.1`（Mbed TLS 4.0 / TF-PSA-Crypto）的实际 X.509 CSR/PK 写入符号（如 `MBEDTLS_X509_CREATE_C` / `MBEDTLS_X509_CSR_WRITE_C` / `MBEDTLS_PK_WRITE_C` 或等价 `PSA_WANT_*` 选项）后，必须通过 `select` 或 CMake 明确报错强制对齐。
+* `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT`（默认 `y`）**严禁**使用 `depends on` 依赖默认关闭的 Mbed TLS 符号（否则会被静默隐藏为 `n`）。经 `ESP-IDF v6.1.1`（`Mbed TLS 4.1.1` / TF-PSA-Crypto）实测，`MBEDTLS_PK_WRITE_C` 与 `MBEDTLS_MD_C` 默认均为 `y`，唯独 `MBEDTLS_X509_CREATE_C` 默认 `n`（导致 `MBEDTLS_X509_CSR_WRITE_C` 未自动开启）；组件 `Kconfig` 已通过 `select MBEDTLS_X509_CREATE_C` 自动开启 CSR 写入，并由 `CMakeLists.txt` 校验 `CONFIG_MBEDTLS_X509_CSR_WRITE_C=y`。
 
 | Kconfig 符号 | 类型 / 默认值 / 范围 | 依赖约束 | 控制范围 |
 | :--- | :--- | :--- | :--- |
-| `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT` | `bool` / `y` | 待 BSP 冒烟核验 v6.1.1 Mbed TLS 4.x 实际符号后 `select` 或 CMake 校验 | 本地私钥/CSR 生成与证书轮换（`generate_csr` / `import_certificate`） |
+| `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT` | `bool` / `y` | `select MBEDTLS_X509_CREATE_C` + CMake 校验 `CONFIG_MBEDTLS_X509_CSR_WRITE_C=y` | 本地私钥/CSR 生成与证书轮换（`generate_csr` / `import_certificate`） |
 | `CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT` | `bool` / `y` | 无 | 本地持久化环形安全审计日志（`audit_read` 与 `esp_cockpit.audit.list`） |
 | `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY` | `int` / `64` / `16..1024` | `ESP_COCKPIT_ENABLE_SECURITY_AUDIT` | Encrypted NVS 审计环形缓冲区槽位上限 |
 | `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` | `bool` / `y` | `ESP_WIFI_ENABLED` | 物理触发的隔离强密码 SoftAP 本地身份恢复通道（`open_identity_recovery_window`） |

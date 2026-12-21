@@ -1,0 +1,112 @@
+menu "ESP-Cockpit Configuration"
+
+    config ESP_COCKPIT_ENABLE_CERT_MGMT
+        bool "Enable device certificate management and CSR rotation"
+        default y
+        select MBEDTLS_X509_CREATE_C
+        help
+            Enables device-local ECDSA NIST P-256 key/CSR generation and atomic
+            certificate import via esp_cockpit_generate_csr() and
+            esp_cockpit_import_certificate(). Selects MBEDTLS_X509_CREATE_C
+            (verified on ESP-IDF v6.1.1 / Mbed TLS 4.1.1) so
+            MBEDTLS_X509_CSR_WRITE_C is enabled by default.
+
+    config ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+        bool "Enable persistent local security audit log"
+        default y
+        help
+            Enables Encrypted NVS ring-buffered security audit logging exposed
+            via esp_cockpit_audit_read() and esp_cockpit.audit.list.
+
+    config ESP_COCKPIT_AUDIT_RING_CAPACITY
+        int "Security audit ring buffer capacity (entries)"
+        range 16 1024
+        default 64
+        depends on ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+        help
+            Maximum number of security audit records retained in Encrypted NVS.
+
+    config ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
+        bool "Enable isolated SoftAP local identity recovery channel"
+        default y
+        depends on ESP_WIFI_ENABLED
+        help
+            Enables esp_cockpit_open_identity_recovery_window() using an isolated
+            WPA2-PSK SoftAP ("esp_cockpit_rec_ap", 192.168.4.1/24) and a port-80
+            HTTP server strictly bound to that interface.
+
+    config ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI
+        bool "Embed custom WebUI bundle instead of component default"
+        default n
+        help
+            When enabled, replaces the default assets/webui_default.gz bundle
+            with a custom RFC 1952 Gzip FEXTRA single-page WebUI bundle.
+            Can also be overridden by CMake cache variable ESP_COCKPIT_CUSTOM_WEBUI_GZ.
+
+    config ESP_COCKPIT_CUSTOM_WEBUI_PATH
+        string "Custom embedded WebUI .gz path (relative to project root)"
+        default ""
+        depends on ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI
+        help
+            Path to a custom self-contained FEXTRA-tagged .gz bundle, relative
+            to CMAKE_SOURCE_DIR unless an absolute path is given.
+
+    config ESP_COCKPIT_PLUGIN_MANAGED_WIFI
+        bool "Enable managed Wi-Fi SoftAP provisioning plugin (experimental)"
+        default n
+        depends on ESP_WIFI_ENABLED
+        help
+            Future optional plugin enabling ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI.
+            Not part of the v1.0 MVP release gate.
+
+    config ESP_COCKPIT_PLUGIN_HTTP_OTA
+        bool "Enable HTTP OTA plugin (experimental)"
+        default n
+        depends on BOOTLOADER_APP_ROLLBACK_ENABLE
+        help
+            Future optional two-phase HTTP OTA plugin. Not part of the v1.0 MVP
+            release gate.
+
+    config ESP_COCKPIT_PLUGIN_SYSINFO
+        bool "Enable system info diagnostic cluster plugin (experimental)"
+        default n
+        help
+            Future optional read-only chip/task diagnostic cluster plugin.
+
+    config ESP_COCKPIT_PLUGIN_SYSLOG
+        bool "Enable sanitized syslog ring-buffer plugin (experimental)"
+        default n
+        help
+            Future optional sanitized system log viewer plugin.
+
+    config ESP_COCKPIT_PBKDF2_ITERATIONS
+        int "PBKDF2-HMAC-SHA-256 iteration count"
+        range 100000 1000000
+        default 100000
+        help
+            Iteration count for administrator credential hashing using mbedTLS
+            PBKDF2-HMAC-SHA-256. Calibrate production value on target hardware.
+
+    config ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH
+        string "Offline weak password denylist source file path"
+        default ""
+        help
+            Optional path to a custom weak password denylist file. An empty
+            string uses the built-in component default list under assets/.
+
+    config ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES
+        int "Maximum entries embedded from weak password denylist"
+        range 1 100000
+        default 10000
+        help
+            Upper bound on entries compiled into read-only flash to cap footprint.
+
+    config ESP_COCKPIT_ENABLE_FAULT_INJECTION
+        bool "Enable white-box fault injection hooks (TEST ONLY)"
+        default n
+        help
+            Exposes private fault injection hooks (FI-01..FI-05) via
+            test/include/esp_cockpit_test_fi.h. MUST NEVER be enabled in
+            production firmware builds.
+
+endmenu

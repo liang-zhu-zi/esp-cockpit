@@ -1,0 +1,3 @@
+dependencies:
+  esp-cockpit:
+    path: "../../.."

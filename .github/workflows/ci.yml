@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, requirement ]
+  pull_request:
+
+jobs:
+  host-and-toolchain:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify repository safety invariants
+        run: |
+          test ! -e include/esp_cockpit_test_fi.h
+          ! grep -rn "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y" examples/
+          gzip -t assets/webui_default.gz
+
+      - name: Build and run Linux host tests
+        run: |
+          cmake -S test/host -B build-host
+          cmake --build build-host
+          ctest --test-dir build-host --output-on-failure
+
+      - name: Check C++23 header compatibility
+        run: |
+          g++ -std=gnu++23 -Wall -Wextra -Wpedantic -Wno-missing-field-initializers -Werror \
+            -fsyntax-only -Iinclude -Itest/host/stubs test/host/test_api_cpp.cpp
+
+  esp-idf-build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    strategy:
+      matrix:
+        include:
+          - name: default
+            sdkconfig_extra: ""
+          - name: minimal-trimmed
+            sdkconfig_extra: |
+              CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=n
+              CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT=n
+              CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=n
+          - name: fault-injection
+            sdkconfig_extra: |
+              CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build basic_external_network (${{ matrix.name }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd examples/basic_external_network
+          if [ -n "${{ matrix.sdkconfig_extra }}" ]; then
+            printf '%s\n' "${{ matrix.sdkconfig_extra }}" >> sdkconfig.defaults
+          fi
+          idf.py set-target esp32s31
+          idf.py build
