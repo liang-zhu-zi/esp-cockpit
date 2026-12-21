@@ -32,7 +32,7 @@
   cmake --build build-host
   ctest --test-dir build-host --output-on-failure
   ```
-  覆盖 C17（`gnu17`）/ C++20（`gnu++20`）编译、全部 30 个公共 API 符号链接、`esp_cockpit_new()` 基础校验、`cmake/webui_embed.cmake` 正反校验及 `tools/pack_webui.py` / `assets/webui_default.gz` 一致性测试。
+  覆盖 C17/C23（`gnu17`/`gnu23`）/ C++20/C++26（`gnu++20`/`gnu++26`）编译、全部 30 个公共 API 符号链接、`esp_cockpit_new()` 基础校验、`cmake/webui_embed.cmake` 正反校验及 `tools/pack_webui.py` / `assets/webui_default.gz` 一致性测试。
 - 规划中的完整分层测试工具链以 `docs/06-qa-and-support-matrix.md` 为准：
   - 单元测试（Linux Host）：Unity / CMock；故障注入桩私有头文件位于 `test/include/esp_cockpit_test_fi.h`，仅通过测试专用 Kconfig `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` 启用，生产与示例构建严禁开启。
   - 实机与压测：pytest-embedded（含 `docs/BSP-smoke-test.md` 冒烟用例与 5+5 并发基线）。

@@ -24,9 +24,15 @@ jobs:
           cmake --build build-host
           ctest --test-dir build-host --output-on-failure
 
-      - name: Check C++23 header compatibility
+      - name: Check C++26/C++23 header compatibility
         run: |
-          g++ -std=gnu++23 -Wall -Wextra -Wpedantic -Wno-missing-field-initializers -Werror \
+          if g++ -std=gnu++26 -fsyntax-only -x c++ - <<<'' >/dev/null 2>&1; then
+            CXX_STD="gnu++26"
+          else
+            CXX_STD="gnu++23"
+          fi
+          echo "Checking header compatibility with -std=${CXX_STD}"
+          g++ -std="${CXX_STD}" -Wall -Wextra -Wpedantic -Werror \
             -fsyntax-only -Iinclude -Itest/host/stubs test/host/test_api_cpp.cpp
 
   esp-idf-build:

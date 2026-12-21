@@ -111,137 +111,102 @@ typedef struct {
 typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
 
 /**
+ * @brief Internal full-field initializer for esp_cockpit_parameter_descriptor_t.
+ * @note Explicitly initializes every member in declaration order so C++20/23/26 builds
+ *       with -Wall -Wextra -Werror (including ESP-IDF v6.1.1 defaults) emit zero
+ *       -Wmissing-field-initializers diagnostics.
+ */
+#define _ESP_COCKPIT_PARAM_INIT( \
+    _id, _type, _access, _required, _nullable, \
+    _has_min, _has_max, _i_min, _i_max, _n_min, _n_max, \
+    _max_bytes, _enum_vals, _enum_val_cnt, _enum_lbls, _enum_lbl_cnt, \
+    _label, _unit) { \
+    .id = (_id), \
+    .type = (_type), \
+    .access = (_access), \
+    .required = (_required), \
+    .nullable = (_nullable), \
+    .has_default = false, \
+    .default_value = { .type = ESP_COCKPIT_VALUE_NULL, .as = { .boolean = false } }, \
+    .has_minimum = (_has_min), \
+    .has_maximum = (_has_max), \
+    .int32_min = (_i_min), \
+    .int32_max = (_i_max), \
+    .number_min = (_n_min), \
+    .number_max = (_n_max), \
+    .max_bytes = (_max_bytes), \
+    .enum_values = (_enum_vals), \
+    .enum_value_count = (_enum_val_cnt), \
+    .enum_labels = (_enum_lbls), \
+    .enum_label_count = (_enum_lbl_cnt), \
+    .label = (_label), \
+    .unit = (_unit), \
+}
+
+/**
  * @brief Convenience initializers for static attribute descriptors (v1.0 non-nullable defaults).
  */
-#define ESP_COCKPIT_ATTR_BOOL(_id, _access, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_BOOL, \
-    .access = (_access), \
-    .required = true, \
-    .nullable = false, \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ATTR_BOOL(_id, _access, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BOOL, (_access), true, false, \
+        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
 
-#define ESP_COCKPIT_ATTR_INT32(_id, _access, _min, _max, _unit, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_INT32, \
-    .access = (_access), \
-    .required = true, \
-    .nullable = false, \
-    .has_minimum = true, \
-    .has_maximum = true, \
-    .int32_min = (_min), \
-    .int32_max = (_max), \
-    .label = (_label), \
-    .unit = (_unit), \
-}
+#define ESP_COCKPIT_ATTR_INT32(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, (_access), true, false, \
+        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
 
-#define ESP_COCKPIT_ATTR_DOUBLE(_id, _access, _min, _max, _unit, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_DOUBLE, \
-    .access = (_access), \
-    .required = true, \
-    .nullable = false, \
-    .has_minimum = true, \
-    .has_maximum = true, \
-    .number_min = (_min), \
-    .number_max = (_max), \
-    .label = (_label), \
-    .unit = (_unit), \
-}
+#define ESP_COCKPIT_ATTR_DOUBLE(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, (_access), true, false, \
+        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
 
-#define ESP_COCKPIT_ATTR_STRING(_id, _access, _max_bytes, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_STRING, \
-    .access = (_access), \
-    .required = true, \
-    .nullable = false, \
-    .max_bytes = (_max_bytes), \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ATTR_STRING(_id, _access, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
+        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
 
-#define ESP_COCKPIT_ATTR_ENUM(_id, _access, _values, _labels, _count, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_STRING, \
-    .access = (_access), \
-    .required = true, \
-    .nullable = false, \
-    .enum_values = (_values), \
-    .enum_value_count = (_count), \
-    .enum_labels = (_labels), \
-    .enum_label_count = ((const void *)(_labels) != NULL ? (_count) : 0), \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ATTR_ENUM(_id, _access, _values, _labels, _count, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
+        false, false, 0, 0, 0.0, 0.0, 0, \
+        (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
+        (_label), NULL)
 
 /**
  * @brief Convenience initializers for command/method arguments and return results.
  */
-#define ESP_COCKPIT_RESULT_VOID() { \
-    .type = ESP_COCKPIT_VALUE_NULL, \
-    .access = 0, \
-    .required = true, \
-    .nullable = true, \
-}
+#define ESP_COCKPIT_RESULT_VOID() \
+    _ESP_COCKPIT_PARAM_INIT( \
+        NULL, ESP_COCKPIT_VALUE_NULL, 0, true, true, \
+        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, NULL, NULL)
 
-#define ESP_COCKPIT_ARG_BOOL(_id, _required, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_BOOL, \
-    .access = 0, \
-    .required = (_required), \
-    .nullable = false, \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ARG_BOOL(_id, _required, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BOOL, 0, (_required), false, \
+        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
 
-#define ESP_COCKPIT_ARG_INT32(_id, _required, _min, _max, _unit, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_INT32, \
-    .access = 0, \
-    .required = (_required), \
-    .nullable = false, \
-    .has_minimum = true, \
-    .has_maximum = true, \
-    .int32_min = (_min), \
-    .int32_max = (_max), \
-    .label = (_label), \
-    .unit = (_unit), \
-}
+#define ESP_COCKPIT_ARG_INT32(_id, _required, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, 0, (_required), false, \
+        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
 
-#define ESP_COCKPIT_ARG_DOUBLE(_id, _required, _min, _max, _unit, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_DOUBLE, \
-    .access = 0, \
-    .required = (_required), \
-    .nullable = false, \
-    .has_minimum = true, \
-    .has_maximum = true, \
-    .number_min = (_min), \
-    .number_max = (_max), \
-    .label = (_label), \
-    .unit = (_unit), \
-}
+#define ESP_COCKPIT_ARG_DOUBLE(_id, _required, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, 0, (_required), false, \
+        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
 
-#define ESP_COCKPIT_ARG_STRING(_id, _required, _max_bytes, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_STRING, \
-    .access = 0, \
-    .required = (_required), \
-    .nullable = false, \
-    .max_bytes = (_max_bytes), \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ARG_STRING(_id, _required, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
+        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
 
-#define ESP_COCKPIT_ARG_ENUM(_id, _required, _values, _labels, _count, _label) { \
-    .id = (_id), \
-    .type = ESP_COCKPIT_VALUE_STRING, \
-    .access = 0, \
-    .required = (_required), \
-    .nullable = false, \
-    .enum_values = (_values), \
-    .enum_value_count = (_count), \
-    .enum_labels = (_labels), \
-    .enum_label_count = ((const void *)(_labels) != NULL ? (_count) : 0), \
-    .label = (_label), \
-}
+#define ESP_COCKPIT_ARG_ENUM(_id, _required, _values, _labels, _count, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
+        false, false, 0, 0, 0.0, 0.0, 0, \
+        (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
+        (_label), NULL)
 
 typedef struct {
     const char *id;
@@ -565,15 +530,34 @@ typedef struct {
  */
 #define ESP_COCKPIT_CONFIG_DEFAULT() { \
     .mode = ESP_COCKPIT_NETWORK_MODE_UNSPECIFIED, \
+    .network = { \
+        .external = { \
+            .bind_if_key = NULL, \
+        }, \
+    }, \
     .http = { \
         .https_port = 443, \
         .ws_ping_interval_ms = 15000, \
         .ws_pong_timeout_ms = 10000, \
     }, \
     .tls = { \
+        .device_hostname = NULL, \
+        .initial_cert_pem = NULL, \
+        .initial_cert_pem_len = 0, \
+        .initial_key_pem = NULL, \
+        .initial_key_pem_len = 0, \
+        .ca_bundle_pem = NULL, \
+        .ca_bundle_pem_len = 0, \
+        .storage_partition = NULL, \
+        .storage_namespace = NULL, \
         .expiry_warning_days = 30, \
     }, \
     .frontend = { \
+        .app_embedded_gz = NULL, \
+        .app_embedded_gz_len = 0, \
+        .fs_bundle_path = NULL, \
+        .bundle_pubkey_pem = NULL, \
+        .bundle_pubkey_pem_len = 0, \
         .max_uncompressed_bytes = 2097152, \
     }, \
     .limits = ESP_COCKPIT_LIMITS_MINIMAL_DEFAULT(), \
@@ -1102,7 +1086,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * **CSR 待轮换私钥与算法冻结**：冻结 `generate_csr()` 生成 ECDSA NIST P-256 (`secp256r1`) + SHA-256 CSR，未消费 `pending_key` 持久化于 Encrypted NVS（`factory_reset()` 清理未消费 `pending_key` 但保留活动证书/私钥），`import_certificate()` 重载监听保留 RAM 会话。
   * **NVS 分区与细节补充**：`esp_cockpit_tls_config_t` 新增可选 `storage_partition`；明确 `ENUM` 描述符线协议映射、`app_error_first/last` `{0,0}` 语义、`audit_read()` 升序返回及 `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH` 独立 Kconfig 行。
 * **v1.0-rc.3（BSP 冒烟与工程骨架准入评审修订）**：
-  * **C++20/23 兼容修复（B-5）**：修正 `ESP_COCKPIT_ATTR_INT32` / `_DOUBLE` 与 `ESP_COCKPIT_ARG_INT32` / `_DOUBLE` 中 `.label`/`.unit` 初始化顺序以匹配结构体声明；为 `ESP_COCKPIT_OPERATION_HANDLE_INVALID` 增加 `#ifdef __cplusplus` 区分；`ENUM` 宏判空增加 `(const void *)` 转换避免 `-Waddress`。
+  * **C++20/23 兼容修复（B-5）**：修正 `ESP_COCKPIT_ATTR_INT32` / `_DOUBLE` 与 `ESP_COCKPIT_ARG_INT32` / `_DOUBLE` 中 `.label`/`.unit` 初始化顺序以匹配结构体声明；为 `ESP_COCKPIT_OPERATION_HANDLE_INVALID` 增加 `#ifdef __cplusplus` 区分；`ENUM` 宏判空增加 `(const void *)` 转换避免 `-Waddress`。后续 `ESP-IDF v6.1.1`（`-std=gnu++26 -Wall -Wextra -Werror`）实测进一步将全部便利宏与 `ESP_COCKPIT_CONFIG_DEFAULT()` 改为显式初始化全部成员（消除 `-Werror=missing-field-initializers`）。
   * **恢复端口 80 单网卡隔离（B-3）**：强制 `esp_cockpit_open_identity_recovery_window()` 的端口 80 恢复服务将 `httpd_config_t.if_name` 绑定至 `"esp_cockpit_rec_ap"` 并校验 `Host: 192.168.4.1`，严禁监听 `0.0.0.0`。
   * **Kconfig 上游依赖与 v6.1.1 核验（B-4）**：补充 `CONFIG_ESP_HTTPS_SERVER_ENABLE`、`CONFIG_HTTPD_WS_SUPPORT`、`CONFIG_LWIP_MAX_SOCKETS >= 20` CMake 强制校验及 Mbed TLS 4.x 符号核验要求；为各 Kconfig 补充类型与范围约束。
   * **API 契约与错误码收口（M-3 / M-4）**：明确 `initial_key_pem_len` / `bundle_pubkey_pem_len` / `cert_pem_len` 均含末尾 NUL；`storage_namespace <= 15` 字节；`subject_cn[65]`；`frontend.app_embedded_gz` 为零拷贝借用；`generate_csr()` 纳入 `maintenance_lock`；`import_certificate()` 严格要求未消费 `pending_key`（无则返 `ESP_ERR_NOT_FOUND` -> `-32013`，校验失败返 `ESP_ERR_INVALID_ARG` -> `-32012`）；区分多路径整条校验与逐项错误；补充 `esp_cockpit` 保留前缀校验与 `limits` 一致性校验。
