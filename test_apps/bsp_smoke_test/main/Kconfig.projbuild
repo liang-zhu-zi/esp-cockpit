@@ -18,11 +18,21 @@ menu "BSP Smoke Test Configuration"
             Duration to keep the isolated recovery SoftAP and port-80 HTTP server
             alive on cycle 1 so the host PC can verify <ETH_IP>:80 is unreachable.
 
-    config SMOKE_PHASE2_CASE2_ONLY
-        bool "Run Phase 2 Case 2 (HMAC Encrypted NVS) state machine only"
-        default y
+    choice SMOKE_RUN_MODE
+        prompt "BSP Smoke Test Execution Mode"
+        default SMOKE_MODE_CONFIG_B_ETH
         help
-            When enabled, executes only Phase 0 baseline and Case 2 (HMAC Encrypted NVS
-            3-boot persistence, raw-flash ciphertext scan, and factory erase).
+            Select which smoke test flow app_main() executes.
+
+        config SMOKE_MODE_CONFIG_B_ETH
+            bool "Config-B: Ethernet + Cases 1/5/3/4(Scenario 1)/6"
+
+        config SMOKE_MODE_PHASE2_CASE2
+            bool "Phase 2: Case 2 HMAC Encrypted NVS 3-boot check only"
+            depends on NVS_ENCRYPTION
+
+        config SMOKE_MODE_CONFIG_A_WIFI
+            bool "Config-A: Wi-Fi STA <-> Isolated SoftAP (Case 4 Scenario 2) + Case 6 over Wi-Fi"
+    endchoice
 
 endmenu

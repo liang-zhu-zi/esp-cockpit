@@ -44,6 +44,7 @@ extern const uint8_t server_key_pem_end[] asm("_binary_server_key_pem_end");
 
 #define ETH_CONNECTED_BIT BIT0
 #define ETH_GOT_IP_BIT    BIT1
+#define STA_GOT_IP_BIT    BIT0
 #define MAX_WS_CLIENTS    5
 #define REC_AP_IF_KEY     "esp_cockpit_rec_ap"
 #define REC_AP_SSID       "ESP-Cockpit-RecTest"
@@ -55,6 +56,10 @@ static esp_eth_handle_t s_eth_handle = NULL;
 static esp_netif_t *s_eth_netif = NULL;
 static volatile uint32_t s_eth_disconnects = 0;
 static char s_eth_ip_str[32] = {0};
+
+static EventGroupHandle_t s_wifi_events = NULL;
+static volatile bool s_sta_should_connect = false;
+static char s_sta_ip_str[32] = {0};
 
 /* Static ifreq so its lifetime outlives the port-80 recovery httpd instance. */
 static struct ifreq s_rec_ifr;
@@ -857,7 +862,7 @@ static void ws_push_task(void *arg)
     }
 }
 
-static void run_case6_https_server(void)
+static void run_case6_https_server(const char *ip_str)
 {
     ESP_LOGI(TAG, "=== CASE 6: esp_https_server 5+5 Socket & Async Handler ===");
     s_ws_lock = xSemaphoreCreateMutex();
@@ -907,8 +912,195 @@ static void run_case6_https_server(void)
 
     log_heap_snapshot("case6_ready");
     ESP_LOGI(TAG, "[CASE6-READY] https://%s:443 (max_open_sockets=12, LWIP_MAX_SOCKETS=%d)",
-             s_eth_ip_str, CONFIG_LWIP_MAX_SOCKETS);
+             ip_str, CONFIG_LWIP_MAX_SOCKETS);
 }
+
+/* ==========================================================================
+ * Case 4 (Scenario 2): Config-A Wi-Fi STA <-> Isolated SoftAP 20-Cycle Switch
+ * ========================================================================== */
+#ifdef CONFIG_SMOKE_MODE_CONFIG_A_WIFI
+static void wifi_sta_event_handler(void *arg, esp_event_base_t base, int32_t event_id, void *event_data)
+{
+    (void)arg;
+    if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
+        if (s_sta_should_connect) {
+            esp_wifi_connect();
+        }
+    } else if (base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (s_sta_should_connect) {
+            esp_wifi_connect();
+        }
+    } else if (base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *ev = (ip_event_got_ip_t *)event_data;
+        snprintf(s_sta_ip_str, sizeof(s_sta_ip_str), IPSTR, IP2STR(&ev->ip_info.ip));
+        xEventGroupSetBits(s_wifi_events, STA_GOT_IP_BIT);
+    }
+}
+
+static bool run_case4_scenario2_wifi_sta_softap(void)
+{
+    ESP_LOGI(TAG, "=== CASE 4 (Scenario 2): Config-A Wi-Fi STA <-> Isolated SoftAP (%d cycles) ===", CASE4_CYCLES);
+
+    if (strlen(CONFIG_SMOKE_WIFI_STA_SSID) == 0) {
+        ESP_LOGE(TAG, "[CASE4-S2] FAIL: CONFIG_SMOKE_WIFI_STA_SSID is empty");
+        return false;
+    }
+
+    s_wifi_events = xEventGroupCreate();
+    esp_netif_t *sta_netif = esp_netif_create_default_wifi_sta();
+    if (sta_netif == NULL) {
+        ESP_LOGE(TAG, "[CASE4-S2] FAIL: esp_netif_create_default_wifi_sta returned NULL");
+        return false;
+    }
+
+    wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&wcfg));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_START, &wifi_sta_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &wifi_sta_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_sta_event_handler, NULL));
+
+    wifi_config_t sta_cfg = {0};
+    strncpy((char *)sta_cfg.sta.ssid, CONFIG_SMOKE_WIFI_STA_SSID, sizeof(sta_cfg.sta.ssid) - 1);
+    strncpy((char *)sta_cfg.sta.password, CONFIG_SMOKE_WIFI_STA_PASS, sizeof(sta_cfg.sta.password) - 1);
+    sta_cfg.sta.threshold.authmode = (strlen(CONFIG_SMOKE_WIFI_STA_PASS) > 0)
+        ? WIFI_AUTH_WPA_WPA2_PSK
+        : WIFI_AUTH_OPEN;
+    sta_cfg.sta.pmf_cfg.capable = true;
+    sta_cfg.sta.pmf_cfg.required = false;
+
+    s_sta_should_connect = true;
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    EventBits_t bits = xEventGroupWaitBits(s_wifi_events, STA_GOT_IP_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000));
+    if ((bits & STA_GOT_IP_BIT) == 0) {
+        ESP_LOGE(TAG, "[CASE4-S2] FAIL: Initial STA connection timeout");
+        return false;
+    }
+    ESP_LOGI(TAG, "[CASE4-S2] Initial STA_IP=%s", s_sta_ip_str);
+
+    int ok_count = 0;
+    int fail_count = 0;
+    size_t int_ref = 0;
+    size_t max_drift = 0;
+    int64_t sum_reconnect_ms = 0;
+    int64_t max_reconnect_ms = 0;
+
+    for (int cycle = 1; cycle <= CASE4_CYCLES; cycle++) {
+        /* 1. Host stops STA while preserving sta_netif and initialized Wi-Fi driver. */
+        s_sta_should_connect = false;
+        xEventGroupClearBits(s_wifi_events, STA_GOT_IP_BIT);
+        (void)esp_wifi_disconnect();
+        ESP_ERROR_CHECK(esp_wifi_stop());
+
+        /* 2. Recovery creates isolated SoftAP and binds port-80 HTTP server strictly to it. */
+        esp_netif_inherent_config_t inh = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
+        inh.if_key = REC_AP_IF_KEY;
+        inh.flags &= ~ESP_NETIF_FLAG_AUTOUP;
+        esp_netif_t *ap_netif = esp_netif_create_wifi(WIFI_IF_AP, &inh);
+        if (ap_netif == NULL) {
+            ESP_LOGE(TAG, "[CASE4-S2] cycle %d FAIL: esp_netif_create_wifi returned NULL", cycle);
+            fail_count++;
+            continue;
+        }
+
+        esp_netif_ip_info_t ip_info = {0};
+        IP4_ADDR(&ip_info.ip, 192, 168, 4, 1);
+        IP4_ADDR(&ip_info.gw, 192, 168, 4, 1);
+        IP4_ADDR(&ip_info.netmask, 255, 255, 255, 0);
+        esp_netif_dhcps_stop(ap_netif);
+        ESP_ERROR_CHECK(esp_netif_set_ip_info(ap_netif, &ip_info));
+        ESP_ERROR_CHECK(esp_netif_dhcps_start(ap_netif));
+
+        wifi_config_t ap_cfg = {0};
+        strncpy((char *)ap_cfg.ap.ssid, REC_AP_SSID, sizeof(ap_cfg.ap.ssid) - 1);
+        ap_cfg.ap.ssid_len = (uint8_t)strlen(REC_AP_SSID);
+        strncpy((char *)ap_cfg.ap.password, REC_AP_PASS, sizeof(ap_cfg.ap.password) - 1);
+        ap_cfg.ap.channel = 6;
+        ap_cfg.ap.max_connection = 2;
+        ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
+
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        vTaskDelay(pdMS_TO_TICKS(100));
+
+        memset(&s_rec_ifr, 0, sizeof(s_rec_ifr));
+        ESP_ERROR_CHECK(esp_netif_get_netif_impl_name(ap_netif, s_rec_ifr.ifr_name));
+
+        httpd_handle_t rec_srv = NULL;
+        httpd_config_t hcfg = HTTPD_DEFAULT_CONFIG();
+        hcfg.server_port = 80;
+        hcfg.ctrl_port = 32769;
+        hcfg.if_name = &s_rec_ifr;
+        hcfg.max_open_sockets = 4;
+        esp_err_t hret = httpd_start(&rec_srv, &hcfg);
+        if (hret != ESP_OK) {
+            ESP_LOGE(TAG, "[CASE4-S2] cycle %d FAIL: recovery httpd_start err=0x%x", cycle, (unsigned)hret);
+            fail_count++;
+        } else {
+            httpd_uri_t root_uri = {
+                .uri = "/",
+                .method = HTTP_GET,
+                .handler = rec_root_get_handler,
+                .user_ctx = NULL,
+            };
+            ESP_ERROR_CHECK(httpd_register_uri_handler(rec_srv, &root_uri));
+        }
+
+        vTaskDelay(pdMS_TO_TICKS(200));
+
+        /* 3. Recovery teardown: destroy ONLY ap_netif; keep sta_netif and Wi-Fi driver intact. */
+        if (rec_srv != NULL) {
+            httpd_stop(rec_srv);
+        }
+        esp_netif_dhcps_stop(ap_netif);
+        ESP_ERROR_CHECK(esp_wifi_stop());
+        esp_netif_destroy_default_wifi(ap_netif);
+
+        /* 4. Host restores STA mode and reconnects. */
+        int64_t t0 = esp_timer_get_time();
+        s_sta_ip_str[0] = '\0';
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &sta_cfg));
+        s_sta_should_connect = true;
+        ESP_ERROR_CHECK(esp_wifi_start());
+
+        bits = xEventGroupWaitBits(s_wifi_events, STA_GOT_IP_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000));
+        int64_t reconnect_ms = (esp_timer_get_time() - t0) / 1000;
+        if ((bits & STA_GOT_IP_BIT) == 0) {
+            ESP_LOGE(TAG, "[CASE4-S2] cycle %d FAIL: STA reconnect timeout (%" PRId64 " ms)", cycle, reconnect_ms);
+            fail_count++;
+            continue;
+        }
+        if (hret == ESP_OK) {
+            ok_count++;
+        }
+        sum_reconnect_ms += reconnect_ms;
+        if (reconnect_ms > max_reconnect_ms) {
+            max_reconnect_ms = reconnect_ms;
+        }
+
+        size_t int_now = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (cycle == 2) {
+            int_ref = int_now;
+        } else if (cycle > 2) {
+            size_t diff = (int_now > int_ref) ? (int_now - int_ref) : (int_ref - int_now);
+            if (diff > max_drift) {
+                max_drift = diff;
+            }
+        }
+        ESP_LOGI(TAG, "[CASE4-S2] cycle=%d/%d sta_ip=%s ap_if=%s reconnect_ms=%" PRId64 " internal_free=%u",
+                 cycle, CASE4_CYCLES, s_sta_ip_str, s_rec_ifr.ifr_name, reconnect_ms, (unsigned)int_now);
+    }
+
+    int64_t avg_reconnect_ms = (ok_count > 0) ? (sum_reconnect_ms / ok_count) : -1;
+    ESP_LOGI(TAG, "[CASE4-S2] SUMMARY: cycles=%d ok=%d fail=%d max_drift_after_c2=%u B (target <512 B) avg_reconnect_ms=%" PRId64 " max_reconnect_ms=%" PRId64,
+             CASE4_CYCLES, ok_count, fail_count, (unsigned)max_drift, avg_reconnect_ms, max_reconnect_ms);
+    return (fail_count == 0 && s_sta_ip_str[0] != '\0');
+}
+#endif /* CONFIG_SMOKE_MODE_CONFIG_A_WIFI */
 
 /* ==========================================================================
  * Case 2: Encrypted NVS (HMAC scheme, Flash Encryption OFF) 3-Boot Verification
@@ -1146,18 +1338,30 @@ static void run_case2_encrypted_nvs(void)
 void app_main(void)
 {
     run_phase0_baseline();
-#ifdef CONFIG_SMOKE_PHASE2_CASE2_ONLY
-#ifdef CONFIG_NVS_ENCRYPTION
+#if defined(CONFIG_SMOKE_MODE_PHASE2_CASE2)
     run_case2_encrypted_nvs();
     return;
+#elif defined(CONFIG_SMOKE_MODE_CONFIG_A_WIFI)
+    esp_err_t nvs_err = nvs_flash_init();
+    if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        nvs_err = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(nvs_err);
+    log_heap_snapshot("post_encrypted_nvs");
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+
+    if (run_case4_scenario2_wifi_sta_softap()) {
+        run_case6_https_server(s_sta_ip_str);
+    } else {
+        ESP_LOGE(TAG, "Skipping Case 6 over Wi-Fi because Case 4 Scenario 2 failed.");
+    }
+    return;
 #else
-    #error "CONFIG_SMOKE_PHASE2_CASE2_ONLY requires CONFIG_NVS_ENCRYPTION=y"
-#endif
-#endif
     run_case1_psram_and_tls_memory();
     run_case5_pbkdf2();
 
-    /* Plain NVS init for Wi-Fi PHY calibration storage (Phase 1: ZERO eFuse burn). */
     esp_err_t nvs_err = nvs_flash_init();
     if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -1169,8 +1373,9 @@ void app_main(void)
 
     if (run_case3_ethernet()) {
         run_case4_softap_isolation_cycles();
-        run_case6_https_server();
+        run_case6_https_server(s_eth_ip_str);
     } else {
         ESP_LOGE(TAG, "Skipping Case 4 and Case 6 because Ethernet did not acquire an IP.");
     }
+#endif
 }

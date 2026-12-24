@@ -86,7 +86,7 @@ ESP-IDF 原生 `esp_http_server` / `esp_https_server` 默认在**单一 server �
 
 ## 4. 骨架阶段待定稿清单（全面编码前冻结）
 
-以下内部选型中，第 1 项已完成架构拍板，第 2 项的 PBKDF2 校准与第 3 项的内存实测水位已基于 `ESP32-S31-Function-CoreBoard-1`（`ESP-IDF v6.1.1`）首轮冒烟回填，仅剩 **Top 10k 弱密码词表选型**与 **Case 4 场景 2（STA↔SoftAP）** 待冻结前补齐：
+以下内部选型中，第 1 项已完成架构拍板，`Config-A` 与 `Config-B` 全套 BSP 冒烟（用例 1~6）均已通过，第 2 项的 PBKDF2 校准与第 3 项的内存实测水位已基于 `ESP32-S31-Function-CoreBoard-1`（`ESP-IDF v6.1.1`）回填，仅剩 **Top 10k 弱密码词表选型**待冻结前补齐：
 
 1. **严格词法 JSON 解析与序列化选型（已定稿）**：采用“轻量单遍词法预扫描器（整数词法标记、重复键拒绝、深度守护）+ `espressif/cjson` 容器与 `cJSON_PrintPreallocated` 有界序列化”方案（详见第 2、3.2 节）。
 2. **PBKDF2 实机校准（已实测）与弱密码表规格（待选型）**：
