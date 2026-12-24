@@ -65,3 +65,5 @@ __pycache__/
 .pytest_cache/
 webui/node_modules/
 webui/dist/
+
+.clangd

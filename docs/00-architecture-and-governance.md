@@ -40,7 +40,7 @@
 | [**04-spec-webui.md**](./04-spec-webui.md) | 候选冻结（RC） | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
 | [**05-plugins-and-roadmap.md**](./05-plugins-and-roadmap.md) | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
 | [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
-| [**07-internal-design.md**](./07-internal-design.md) | 内部设计（草案） | 组件核心开发者 | 组件目录/模块拆分、`esp_https_server` 异步 handler 与 KDF/回调线程模型、JSON 严格词法解析选型及内部内存预算（不构成外部兼容契约）。 |
+| [**07-internal-design.md**](./07-internal-design.md) | 内部设计（已冻结） | 组件核心开发者 | 组件目录/模块拆分、`esp_https_server` 异步 handler 与 KDF/回调线程模型、JSON 严格词法解析、PBKDF2 校准、`ECWP` v1 弱密码表及内部内存预算（不构成外部兼容契约）。 |
 
 **配套工程指南与参考实现（非对外规范契约）**：
 
@@ -119,7 +119,7 @@
 | **ODI-02** | Kconfig 依赖树 | 确定各可选模块及测试专用故障注入桩（`CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION`）的精确 Kconfig 符号名与依赖约束。 | [02-spec-c-api.md §6](./02-spec-c-api.md) | **已关闭（已纳入 RC 规范）** |
 | **ODI-03** | HTTP OTA 插件 | 确定远期启用 OTA 插件时的具体 REST/流式 URL 路径、任务状态 JSON 字段与错误码枚举。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
 | **ODI-04** | 可选持久化辅助模块 | 若未来立项独立的 NVS 持久化辅助插件，需定义 15 字符短 `persist_id` 映射、碰撞检查与写回策略。 | [05-plugins-and-roadmap.md](./05-plugins-and-roadmap.md) | 远期可选（不阻塞 v1.0） |
-| **ODI-05** | 内部并发与模块设计 | 完善 `07-internal-design.md`（JSON 选型、5+5 Socket 容量、PBKDF2 `100,000` 轮校准与 SRAM/PSRAM 冒烟预算已回填；仅剩 Top 10k 弱密码表数据源选型待冻结）。 | [07-internal-design.md](./07-internal-design.md) | 仅剩弱密码表待冻结 |
+| **ODI-05** | 内部并发与模块设计 | 已定稿 JSON 严格词法预检 + `espressif/cjson`、5+5 Socket 容量、PBKDF2 `100,000` 轮校准、Top 10k 弱密码表（UK NCSC OGL v3.0 + SecLists MIT、`ECWP` v1 升序 64 位摘要表）与 SRAM/PSRAM 预算。 | [07-internal-design.md](./07-internal-design.md) | **已关闭（已冻结）** |
 | **ODI-06** | 软硬件基线锁定 | 已锁定 `ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`ESP32-S31NRV16 rev v0.0`、`YT8531` RGMII PHY（`APLL`）与 HMAC NVS（`BLOCK_KEY3`）并回填。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | **已锁定（已回填）** |
 
-> **下一阶段推进约定**：项目下一阶段先执行 **BSP 冒烟验证 + 组件工程骨架**（目录结构、CMake/Kconfig、`idf_component.yml`、CI 与可编译通过的 `esp_cockpit.h` 桩实现），完成软硬件基线锁定并将 `07-internal-design.md` 冻结及文档收口后，再进入全面功能编码。
+> **下一阶段推进约定**：Step 0（`docs v1.0-rc.3` 契约收口）、Step 1（组件工程骨架 + `Config-A`/`Config-B` 全套 BSP 冒烟）与 Step 2（`07-internal-design.md` 冻结，`ODI-05`/`ODI-06` 全部关闭）均已完成；项目已就绪进入 **Step 3：核心模块全面编码与分层测试验收**。
