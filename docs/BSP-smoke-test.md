@@ -46,7 +46,7 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
 * **不启用全局 Flash Encryption**：开发板可持续通过 UART 正常执行 `idf.py flash` 明文烧录，不会封锁下载模式；
 * **无需 `nvs_key` 分区**：运行时由硬件 HMAC 外设基于 eFuse 密钥块动态派生 AES-XTS 密钥；
-* **eFuse 消耗说明**：会**永久消耗 1 个 eFuse Key Block**（例如 `BLOCK_KEY3`），但不影响其他 Key Block 与日常开发。首次使用前请先执行 `espefuse.py summary` 确认目标块空闲（按需调整 `CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID`）。
+* **eFuse 消耗说明**：会**永久消耗 1 个 eFuse Key Block**（例如 `BLOCK_KEY3`），但不影响其他 Key Block 与日常开发。注：`ESP32-S31` 共有 **5 个密钥块**（`BLOCK_KEY0` ~ `BLOCK_KEY4`，对应 `BLOCK4` ~ `BLOCK8`）。首次使用前请先执行 `espefuse --chip esp32s31 -p <PORT> summary` 确认目标块空闲（按需调整 `CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID`）。
 
 在 `sdkconfig.defaults` 中固化以下配置：
 
@@ -76,7 +76,12 @@ factory,  app,  factory, ,        2M,
 ```ini
 CONFIG_ESP_HTTPS_SERVER_ENABLE=y
 CONFIG_HTTPD_WS_SUPPORT=y
+# ESP-IDF v6.1.1 在 WS 握手时不再调用 uri->handler，须启用握手前后回调
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 CONFIG_ETH_USE_ESP32_EMAC=y
+# 避免 CONFIG_SPIRAM_SPEED_200M 占用 MPLL (400 MHz) 导致 RGMII 125 MHz 分频冲突
+CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y
 CONFIG_ESP_WIFI_ENABLED=y
 CONFIG_MBEDTLS_HARDWARE_SHA=y
 CONFIG_LWIP_MAX_SOCKETS=20
@@ -113,7 +118,7 @@ CONFIG_LWIP_MAX_SOCKETS=20
 
 4. 触发软件重启（`esp_restart()`）及物理断电重启，重新初始化并读取核对字节一致性；
 
-5. 调用 `nvs_erase_namespace()` 模拟恢复出厂擦除，确认敏感数据彻底清除。
+5. 调用 `nvs_erase_all()`（擦除目标命名空间下全部键）并 `nvs_commit()` 模拟恢复出厂擦除，确认敏感数据彻底清除。
 
 * **通过标准**：
 * 冷启动/热启动后加解密读写字节完全一致；
@@ -141,7 +146,7 @@ CONFIG_LWIP_MAX_SOCKETS=20
 * 当 Wi-Fi 驱动尚未初始化时，由恢复流程调用 `esp_wifi_init()`；使用 `esp_netif_inherent_config_t`（`if_key = "esp_cockpit_rec_ap"`）配合 `esp_netif_create_wifi(WIFI_IF_AP, &inherent_cfg)` 创建独立隔离 AP 接口（禁用 `esp_netif_create_default_wifi_ap()`，避免占用宿主 `WIFI_AP_DEF`），配置静态 IP `192.168.4.1/24` 并启动 DHCP Server 与强密码 WPA2-PSK SoftAP；
 * 启动端口 80 恢复 `esp_http_server`，**必须**经 `esp_netif_get_netif_impl_name()` 获取 `"esp_cockpit_rec_ap"` 接口名并显式绑定至 `httpd_config_t.if_name`（严禁默认 `NULL` 监听 `0.0.0.0`），同时对所有恢复请求强制校验请求头 `Host: 192.168.4.1`；
 * 从外部 Ethernet PC 侧探测 `<Ethernet_IP>:80` 确认不可达；随后用手机/PC 连接该 SoftAP 并携带 `Host: 192.168.4.1` 请求一次测试 HTTP 页面；
-* 停止恢复 HTTP 服务与 Wi-Fi AP、调用 `esp_netif_destroy()` 销毁该接口，并在自身初始化过驱动时调用 `esp_wifi_deinit()`，确保绝不影响已有的 Ethernet `esp_netif` 与默认事件循环。
+* 停止恢复 HTTP 服务与 Wi-Fi AP、调用 `esp_netif_destroy_default_wifi(ap_netif)`（**严禁**裸调 `esp_netif_destroy()`，否则每轮会泄漏约 20 B `wifi_netif_driver_t` 句柄）销毁该接口，并在自身初始化过驱动时调用 `esp_wifi_deinit()`，确保绝不影响已有的 Ethernet `esp_netif` 与默认事件循环。
 
 2. **模拟 External Wi-Fi STA 与恢复 SoftAP 互斥切换（20 次循环）**：
 
@@ -167,7 +172,7 @@ CONFIG_LWIP_MAX_SOCKETS=20
 * **测试动作**：
 
 1. 在 `CONFIG_LWIP_MAX_SOCKETS >= 20` 下启动 `esp_https_server`（`max_open_sockets = 12`、`lru_purge_enable = true`）；
-2. 同时建立 5 路常驻 WSS 连接（每路以 1 Hz 接收推送），并发向短连接 HTTP 端点突发发送 5 路请求，该 HTTP handler 调用 `httpd_req_async_handler_begin()` 挂起请求至工作任务延迟 50 ms 后经 `httpd_queue_work()` 回包并调用 `httpd_req_async_handler_complete()`；额外观察短连接突发冲击下 `lru_purge_enable = true` 是否会误驱逐静默接收推送的 WSS 长连接。
+2. 同时建立 5 路常驻 WSS 连接（通过 `ws_post_handshake_cb` 登记连接 fd；推送任务须通过线程安全的 `httpd_ws_send_data()` 经 `httpd_queue_work` 序列化至 `httpd` 任务发送，每路以 1 Hz 接收推送），并发向短连接 HTTP 端点突发发送 5 路请求，该 HTTP handler 调用 `httpd_req_async_handler_begin()` 挂起请求至工作任务延迟 50 ms 后经 `httpd_queue_work()` 回包并调用 `httpd_req_async_handler_complete()`；额外观察短连接突发冲击下 `lru_purge_enable = true` 是否会误驱逐静默接收推送的 WSS 长连接。
 
 * **通过标准**：
 * 5 路 WSS 心跳/推送零超时、零断连（未被 LRU 误驱逐），5 路突发异步 HTTP 请求全部成功返回且无 socket 耗尽报错或内存泄漏。
@@ -187,3 +192,24 @@ CONFIG_LWIP_MAX_SOCKETS=20
 4. **PBKDF2 校准与 Socket 容量基线**：单路/双路 PBKDF2 实测耗时及建议迭代次数，以及 `max_open_sockets >= 12` / `CONFIG_LWIP_MAX_SOCKETS >= 20` 下的 5+5 异步 handler 实测水位与 `lru_purge_enable` 行为记录；
 
 5. **ESP-IDF v6.1.1（Mbed TLS 4.x）实核 Kconfig 符号清单与 HMAC 加密 NVS 记录**：登记目标环境实际存在的 X.509 CSR/PK 写入、硬件 SHA 与 PSRAM 分配 Kconfig 符号名，以及 HMAC 加密 NVS 实际占用的 eFuse Key Block ID（`CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID`）并确认未启用全局 Flash Encryption。
+
+---
+
+## 四、 首轮实机冒烟实测摘要（`ESP32-S31-Function-CoreBoard-1`，`ESP-IDF v6.1.1`）
+
+> 测试工程：[test_apps/bsp_smoke_test/](../test_apps/bsp_smoke_test/)；精确基线：`ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`ESP32-S31NRV16`（`chip_model=32`, `rev v0.0`, 2 cores, `320 MHz`, 40 MHz XTAL, 16 MB Flash / 16 MB Octal PSRAM 200 MHz）、`Mbed TLS 4.1.1`（TF-PSA-Crypto）。
+
+| 用例 | 关键实测结果 | 状态 |
+| :--- | :--- | :---: |
+| **用例 1：PSRAM 与 TLS 水位** | 4 MiB PSRAM `write=65.3 MB/s`、`read_verify=70.0 MB/s`、`errors=0`；`5×TLS(32 KiB)+2×KDF(64 KiB)` 分配差值 `internal=-1,740 B`、`psram=-413,980 B`，释放后 `+0 B / +0 B`。 | **PASS** |
+| **用例 2：Encrypted NVS（HMAC）** | `CONFIG_NVS_ENCRYPTION=y` + `CONFIG_NVS_SEC_KEY_PROTECT_USING_HMAC=y` + `CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID=3`（`BLOCK_KEY3 / BLOCK7`，Flash Encryption 关闭）；Boot 1 首次烧录 `HMAC_UP`（`RD_DIS=0b0001000` 保护 `BLOCK7`，其余 4 个 Key Block 仍为 `USER` 空闲），写 `PEM (165 B) + KDF (77 B)` 后原始 24 KiB `nvs` 分区扫描（`non_ff=3,944`）`plaintext_leaks=0`；Boot 2（`esp_restart()`）与 Boot 3（硬复位 + 明文 `idf.py app-flash`）均 `PEM_match=OK KDF_match=OK`；`nvs_erase_all()` 后均返回 `ESP_ERR_NVS_NOT_FOUND` 且扫描 `plaintext_leaks=0`；`DIS_DOWNLOAD_MODE=False`、`DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE=False`。 | **PASS** |
+| **用例 3：RGMII Ethernet（YT8531）** | `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`，MDC=5 / MDIO=6 / RST=7，`phy_addr=0`，Rx ~2 ns / Tx ~1.95 ns，`1000M FULL`；Ping 20/20 `0% loss`（`min/avg/max = 3.198/3.886/5.932 ms`）。 | **PASS** |
+| **用例 4 场景 1：Config-B + 隔离 SoftAP** | `AP_IF=ap2`（`192.168.4.1`）保持期间，外部探测 `<ETH_IP>:80` 返回 `[Errno 111] Connection refused`；使用 `esp_netif_destroy_default_wifi()` 后 20 次循环 **cycle 2~20 全部 `internal_free=369,103 B`**，`max_drift_after_c2=0 B`，`eth_disconnects=0`。 | **PASS** |
+| **用例 4 场景 2：STA ↔ 隔离 SoftAP** | 本轮未配置 STA 凭据，待 `Config-A` 阶段补测。 | **待测** |
+| **用例 5：PBKDF2-HMAC-SHA-256** | 原生 `psa_key_derivation`：`100k=8,400 ms`、`150k=12,605 ms`、`200k=16,909 ms`（2 路墙钟 `16,876 / 25,387 / 33,762 ms`，高轮次饿死 `IDLE0`）；改为预计算 `ipad`/`opad` + `psa_hash_compute` 每 2,000 轮 `vTaskDelay(1)` 后：`100k` 单路 **`5,994 ms`**（`hwm=10,472`, `max_jitter=0 ms`, 0 WDT），双核 2 路墙钟 **`12,529~13,954 ms`**。 | **PASS** |
+| **用例 6：`esp_https_server` 5+5** | 5× 并发 TLS 握手 `[200×5]`（`1,354.5 ms`）；5× 常驻 WSS（25 s，经 `ws_post_handshake_cb` + `httpd_ws_send_data`）全部建连（`fd=47..51`），收帧 `{0:23, 1:23, 2:23, 3:22, 4:22}`（共 `113`，`ws_sent=113, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS `ok=50, fail=0`（`avg=1,185.8 ms, max=1,475.4 ms`）；`internal_free 345,047 -> 344,779 B`（`min=269,264 B`）。 | **PASS** |
+
+* **附加发现**：
+  1. `test_apps/bsp_smoke_test` 含 Wi-Fi/ETH/HTTPS 的启动堆：`internal free=401,771 B (largest=319,488, min=369,740) | psram free=16,773,220 B`；仅启用 HMAC Encrypted NVS 的最小固件堆：`internal free=458,575 -> 456,827 B`（NVS 加密开销约 `1,748 B`）。
+  2. 5 路 WSS 客户端同时断开瞬间出现 `W httpd: httpd_queue_work: ctrl socket queue full, work not queued`（默认 `CONFIG_HTTPD_QUEUE_WORK_BLOCKING=n` 快失败保护）。
+  3. 早前 `Run 2`（PBKDF2 栈 8,192 B）第 6 次重启循环曾出现一次偶发 `Instruction access fault`（`MEPC=0x0000b762`），扩栈至 12,288 B 后 `Run 3 / Run 4 / Phase 2` 均未复现，后续长稳压测持续关注。

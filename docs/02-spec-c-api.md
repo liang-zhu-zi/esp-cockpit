@@ -1052,7 +1052,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 
 **上游 ESP-IDF 前置配置与 v6.1.1（Mbed TLS 4.x）核验约束**：
 
-* 组件运行期强依赖 `CONFIG_ESP_HTTPS_SERVER_ENABLE=y`、`CONFIG_HTTPD_WS_SUPPORT=y` 与 `CONFIG_LWIP_MAX_SOCKETS >= 20`（`esp_http_server` 内部固定占用 3 个 socket，`max_open_sockets >= 12` 加内部开销达 `15`，须留出系统余量）；上述前置开关由组件 `CMakeLists.txt` 在配置期强制检查，不满足时输出清晰 `FATAL_ERROR`。
+* 组件运行期强依赖 `CONFIG_ESP_HTTPS_SERVER_ENABLE=y`、`CONFIG_HTTPD_WS_SUPPORT=y`、`CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y`、`CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y`（ESP-IDF v6.1.1 的 `httpd_uri.c` 在 WebSocket 升级握手时不再调用 `uri->handler`，需经握手前后回调完成鉴权与连接登记）及 `CONFIG_LWIP_MAX_SOCKETS >= 20`（`esp_http_server` 内部固定占用 3 个 socket，`max_open_sockets >= 12` 加内部开销达 `15`，须留出系统余量）；上述前置开关由组件 `CMakeLists.txt` 在配置期强制检查，不满足时输出清晰 `FATAL_ERROR`。
 * `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT`（默认 `y`）**严禁**使用 `depends on` 依赖默认关闭的 Mbed TLS 符号（否则会被静默隐藏为 `n`）。经 `ESP-IDF v6.1.1`（`Mbed TLS 4.1.1` / TF-PSA-Crypto）实测，`MBEDTLS_PK_WRITE_C` 与 `MBEDTLS_MD_C` 默认均为 `y`，唯独 `MBEDTLS_X509_CREATE_C` 默认 `n`（导致 `MBEDTLS_X509_CSR_WRITE_C` 未自动开启）；组件 `Kconfig` 已通过 `select MBEDTLS_X509_CREATE_C` 自动开启 CSR 写入，并由 `CMakeLists.txt` 校验 `CONFIG_MBEDTLS_X509_CSR_WRITE_C=y`。
 
 | Kconfig 符号 | 类型 / 默认值 / 范围 | 依赖约束 | 控制范围 |
@@ -1090,3 +1090,4 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * **恢复端口 80 单网卡隔离（B-3）**：强制 `esp_cockpit_open_identity_recovery_window()` 的端口 80 恢复服务将 `httpd_config_t.if_name` 绑定至 `"esp_cockpit_rec_ap"` 并校验 `Host: 192.168.4.1`，严禁监听 `0.0.0.0`。
   * **Kconfig 上游依赖与 v6.1.1 核验（B-4）**：补充 `CONFIG_ESP_HTTPS_SERVER_ENABLE`、`CONFIG_HTTPD_WS_SUPPORT`、`CONFIG_LWIP_MAX_SOCKETS >= 20` CMake 强制校验及 Mbed TLS 4.x 符号核验要求；为各 Kconfig 补充类型与范围约束。
   * **API 契约与错误码收口（M-3 / M-4）**：明确 `initial_key_pem_len` / `bundle_pubkey_pem_len` / `cert_pem_len` 均含末尾 NUL；`storage_namespace <= 15` 字节；`subject_cn[65]`；`frontend.app_embedded_gz` 为零拷贝借用；`generate_csr()` 纳入 `maintenance_lock`；`import_certificate()` 严格要求未消费 `pending_key`（无则返 `ESP_ERR_NOT_FOUND` -> `-32013`，校验失败返 `ESP_ERR_INVALID_ARG` -> `-32012`）；区分多路径整条校验与逐项错误；补充 `esp_cockpit` 保留前缀校验与 `limits` 一致性校验。
+  * **BSP 冒烟回填（`ESP-IDF v6.1.1`）**：新增 `CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y` 与 `CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y` 配置期强制校验（匹配 v6.1.1 `httpd_uri.c` 握手回调契约）。

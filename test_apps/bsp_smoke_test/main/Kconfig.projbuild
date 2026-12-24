@@ -1,0 +1,28 @@
+menu "BSP Smoke Test Configuration"
+
+    config SMOKE_WIFI_STA_SSID
+        string "Optional Wi-Fi STA SSID for Case 4 scenario 2"
+        default ""
+        help
+            Leave empty to skip Case 4 scenario 2 (STA <-> recovery SoftAP switch).
+
+    config SMOKE_WIFI_STA_PASS
+        string "Optional Wi-Fi STA password for Case 4 scenario 2"
+        default ""
+
+    config SMOKE_CASE4_HOLD_SECONDS
+        int "Hold duration (seconds) during Case 4 cycle 1 for port-80 isolation check"
+        range 5 120
+        default 20
+        help
+            Duration to keep the isolated recovery SoftAP and port-80 HTTP server
+            alive on cycle 1 so the host PC can verify <ETH_IP>:80 is unreachable.
+
+    config SMOKE_PHASE2_CASE2_ONLY
+        bool "Run Phase 2 Case 2 (HMAC Encrypted NVS) state machine only"
+        default y
+        help
+            When enabled, executes only Phase 0 baseline and Case 2 (HMAC Encrypted NVS
+            3-boot persistence, raw-flash ciphertext scan, and factory erase).
+
+endmenu

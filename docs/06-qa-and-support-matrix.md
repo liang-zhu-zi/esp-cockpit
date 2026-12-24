@@ -16,8 +16,8 @@
 
 | 接入配置 | SoC / 板卡 / 硬件修订 | ESP-IDF 与 PSRAM/NVS 配置 | 网络接口与硬件引脚/天线配置 | TLS 后端与 KDF 参数 | 延迟、内存余量与 `limits` 阈值 | 验收状态（BSP冒烟/构建/功能/安全/5+5） | 不可变证据归档链接 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
-| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / WROOM-3（芯片/板卡 Rev 待上板记录） | ESP-IDF v6.1.1（开发板已就位，精确 commit/tag 于 BSP 冒烟阶段锁定登记）；16 MB PSRAM 启用（mbedTLS/KDF 优先分配至 PSRAM）；Encrypted NVS (`CONFIG_NVS_ENCRYPTION`) 启用状态待记 | 板载 RGMII Ethernet PHY / RJ45（PHY 型号、复位引脚及板载 Wi-Fi 恢复天线可用性待记） | TLS 后端、安全编译选项、PBKDF2-HMAC-SHA-256 迭代次数（`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS >= 100,000`，实测参数待记；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；内部 RAM/PSRAM 峰值与安全余量：未测；34 项 `limits` 数值：未测 | **候选 / 未验收**（BSP冒烟：未测；构建：未跑；功能：未测；安全：未测；5+5 压测：未测） | 待归档 |
+| **Config-A: Wi-Fi** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / `ESP32-S31NRV16`（`chip_model=32`, `rev v0.0`, 2 cores, 320 MHz） | ESP-IDF v6.1.1（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）；16 MB Octal PSRAM 200 MHz（`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`）；HMAC Encrypted NVS（`BLOCK_KEY3 / BLOCK7`，`FLASH_ENC=off`） | 板载 Wi-Fi 6（`EXTERNAL` 模式，宿主应用管理 STA 接入，支持隔离 SoftAP 恢复） | `Mbed TLS 4.1.1`（TF-PSA-Crypto）+ `CONFIG_MBEDTLS_HARDWARE_SHA=y`；PBKDF2-HMAC-SHA-256 建议基准 `100,000` 轮（PSA-yielded 单路 `5,994 ms`，双核 2 路 `12,529~13,954 ms`；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；34 项 `limits` 数值：未测（见 §1.2 冒烟水位） | **候选 / 未验收**（BSP冒烟：**部分通过**，用例 1/2/5/6 通过，用例 4 场景 2 STA↔SoftAP 待测；构建：通过；功能：未测；安全：未测；5+5 压测：未测） | `/tmp/bsp_smoke_phase1_run4.log`、`/tmp/bsp_smoke_phase2_boot12.log`、`/tmp/bsp_smoke_phase2_boot3.log`（待归档至 CI/Release 附件） |
+| **Config-B: Ethernet** | `esp32s31` / ESP32-S31-Function-CoreBoard-1 / `ESP32-S31NRV16`（`chip_model=32`, `rev v0.0`, 2 cores, 320 MHz） | ESP-IDF v6.1.1（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）；16 MB Octal PSRAM 200 MHz（`CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`）；HMAC Encrypted NVS（`BLOCK_KEY3 / BLOCK7`，`FLASH_ENC=off`） | 板载 RGMII Ethernet PHY `YT8531`（`phy_addr=0`, MDC=5, MDIO=6, RST=7, Rx~2 ns / Tx~1.95 ns, `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`, `1000M FULL`）；板载 Wi-Fi 恢复 SoftAP（`ap2`, `192.168.4.1`）已验证隔离 | `Mbed TLS 4.1.1`（TF-PSA-Crypto）+ `CONFIG_MBEDTLS_HARDWARE_SHA=y`；PBKDF2-HMAC-SHA-256 建议基准 `100,000` 轮（PSA-yielded 单路 `5,994 ms`，双核 2 路 `12,529~13,954 ms`；v1.0 不启用 Argon2id） | p95/p99 延迟：未测；34 项 `limits` 数值：未测（见 §1.2 冒烟水位） | **候选 / 未验收**（BSP冒烟：**已通过** 用例 1/2/3/4(场景1)/5/6；构建：通过；功能：未测；安全：未测；5+5 压测：未测） | `/tmp/bsp_smoke_phase1_run4.log`、`/tmp/bsp_smoke_phase2_boot12.log`、`/tmp/bsp_smoke_phase2_boot3.log`（待归档至 CI/Release 附件） |
 
 ### 1.1 前置 BSP 与外设驱动冒烟验证门禁（`esp32s31` + ESP-IDF v6.1.1）
 
@@ -27,6 +27,24 @@
 2. **双网卡独立与共存调度**：验证板载 Wi-Fi 6 STA 接入稳定性、RGMII Ethernet PHY 链路协商与收发稳定性，以及在 `Config-B`（Ethernet 活跃）或 `Config-A`（宿主 Wi-Fi 停止后保留 STA `esp_netif`）下临时拉起自定义键 `"esp_cockpit_rec_ap"` 隔离 SoftAP（`192.168.4.1/24`）并安全销毁还原的驱动兼容性。
 3. **PBKDF2 耗时校准、`httpd` Socket/异步与 v6.1.1 符号核验**：实测开启 `CONFIG_MBEDTLS_HARDWARE_SHA=y` 与 PSRAM 工作区下 PBKDF2-HMAC-SHA-256 单路/2 路并发耗时以校准迭代次数，核验 ESP-IDF v6.1.1（Mbed TLS 4.x）实际 Kconfig 符号与 HMAC 加密 NVS（`CONFIG_NVS_SEC_KEY_PROTECT_USING_HMAC=y`）实际占用的 eFuse Key Block ID，并验证 `max_open_sockets >= 12` / `CONFIG_LWIP_MAX_SOCKETS >= 20` 下 `httpd_req_async_handler_begin()` 5+5 并发稳态（含 `lru_purge_enable` 防误驱逐 WSS 观察）。
 4. **软硬件基线锁定登记**：冒烟工程构建运行通过后，立即锁定并回填 ESP-IDF v6.1.1 精确 commit/tag、芯片与板卡硬件修订版（Rev）及板载 RGMII PHY 型号至上表，作为后续组件骨架与全面编码的共同基线。
+
+### 1.2 前置 BSP 冒烟实测基线记录（`2026-12-24`）
+
+1. **硬件与工具链精确指纹**：`ESP32-S31NRV16 (revision v0.0)`、`chip_model=32`、2 cores @ `320 MHz`、40 MHz XTAL、MAC `1c:29:04:d0:69:fc`（ETH MAC `1e:29:04:d0:69:fd`）、Flash `16 MB`、Octal PSRAM `16 MB @ 200 MHz`、`ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`Mbed TLS 4.1.1`（TF-PSA-Crypto）。
+2. **`espefuse` 分配与烧录安全性（`ESP32-S31` 共 5 个密钥块 `BLOCK_KEY0` ~ `BLOCK_KEY4`）**：
+   * `BLOCK_KEY3 (BLOCK7)`：`KEY_PURPOSE_3 = HMAC_UP`（`R/-`），`RD_DIS = 0b0001000`（读保护已生效），`WR_DIS = 0x04000800`；
+   * `BLOCK_KEY0 (BLOCK4)`、`BLOCK_KEY1 (BLOCK5)`、`BLOCK_KEY2 (BLOCK6)`、`BLOCK_KEY4 (BLOCK8)`：全部保持 `USER` 空闲（`R/W`）；
+   * `DIS_DOWNLOAD_MODE = False`、`DIS_USB_SERIAL_JTAG_DOWNLOAD_MODE = False`、`ENABLE_SECURITY_DOWNLOAD = False`、`SECURE_VERSION = 0`；已实测明文 `idf.py -p /dev/ttyACM0 app-flash` 正常工作。
+3. **关键内存与性能实测水位（非最终 34 项 `limits`）**：
+   * **Case 1**：4 MiB PSRAM `write=65.3 MB/s`, `read_verify=70.0 MB/s`, `errors=0`；`5×TLS(32 KiB)+2×KDF(64 KiB)` 差值 `internal=-1,740 B`, `psram=-413,980 B`，释放后 `+0 B / +0 B`。
+   * **Case 2（HMAC Encrypted NVS 最小固件）**：`boot` `internal free=458,575 B` → `post_encrypted_nvs` `456,827 B`（NVS 加密额外占用约 `1,748 B`）；24 KiB `nvs` 分区原始扫描（写入后 `non_ff=3,944`、擦除后 `non_ff=3,976`）`plaintext_leaks=0`；`esp_restart()` 与硬复位/明文复烧后字节一致；`nvs_erase_all()` 后均返 `ESP_ERR_NVS_NOT_FOUND`。
+   * **Case 3 / 4（场景 1）**：`YT8531` `1000M FULL` Ping 20/20 `0% loss`（`avg=3.886 ms`）；`Config-B` 隔离 SoftAP `ap2`（`192.168.4.1`）期间 `<ETH_IP>:80` 返 `[Errno 111] Connection refused`；20 次循环 `cycle 2~20` 全部 `internal_free=369,103 B`（`max_drift_after_c2=0 B`, `eth_disconnects=0`）。
+   * **Case 6（5+5 并发冒烟）**：含 Wi-Fi/ETH/HTTPS 的启动堆 `internal free=401,771 B (min=369,740)`，`case6_ready` `344,639 B (min=282,420)`；5× 并发 TLS 握手 `[200×5]`（`1,354.5 ms`）；5× 常驻 WSS（25 s）收帧 `{0:23, 1:23, 2:23, 3:22, 4:22}`（`ws_sent=113, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS `ok=50, fail=0`（`avg=1,185.8 ms, max=1,475.4 ms`）；结束后 `internal_free=344,779 B (min=269,264)`, `psram_free=16,748,476 B`。
+4. **ESP-IDF v6.1.1 实核 Kconfig 符号清单**：
+   * `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`、`CONFIG_MBEDTLS_HARDWARE_SHA=y`、`CONFIG_MBEDTLS_PK_WRITE_C=y`、`CONFIG_MBEDTLS_MD_C=y`、`CONFIG_MBEDTLS_X509_CREATE_C=y`（默认 `n`，已由组件 `Kconfig` `select` 自动开启）、`CONFIG_MBEDTLS_X509_CSR_WRITE_C=y`；
+   * `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`（避开 `CONFIG_SPIRAM_SPEED_200M` 占用的 400 MHz MPLL）；
+   * `CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y`、`CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y`（v6.1.1 `httpd_uri.c` 握手不再调用 `uri->handler`）。
+5. **待后续跟踪项**：Case 4 场景 2（Wi-Fi STA ↔ 隔离 SoftAP）；早前 `Run 2`（PBKDF2 栈 8,192 B）偶发 1 次 `Instruction access fault`（扩栈至 12,288 B 后未复现）；5 路 WSS 同时断开瞬间出现的 `httpd_queue_work: ctrl socket queue full` 告警；以及上述日志归档至正式 CI/Release 附件仓库。
 
 ## 2. 逐配置实测资源上限（`limits`）登记表
 
