@@ -1,0 +1,28 @@
+# mode=config_b host verification log
+
+$ /home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --check-eth-port80-refused
+=== Case 4 Ethernet port-80 isolation check (192.168.99.183:80) ===
+PASS: 192.168.99.183:80 refused ([Errno 111] Connection refused)
+[EXIT_CODE=0]
+
+$ /home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --ws-duration 30 --http-bursts 10 --lru-stress 10 --tcp-loopback-duration 300
+=== Case 3 sustained Ping + TCP echo (300s, port=7000) ===
+
+--- 192.168.99.183 ping statistics ---
+1314 packets transmitted, 1314 received, 0% packet loss, time 299809ms
+rtt min/avg/max/mdev = 1.932/4.263/136.617/4.877 ms
+TCP echo result: duration=300.0s frames=4470 bytes=4577280 throughput_kbps=122.1 errors=0
+=== Case 6 Stats BEFORE ===
+{"internal_free": 333191, "internal_min": 271816, "psram_free": 16749896, "ws_clients": 0, "ws_sent": 0, "ws_fail": 0, "async_ok": 0, "async_fail": 0, "eth_disc": 0}
+=== Case 6: 5x TLS handshake burst ===
+5x concurrent HTTPS+TLS burst finished in 1442.3 ms: statuses=[200, 200, 200, 200, 200]
+=== Case 6: 5x persistent WSS (30s) + 10x 5-way async HTTP bursts ===
+=== Case 6 LRU stress (10 concurrent HTTPS requests) ===
+LRU stress req error: The read operation timed out
+LRU stress result: ok=9 fail=1
+=== Case 6 RESULTS ===
+WSS messages per client: {2: 37, 4: 36, 0: 37, 3: 36, 1: 36}
+WSS errors: []
+Async HTTP bursts: ok=50 fail=0 avg_ms=1077.2 max_ms=1422.9
+Stats AFTER: {"internal_free": 332919, "internal_min": 243552, "psram_free": 16748476, "ws_clients": 0, "ws_sent": 182, "ws_fail": 0, "async_ok": 64, "async_fail": 1, "eth_disc": 0}
+[EXIT_CODE=0]

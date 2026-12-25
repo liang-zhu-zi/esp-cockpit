@@ -3,9 +3,27 @@ project(esp_cockpit_host_tests LANGUAGES C CXX)
 
 enable_testing()
 
+option(ESP_COCKPIT_HOST_SANITIZERS "Enable ASan and UBSan on host tests" ON)
+
+include(CheckCCompilerFlag)
+include(CheckCXXCompilerFlag)
+
+set(ESP_COCKPIT_SAN_FLAGS "")
+if(ESP_COCKPIT_HOST_SANITIZERS)
+    set(CMAKE_REQUIRED_LINK_OPTIONS "-fsanitize=address,undefined")
+    check_c_compiler_flag("-fsanitize=address,undefined" HAS_ASAN_UBSAN)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    if(HAS_ASAN_UBSAN)
+        set(ESP_COCKPIT_SAN_FLAGS "-fsanitize=address,undefined" "-fno-omit-frame-pointer")
+        message(STATUS "Host sanitizers enabled: ASan + UBSan")
+    else()
+        message(WARNING "Compiler does not support -fsanitize=address,undefined; continuing without sanitizers")
+    endif()
+endif()
+
 get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 
-add_library(esp_cockpit_stub STATIC
+set(ESP_COCKPIT_CORE_SRCS
     "${REPO_ROOT}/src/core/esp_cockpit_core.c"
     "${REPO_ROOT}/src/transport/esp_cockpit_transport.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_rpc.c"
@@ -14,6 +32,7 @@ add_library(esp_cockpit_stub STATIC
     "${REPO_ROOT}/src/sub/esp_cockpit_sub.c"
 )
 
+add_library(esp_cockpit_stub STATIC ${ESP_COCKPIT_CORE_SRCS})
 target_include_directories(esp_cockpit_stub
     PUBLIC
         "${REPO_ROOT}/include"
@@ -21,27 +40,88 @@ target_include_directories(esp_cockpit_stub
     PRIVATE
         "${REPO_ROOT}/src"
 )
-
 target_compile_options(esp_cockpit_stub PRIVATE
-    -std=gnu17 -Wall -Wextra -Wpedantic -Werror
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
 )
+target_link_options(esp_cockpit_stub PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
 
-include(CheckCCompilerFlag)
-include(CheckCXXCompilerFlag)
+# Fault-injection enabled library (compiles src/core/esp_cockpit_fi.c only here).
+add_library(esp_cockpit_stub_fi STATIC
+    ${ESP_COCKPIT_CORE_SRCS}
+    "${REPO_ROOT}/src/core/esp_cockpit_fi.c"
+)
+target_compile_definitions(esp_cockpit_stub_fi PUBLIC
+    CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=1
+)
+target_include_directories(esp_cockpit_stub_fi
+    PUBLIC
+        "${REPO_ROOT}/include"
+        "${CMAKE_CURRENT_LIST_DIR}/stubs"
+    PRIVATE
+        "${REPO_ROOT}/src"
+        "${REPO_ROOT}/test/include"
+)
+target_compile_options(esp_cockpit_stub_fi PRIVATE
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+)
+target_link_options(esp_cockpit_stub_fi PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
+
+# Trimmed library verifying disabled bool Kconfig options are honored cleanly.
+add_library(esp_cockpit_stub_trimmed STATIC ${ESP_COCKPIT_CORE_SRCS})
+target_compile_definitions(esp_cockpit_stub_trimmed PRIVATE
+    CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=0
+    CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT=0
+    CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=0
+    CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI=0
+)
+target_include_directories(esp_cockpit_stub_trimmed
+    PUBLIC
+        "${REPO_ROOT}/include"
+        "${CMAKE_CURRENT_LIST_DIR}/stubs"
+    PRIVATE
+        "${REPO_ROOT}/src"
+)
+target_compile_options(esp_cockpit_stub_trimmed PRIVATE
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+)
+target_link_options(esp_cockpit_stub_trimmed PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
+
+# Vendored Unity library (compile without -Werror to avoid modifying third-party source).
+add_library(unity STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/third_party/unity/unity.c"
+)
+target_include_directories(unity PUBLIC
+    "${CMAKE_CURRENT_LIST_DIR}/third_party/unity"
+)
+target_compile_options(unity PRIVATE ${ESP_COCKPIT_SAN_FLAGS})
+target_link_options(unity PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
 
 add_executable(test_api_c "${CMAKE_CURRENT_LIST_DIR}/test_api_c.c")
 target_link_libraries(test_api_c PRIVATE esp_cockpit_stub)
 target_compile_options(test_api_c PRIVATE
-    -std=gnu17 -Wall -Wextra -Wpedantic -Werror
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
 )
 add_test(NAME api_c_gnu17 COMMAND test_api_c)
 
 check_c_compiler_flag("-std=gnu23" HAS_C_GNU23)
 if(HAS_C_GNU23)
+    add_library(esp_cockpit_stub_gnu23 STATIC ${ESP_COCKPIT_CORE_SRCS})
+    target_include_directories(esp_cockpit_stub_gnu23
+        PUBLIC
+            "${REPO_ROOT}/include"
+            "${CMAKE_CURRENT_LIST_DIR}/stubs"
+        PRIVATE
+            "${REPO_ROOT}/src"
+    )
+    target_compile_options(esp_cockpit_stub_gnu23 PRIVATE
+        -std=gnu23 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+    )
+    target_link_options(esp_cockpit_stub_gnu23 PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
+
     add_executable(test_api_c_gnu23 "${CMAKE_CURRENT_LIST_DIR}/test_api_c.c")
-    target_link_libraries(test_api_c_gnu23 PRIVATE esp_cockpit_stub)
+    target_link_libraries(test_api_c_gnu23 PRIVATE esp_cockpit_stub_gnu23)
     target_compile_options(test_api_c_gnu23 PRIVATE
-        -std=gnu23 -Wall -Wextra -Wpedantic -Werror
+        -std=gnu23 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
     )
     add_test(NAME api_c_gnu23 COMMAND test_api_c_gnu23)
 else()
@@ -51,7 +131,7 @@ endif()
 add_executable(test_api_cpp "${CMAKE_CURRENT_LIST_DIR}/test_api_cpp.cpp")
 target_link_libraries(test_api_cpp PRIVATE esp_cockpit_stub)
 target_compile_options(test_api_cpp PRIVATE
-    -std=gnu++20 -Wall -Wextra -Wpedantic -Werror
+    -std=gnu++20 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
 )
 add_test(NAME api_cpp_gnu20 COMMAND test_api_cpp)
 
@@ -60,12 +140,30 @@ if(HAS_CXX_GNU26)
     add_executable(test_api_cpp_gnu26 "${CMAKE_CURRENT_LIST_DIR}/test_api_cpp.cpp")
     target_link_libraries(test_api_cpp_gnu26 PRIVATE esp_cockpit_stub)
     target_compile_options(test_api_cpp_gnu26 PRIVATE
-        -std=gnu++26 -Wall -Wextra -Wpedantic -Werror
+        -std=gnu++26 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
     )
     add_test(NAME api_cpp_gnu26 COMMAND test_api_cpp_gnu26)
 else()
     message(STATUS "Compiler does not support -std=gnu++26; skipping api_cpp_gnu26 test")
 endif()
+
+add_executable(test_unit_unity "${CMAKE_CURRENT_LIST_DIR}/test_unit_unity.c")
+target_link_libraries(test_unit_unity PRIVATE esp_cockpit_stub_fi unity)
+target_include_directories(test_unit_unity PRIVATE
+    "${REPO_ROOT}/src"
+    "${REPO_ROOT}/test/include"
+)
+target_compile_options(test_unit_unity PRIVATE
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+)
+add_test(NAME unit_unity_fi COMMAND test_unit_unity)
+
+add_executable(test_trimmed_c "${CMAKE_CURRENT_LIST_DIR}/test_trimmed_c.c")
+target_link_libraries(test_trimmed_c PRIVATE esp_cockpit_stub_trimmed unity)
+target_compile_options(test_trimmed_c PRIVATE
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+)
+add_test(NAME trimmed_config_unity COMMAND test_trimmed_c)
 
 add_test(
     NAME webui_embed_cmake
@@ -79,4 +177,8 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
     NAME pack_webui_py
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/test_pack_webui.py"
+)
+add_test(
+    NAME gen_weak_passwords_py
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/test_gen_weak_passwords.py"
 )

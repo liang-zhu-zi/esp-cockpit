@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已进入组件工程骨架阶段（`docs v1.0-rc.3` 基线），根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`assets/webui_default.gz` 与 `examples/basic_external_network/`。
+- 当前仓库已完成 Phase 0 整改与测试底座（`docs v1.0-rc.4` 基线，`07-internal-design.md` 已于 `2026-12-25` 复审重新冻结，BSP 补测日志归档于 `docs/evidence/bsp-smoke-2026-12-25/`），就绪进入 Phase 1 核心模块编码；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh

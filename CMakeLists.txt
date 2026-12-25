@@ -18,10 +18,6 @@ set(ESP_COCKPIT_PRIV_REQUIRES
     freertos
 )
 
-if(CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP OR CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI)
-    list(APPEND ESP_COCKPIT_PRIV_REQUIRES esp_wifi)
-endif()
-
 idf_component_register(
     SRCS ${ESP_COCKPIT_SRCS}
     INCLUDE_DIRS "include"
@@ -47,12 +43,68 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
         if(CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT AND NOT CONFIG_MBEDTLS_X509_CSR_WRITE_C)
             message(FATAL_ERROR "CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=y requires CONFIG_MBEDTLS_X509_CSR_WRITE_C=y (ensure CONFIG_MBEDTLS_X509_CREATE_C=y).")
         endif()
+        if(CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT AND NOT CONFIG_MBEDTLS_PEM_WRITE_C)
+            message(FATAL_ERROR "CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=y requires CONFIG_MBEDTLS_PEM_WRITE_C=y.")
+        endif()
+        if(CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP OR CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI)
+            idf_build_get_property(_esp_cockpit_build_comps BUILD_COMPONENTS)
+            if(NOT "esp_wifi" IN_LIST _esp_cockpit_build_comps)
+                message(FATAL_ERROR "ESP-Cockpit Wi-Fi features require the esp_wifi component to be present in BUILD_COMPONENTS.")
+            endif()
+            idf_component_optional_requires(PRIVATE esp_wifi)
+        endif()
     endif()
 
     if(CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION)
         message(WARNING "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION is enabled. DO NOT ship production firmware with this option.")
         target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/test/include")
+        target_sources(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/src/core/esp_cockpit_fi.c")
     endif()
+
+    # Generate ECWP v1 offline weak-password denylist binary from configured source list.
+    if(DEFINED PYTHON AND NOT "${PYTHON}" STREQUAL "")
+        set(_esp_cockpit_python "${PYTHON}")
+    else()
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        set(_esp_cockpit_python "${Python3_EXECUTABLE}")
+    endif()
+
+    if(DEFINED CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH AND NOT "${CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH}" STREQUAL "")
+        set(_esp_cockpit_weakpw_src "${CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH}")
+        if(NOT IS_ABSOLUTE "${_esp_cockpit_weakpw_src}")
+            set(_esp_cockpit_weakpw_src "${CMAKE_SOURCE_DIR}/${_esp_cockpit_weakpw_src}")
+        endif()
+    else()
+        set(_esp_cockpit_weakpw_src "${CMAKE_CURRENT_LIST_DIR}/assets/weak_passwords_default.txt")
+    endif()
+    get_filename_component(_esp_cockpit_weakpw_src "${_esp_cockpit_weakpw_src}" ABSOLUTE)
+
+    if(DEFINED CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES AND NOT "${CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES}" STREQUAL "")
+        set(_esp_cockpit_weakpw_max "${CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES}")
+    else()
+        set(_esp_cockpit_weakpw_max 10000)
+    endif()
+
+    set(_esp_cockpit_weakpw_script "${CMAKE_CURRENT_LIST_DIR}/tools/gen_weak_passwords.py")
+    set(_esp_cockpit_weakpw_bin "${CMAKE_CURRENT_BINARY_DIR}/weak_passwords_ecwp.bin")
+
+    execute_process(
+        COMMAND "${_esp_cockpit_python}" "${_esp_cockpit_weakpw_script}"
+            --input "${_esp_cockpit_weakpw_src}"
+            --output-bin "${_esp_cockpit_weakpw_bin}"
+            --max-entries "${_esp_cockpit_weakpw_max}"
+        RESULT_VARIABLE _esp_cockpit_weakpw_res
+        OUTPUT_VARIABLE _esp_cockpit_weakpw_out
+        ERROR_VARIABLE _esp_cockpit_weakpw_err
+    )
+    if(NOT _esp_cockpit_weakpw_res EQUAL 0)
+        message(FATAL_ERROR "Failed to generate ECWP v1 weak password table from ${_esp_cockpit_weakpw_src}: ${_esp_cockpit_weakpw_err}")
+    endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${_esp_cockpit_weakpw_src}"
+        "${_esp_cockpit_weakpw_script}"
+    )
+    target_add_binary_data(${COMPONENT_LIB} "${_esp_cockpit_weakpw_bin}" BINARY)
 
     include("${CMAKE_CURRENT_LIST_DIR}/cmake/webui_embed.cmake")
     set(_esp_cockpit_embedded_gz "${CMAKE_CURRENT_BINARY_DIR}/webui_embedded.gz")

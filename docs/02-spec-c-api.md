@@ -1038,7 +1038,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 
 | `esp_err_t` 返回值 | 触发条件与语义 |
 | :--- | :--- |
-| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`limits` 包含 `0`、启用证书管理时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192` 或违反订阅/背压单调一致性约束；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `cluster_id`；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符含非法字符或超长；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
+| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`initial_cert_pem` 与 `initial_key_pem` 未成对提供或成对为 `NULL`；`limits` 包含 `0`、启用证书管理时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192`，或违反订阅/背压单调一致性约束（`max_subscriptions_per_connection <= max_subscriptions_per_instance` 且 `max_pending_notification_bytes_per_subscription <= max_pending_notification_bytes_per_connection <= max_pending_notification_bytes_per_instance`）；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `cluster_id`；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符含非法字符或超长；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
 | `ESP_ERR_INVALID_STATE` | 实例未运行或正在停止时调用运行时 API；在 `STOPPING` 状态下调用 `factory_reset()`；在非 `READY` 且非 `WAITING_FOR_NETWORK` 状态下调用 `open_identity_recovery_window()`；`frontend_install_begin()` 未配置 `fs_bundle_path` 或 `bundle_pubkey_pem`；重复创建 `MANAGED_WIFI` 实例；在回调内递归调用 `stop()`；已初始化或未运行状态下调用 `open_init_window()`；操作无效/已终结/代际已过期（超时或重启回收）的 `operation` 句柄；维护锁已被占用 |
 | `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI` 或恢复 SoftAP）；对不可订阅属性调用 `attribute_changed()` |
 | `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册；`import_certificate()` 时本地无未消费 `pending_key`（对应 `-32013` / HTTP `422 no_pending_csr`） |
@@ -1069,7 +1069,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `CONFIG_ESP_COCKPIT_PLUGIN_SYSLOG` | `bool` / `n` | 无 | 远期可选：脱敏系统日志环形缓冲区插件 |
 | `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` | `int` / `100000` / `100000..1000000` | 下限 `100000` | 首版 PBKDF2-HMAC-SHA-256 迭代次数（v1.0 仅内置 mbedTLS PBKDF2，Argon2id 仅保留记录头算法 ID；生产默认值按实机基准校准） |
 | `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` | `string` / `""` | 无 | 离线弱密码拒绝列表源文件路径（空串 `""` 表示使用组件内置默认词表，约 Top 10k 许可证清晰来源词表，编译期嵌入只读段） |
-| `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES` | `int` / `10000` / `>= 1` | 无 | 内嵌离线弱密码拒绝列表最大条目上限（用于约束 Flash 占用） |
+| `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES` | `int` / `10000` / `1..100000` | 无 | 内嵌离线弱密码拒绝列表最大条目上限（用于约束 Flash 占用） |
 | `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` | `bool` / `n` | 仅限测试构建 | 白盒故障注入桩（`FI-01` ~ `FI-05`），生产固件构建严禁开启 |
 
 ## 7. 修订记录（RC 阶段）
@@ -1091,3 +1091,5 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * **Kconfig 上游依赖与 v6.1.1 核验（B-4）**：补充 `CONFIG_ESP_HTTPS_SERVER_ENABLE`、`CONFIG_HTTPD_WS_SUPPORT`、`CONFIG_LWIP_MAX_SOCKETS >= 20` CMake 强制校验及 Mbed TLS 4.x 符号核验要求；为各 Kconfig 补充类型与范围约束。
   * **API 契约与错误码收口（M-3 / M-4）**：明确 `initial_key_pem_len` / `bundle_pubkey_pem_len` / `cert_pem_len` 均含末尾 NUL；`storage_namespace <= 15` 字节；`subject_cn[65]`；`frontend.app_embedded_gz` 为零拷贝借用；`generate_csr()` 纳入 `maintenance_lock`；`import_certificate()` 严格要求未消费 `pending_key`（无则返 `ESP_ERR_NOT_FOUND` -> `-32013`，校验失败返 `ESP_ERR_INVALID_ARG` -> `-32012`）；区分多路径整条校验与逐项错误；补充 `esp_cockpit` 保留前缀校验与 `limits` 一致性校验。
   * **BSP 冒烟回填（`ESP-IDF v6.1.1`）**：新增 `CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y` 与 `CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y` 配置期强制校验（匹配 v6.1.1 `httpd_uri.c` 握手回调契约）。
+* **v1.0-rc.4（Phase 0 阶段评审整改修订）**：
+  * **补齐校验与 Kconfig 范围一致性**：在 §5 `ESP_ERR_INVALID_ARG` 显式列出 3 条订阅/背压单调不等式与 `initial_cert_pem`/`initial_key_pem` 成对提供约束；将 §6 `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES` 范围同步为 `1..100000`。

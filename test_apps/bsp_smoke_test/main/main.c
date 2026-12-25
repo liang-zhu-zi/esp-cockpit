@@ -56,6 +56,8 @@ static esp_eth_handle_t s_eth_handle = NULL;
 static esp_netif_t *s_eth_netif = NULL;
 static volatile uint32_t s_eth_disconnects = 0;
 static char s_eth_ip_str[32] = {0};
+static volatile uint32_t s_echo_bytes = 0;
+static volatile uint32_t s_echo_conns = 0;
 
 static EventGroupHandle_t s_wifi_events = NULL;
 static volatile bool s_sta_should_connect = false;
@@ -73,6 +75,7 @@ static volatile uint32_t s_async_failed = 0;
 static volatile uint32_t s_ws_sent = 0;
 static volatile uint32_t s_ws_send_fail = 0;
 static QueueHandle_t s_async_queue = NULL;
+static QueueHandle_t s_async_reclaim_queue = NULL;
 
 typedef struct {
     httpd_req_t *req;
@@ -316,7 +319,6 @@ static void pbkdf2_worker_task(void *arg)
     const uint8_t password[] = "password";
     const uint8_t salt[] = "salt";
 
-    uint8_t *ws = (uint8_t *)heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     int64_t t0 = esp_timer_get_time();
     psa_status_t st = pbkdf2_hmac_sha256_psa_yield(
         password, sizeof(password) - 1u,
@@ -325,7 +327,6 @@ static void pbkdf2_worker_task(void *arg)
         job->dk);
     int64_t t1 = esp_timer_get_time();
 
-    heap_caps_free(ws);
     job->status = st;
     job->elapsed_ms = (t1 - t0) / 1000;
     job->stack_hwm_words = uxTaskGetStackHighWaterMark(NULL);
@@ -377,13 +378,13 @@ static void run_case5_pbkdf2(void)
     };
 
     pbkdf2_job_t chk1 = { .iterations = 1, .done = xSemaphoreCreateBinary() };
-    xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_c1", 8192, &chk1, 2, NULL, 0);
+    xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_c1", 12288, &chk1, 2, NULL, 0);
     xSemaphoreTake(chk1.done, portMAX_DELAY);
     bool ok1 = (chk1.status == PSA_SUCCESS && memcmp(chk1.dk, k_exp_c1, 32) == 0);
     vSemaphoreDelete(chk1.done);
 
     pbkdf2_job_t chk4k = { .iterations = 4096, .done = xSemaphoreCreateBinary() };
-    xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_c4k", 8192, &chk4k, 2, NULL, 0);
+    xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_c4k", 12288, &chk4k, 2, NULL, 0);
     xSemaphoreTake(chk4k.done, portMAX_DELAY);
     bool ok4k = (chk4k.status == PSA_SUCCESS && memcmp(chk4k.dk, k_exp_c4096, 32) == 0);
     vSemaphoreDelete(chk4k.done);
@@ -494,6 +495,143 @@ static void got_ip_event_handler(void *arg, esp_event_base_t base, int32_t event
     }
 }
 
+static void case3_tcp_echo_task(void *arg)
+{
+    (void)arg;
+    int srv_fd = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (srv_fd < 0) {
+        ESP_LOGE(TAG, "[CASE3-ECHO] socket() failed errno=%d", errno);
+        vTaskDelete(NULL);
+        return;
+    }
+    int opt = 1;
+    setsockopt(srv_fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    addr.sin_port = htons(7000);
+    if (bind(srv_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0 ||
+        listen(srv_fd, 2) != 0) {
+        ESP_LOGE(TAG, "[CASE3-ECHO] bind/listen failed errno=%d", errno);
+        close(srv_fd);
+        vTaskDelete(NULL);
+        return;
+    }
+    ESP_LOGI(TAG, "[CASE3-ECHO] TCP echo server listening on port 7000");
+
+    uint8_t *buf = (uint8_t *)malloc(1460);
+    while (buf != NULL) {
+        struct sockaddr_in cli_addr = {0};
+        socklen_t cli_len = sizeof(cli_addr);
+        int cfd = accept(srv_fd, (struct sockaddr *)&cli_addr, &cli_len);
+        if (cfd < 0) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        s_echo_conns++;
+        int nodelay = 1;
+        setsockopt(cfd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+        while (true) {
+            int n = recv(cfd, buf, 1460, 0);
+            if (n <= 0) {
+                break;
+            }
+            int sent = 0;
+            while (sent < n) {
+                int w = send(cfd, buf + sent, (size_t)(n - sent), 0);
+                if (w <= 0) {
+                    goto close_client;
+                }
+                sent += w;
+            }
+            s_echo_bytes += (uint32_t)n;
+        }
+close_client:
+        close(cfd);
+    }
+    free(buf);
+    close(srv_fd);
+    vTaskDelete(NULL);
+}
+
+static bool probe_one_host_header(const char *host_hdr, const char *if_name, const char *expect_status, char *out_line, size_t out_len)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+    if (fd < 0) {
+        snprintf(out_line, out_len, "socket_err=%d", errno);
+        return false;
+    }
+    struct timeval tv = { .tv_sec = 3, .tv_usec = 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    if (if_name != NULL && if_name[0] != '\0') {
+        struct ifreq ifr;
+        memset(&ifr, 0, sizeof(ifr));
+        strncpy(ifr.ifr_name, if_name, sizeof(ifr.ifr_name) - 1);
+        (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &ifr, sizeof(ifr));
+    }
+
+    struct sockaddr_in dst = {0};
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(80);
+    inet_pton(AF_INET, "192.168.4.1", &dst.sin_addr);
+
+    if (connect(fd, (struct sockaddr *)&dst, sizeof(dst)) != 0) {
+        snprintf(out_line, out_len, "connect_err=%d", errno);
+        close(fd);
+        return false;
+    }
+
+    char req[160];
+    int rlen = snprintf(req, sizeof(req),
+                        "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n",
+                        host_hdr);
+    if (send(fd, req, (size_t)rlen, 0) != rlen) {
+        snprintf(out_line, out_len, "send_err=%d", errno);
+        close(fd);
+        return false;
+    }
+
+    char resp[256] = {0};
+    int total = 0;
+    while (total < (int)sizeof(resp) - 1) {
+        int n = recv(fd, resp + total, sizeof(resp) - 1 - (size_t)total, 0);
+        if (n <= 0) {
+            break;
+        }
+        total += n;
+    }
+    close(fd);
+
+    char *eol = strstr(resp, "\r\n");
+    size_t line_len = (eol != NULL) ? (size_t)(eol - resp) : strlen(resp);
+    if (line_len >= out_len) {
+        line_len = out_len - 1;
+    }
+    memcpy(out_line, resp, line_len);
+    out_line[line_len] = '\0';
+
+    bool status_ok = (strstr(out_line, expect_status) != NULL);
+    if (strcmp(expect_status, " 200 ") == 0) {
+        return status_ok && (strstr(resp, "ESP-Cockpit Recovery Smoke OK") != NULL);
+    }
+    return status_ok;
+}
+
+static void probe_recovery_http_on_ap(const char *tag_prefix, const char *if_name)
+{
+    char line_ok[96] = {0};
+    char line_bad[96] = {0};
+    bool ok200 = probe_one_host_header("192.168.4.1", if_name, " 200 ", line_ok, sizeof(line_ok));
+    bool ok403 = probe_one_host_header("evil.example", if_name, " 403 ", line_bad, sizeof(line_bad));
+    ESP_LOGI(TAG, "%s host_valid_200=%s (%s) host_spoof_403=%s (%s)",
+             tag_prefix,
+             ok200 ? "PASS" : "FAIL", line_ok,
+             ok403 ? "PASS" : "FAIL", line_bad);
+}
+
 static bool run_case3_ethernet(void)
 {
     ESP_LOGI(TAG, "=== CASE 3: RGMII Ethernet (YT8531) Init & DHCP ===");
@@ -533,6 +671,7 @@ static bool run_case3_ethernet(void)
         ESP_LOGE(TAG, "[CASE3] FAIL: Timeout waiting for Ethernet DHCP IP");
         return false;
     }
+    xTaskCreate(case3_tcp_echo_task, "tcp_echo", 4096, NULL, 4, NULL);
     return true;
 }
 
@@ -566,7 +705,7 @@ static void run_case4_softap_isolation_cycles(void)
 
         esp_netif_inherent_config_t inh = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
         inh.if_key = REC_AP_IF_KEY;
-        inh.flags &= ~ESP_NETIF_FLAG_AUTOUP;
+        /* Keep ESP_NETIF_FLAG_AUTOUP so esp_netif_action_start() brings ap_netif and DHCP server UP. */
         esp_netif_t *ap_netif = esp_netif_create_wifi(WIFI_IF_AP, &inh);
         if (ap_netif == NULL) {
             ESP_LOGE(TAG, "[CASE4] cycle %d FAIL: esp_netif_create_wifi returned NULL", cycle);
@@ -620,6 +759,11 @@ static void run_case4_softap_isolation_cycles(void)
         }
 
         if (cycle == 1) {
+            ESP_LOGI(TAG, "[CASE4-AP-STATE] ap_if=%s ap_netif_up=%d",
+                     s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+            if (hret == ESP_OK) {
+                probe_recovery_http_on_ap("[CASE4-AP-PROBE]", s_rec_ifr.ifr_name);
+            }
             ESP_LOGI(TAG, "[CASE4-HOLD] ETH_IP=%s AP_IF=%s AP_IP=192.168.4.1 HOLD=%ds",
                      s_eth_ip_str, s_rec_ifr.ifr_name, CONFIG_SMOKE_CASE4_HOLD_SECONDS);
             vTaskDelay(pdMS_TO_TICKS(CONFIG_SMOKE_CASE4_HOLD_SECONDS * 1000));
@@ -759,8 +903,22 @@ static void async_complete_work(void *arg)
     } else {
         s_async_failed++;
     }
-    httpd_req_async_handler_complete(job->req);
+    /* Never call httpd_req_async_handler_complete() inside httpd_queue_work() (Context A):
+     * it blocks on ctrl_sock_semaphore which is released only after this callback returns. */
+    if (s_async_reclaim_queue == NULL ||
+        xQueueSend(s_async_reclaim_queue, &job->req, 0) != pdTRUE) {
+        ESP_LOGE(TAG, "[CASE6] async reclaim queue full; dropping request handle");
+    }
     free(job);
+}
+
+static void async_reclaim_task(void *arg)
+{
+    (void)arg;
+    httpd_req_t *req = NULL;
+    while (xQueueReceive(s_async_reclaim_queue, &req, portMAX_DELAY) == pdTRUE) {
+        httpd_req_async_handler_complete(req);
+    }
 }
 
 static void async_worker_task(void *arg)
@@ -824,40 +982,62 @@ static esp_err_t stats_get_handler(httpd_req_t *req)
     return httpd_resp_sendstr(req, body);
 }
 
+static volatile uint32_t s_ws_tick = 0;
+static volatile bool s_ws_push_scheduled = false;
+
+static void ws_push_work_cb(void *arg)
+{
+    (void)arg;
+    s_ws_push_scheduled = false;
+    if (s_https_server == NULL) {
+        return;
+    }
+
+    uint32_t tick = ++s_ws_tick;
+    char payload[96];
+    int n = snprintf(payload, sizeof(payload), "{\"seq\":%" PRIu32 ",\"type\":\"hb\"}", tick);
+
+    int fds[MAX_WS_CLIENTS];
+    xSemaphoreTake(s_ws_lock, portMAX_DELAY);
+    memcpy(fds, s_ws_fds, sizeof(fds));
+    xSemaphoreGive(s_ws_lock);
+
+    for (int i = 0; i < MAX_WS_CLIENTS; i++) {
+        if (fds[i] < 0) {
+            continue;
+        }
+        if (httpd_ws_get_fd_info(s_https_server, fds[i]) != HTTPD_WS_CLIENT_WEBSOCKET) {
+            ws_remove_client(fds[i]);
+            continue;
+        }
+        httpd_ws_frame_t frame = {
+            .type = HTTPD_WS_TYPE_TEXT,
+            .payload = (uint8_t *)payload,
+            .len = (size_t)n,
+            .final = true,
+        };
+        if (httpd_ws_send_frame_async(s_https_server, fds[i], &frame) == ESP_OK) {
+            s_ws_sent++;
+            /* Refresh LRU counter on every server push so idle-receive WSS survives LRU purge. */
+            (void)httpd_sess_update_lru_counter(s_https_server, fds[i]);
+        } else {
+            s_ws_send_fail++;
+            ws_remove_client(fds[i]);
+        }
+    }
+}
+
 static void ws_push_task(void *arg)
 {
     (void)arg;
-    uint32_t tick = 0;
-    char payload[96];
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
-        tick++;
-        int fds[MAX_WS_CLIENTS];
-        xSemaphoreTake(s_ws_lock, portMAX_DELAY);
-        memcpy(fds, s_ws_fds, sizeof(fds));
-        xSemaphoreGive(s_ws_lock);
-
-        int n = snprintf(payload, sizeof(payload), "{\"seq\":%" PRIu32 ",\"type\":\"hb\"}", tick);
-        for (int i = 0; i < MAX_WS_CLIENTS; i++) {
-            if (fds[i] < 0) {
-                continue;
-            }
-            if (httpd_ws_get_fd_info(s_https_server, fds[i]) != HTTPD_WS_CLIENT_WEBSOCKET) {
-                ws_remove_client(fds[i]);
-                continue;
-            }
-            httpd_ws_frame_t frame = {
-                .type = HTTPD_WS_TYPE_TEXT,
-                .payload = (uint8_t *)payload,
-                .len = (size_t)n,
-                .final = true,
-            };
-            if (httpd_ws_send_data(s_https_server, fds[i], &frame) == ESP_OK) {
-                s_ws_sent++;
-            } else {
-                s_ws_send_fail++;
-                ws_remove_client(fds[i]);
-            }
+        if (s_https_server == NULL || s_ws_push_scheduled) {
+            continue;
+        }
+        s_ws_push_scheduled = true;
+        if (httpd_queue_work(s_https_server, ws_push_work_cb, NULL) != ESP_OK) {
+            s_ws_push_scheduled = false;
         }
     }
 }
@@ -870,6 +1050,7 @@ static void run_case6_https_server(const char *ip_str)
         s_ws_fds[i] = -1;
     }
     s_async_queue = xQueueCreate(16, sizeof(async_job_t *));
+    s_async_reclaim_queue = xQueueCreate(16, sizeof(httpd_req_t *));
 
     httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
     conf.servercert = server_cert_pem_start;
@@ -908,6 +1089,7 @@ static void run_case6_https_server(const char *ip_str)
     ESP_ERROR_CHECK(httpd_register_uri_handler(s_https_server, &stats_uri));
 
     xTaskCreate(async_worker_task, "async_wrk", 4096, NULL, 4, NULL);
+    xTaskCreate(async_reclaim_task, "async_rcl", 4096, NULL, 5, NULL);
     xTaskCreate(ws_push_task, "ws_push", 4096, NULL, 4, NULL);
 
     log_heap_snapshot("case6_ready");
@@ -997,13 +1179,15 @@ static bool run_case4_scenario2_wifi_sta_softap(void)
         /* 2. Recovery creates isolated SoftAP and binds port-80 HTTP server strictly to it. */
         esp_netif_inherent_config_t inh = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
         inh.if_key = REC_AP_IF_KEY;
-        inh.flags &= ~ESP_NETIF_FLAG_AUTOUP;
+        /* Keep ESP_NETIF_FLAG_AUTOUP so esp_netif_action_start() brings ap_netif and DHCP server UP. */
         esp_netif_t *ap_netif = esp_netif_create_wifi(WIFI_IF_AP, &inh);
         if (ap_netif == NULL) {
             ESP_LOGE(TAG, "[CASE4-S2] cycle %d FAIL: esp_netif_create_wifi returned NULL", cycle);
             fail_count++;
             continue;
         }
+        /* esp_netif_create_wifi() does not register default AP handlers on ESP-IDF v6.1.1. */
+        ESP_ERROR_CHECK(esp_wifi_set_default_wifi_ap_handlers());
 
         esp_netif_ip_info_t ip_info = {0};
         IP4_ADDR(&ip_info.ip, 192, 168, 4, 1);
@@ -1047,6 +1231,11 @@ static bool run_case4_scenario2_wifi_sta_softap(void)
                 .user_ctx = NULL,
             };
             ESP_ERROR_CHECK(httpd_register_uri_handler(rec_srv, &root_uri));
+            if (cycle == 1) {
+                ESP_LOGI(TAG, "[CASE4-S2-AP-STATE] ap_if=%s ap_netif_up=%d",
+                         s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+                probe_recovery_http_on_ap("[CASE4-S2-AP-PROBE]", s_rec_ifr.ifr_name);
+            }
         }
 
         vTaskDelay(pdMS_TO_TICKS(200));

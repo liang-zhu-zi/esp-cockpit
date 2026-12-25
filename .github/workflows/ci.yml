@@ -17,10 +17,13 @@ jobs:
           test ! -e include/esp_cockpit_test_fi.h
           ! grep -rn "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y" examples/
           gzip -t assets/webui_default.gz
+          test -f assets/weak_passwords_default.NOTICE
+          test -f tools/gen_weak_passwords.py
+          python3 -c 'import pathlib; p=pathlib.Path("assets/weak_passwords_default.txt"); assert len(p.read_bytes().splitlines())==10000'
 
-      - name: Build and run Linux host tests
+      - name: Build and run Linux host tests (with ASan/UBSan & Unity)
         run: |
-          cmake -S test/host -B build-host
+          cmake -S test/host -B build-host -DESP_COCKPIT_HOST_SANITIZERS=ON
           cmake --build build-host
           ctest --test-dir build-host --output-on-failure
 

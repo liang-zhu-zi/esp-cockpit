@@ -1,5 +1,27 @@
 #include "esp_cockpit_internal.h"
 
+#ifdef ESP_PLATFORM
+/* Fixed linker symbols emitted by target_add_binary_data() for ECWP v1 table. */
+extern const uint8_t weak_passwords_ecwp_bin_start[] asm("_binary_weak_passwords_ecwp_bin_start");
+extern const uint8_t weak_passwords_ecwp_bin_end[] asm("_binary_weak_passwords_ecwp_bin_end");
+#endif
+
+esp_err_t esp_cockpit_security_get_weak_password_table(const uint8_t **out_data, size_t *out_len)
+{
+    if (out_data == NULL || out_len == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+#ifdef ESP_PLATFORM
+    *out_data = weak_passwords_ecwp_bin_start;
+    *out_len = (size_t)(weak_passwords_ecwp_bin_end - weak_passwords_ecwp_bin_start);
+    return ESP_OK;
+#else
+    *out_data = NULL;
+    *out_len = 0u;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 esp_err_t esp_cockpit_open_init_window(esp_cockpit_handle_t handle)
 {
     if (handle == NULL) {

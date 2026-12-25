@@ -1,5 +1,7 @@
 # FEXTRA 打包与 C 端校验参考实现
 
+> **文档状态**：工程参考实现（与 `04-spec-webui.md` 及 `tools/pack_webui.py` 对齐，不替代对外规范契约）。
+
 ## 1. Gzip `FEXTRA` 二进制布局与偏移契约
 
 为严格符合 RFC 1952（第 2.3.1.1 节）与 `04-spec-webui.md` 第 1.2 节规范，当 Gzip 标志位 `FLG.FEXTRA`（`0x04`）置位时，紧随 10 字节基础 Gzip 头之后的是 2 字节外层扩展区总长度 **`XLEN`**，其后才是 `'E' 'C'` 子字段与 Manifest 载荷：
@@ -537,7 +539,7 @@ static esp_err_t verify_ecdsa_p256_sha256(
         return ESP_ERR_INVALID_ARG;
     }
 
-    /* ESP-IDF v6.1.1 ships Mbed TLS 4.0 / TF-PSA-Crypto: SHA-256 uses psa/crypto.h, while
+    /* ESP-IDF v6.1.1 ships Mbed TLS 4.1.1 / TF-PSA-Crypto: SHA-256 uses psa/crypto.h, while
      * ASN.1 DER ECDSA verification continues through mbedtls_pk_verify() (psa_verify_hash()
      * expects raw fixed-length r || s, not DER). Ensure psa_crypto_init() ran at startup. */
     uint8_t digest[32];

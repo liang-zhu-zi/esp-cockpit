@@ -39,6 +39,14 @@ plain_gz = struct.pack("<2sBBIBB", bytes([0x1F, 0x8B]), 8, 0, 0, 2, 0xFF) + b"\x
 bad_magic = bytearray(orig)
 bad_magic[16:20] = b"XXXX"
 (work / "bad_ecui.gz").write_bytes(bytes(bad_magic))
+# Mutate protocol_major to 2
+bad_major = bytearray(orig)
+struct.pack_into("<H", bad_major, 20, 2)
+(work / "bad_major.gz").write_bytes(bytes(bad_major))
+# Mutate bundle_version to 0
+bad_version = bytearray(orig)
+struct.pack_into("<I", bad_version, 22, 0)
+(work / "bad_version.gz").write_bytes(bytes(bad_version))
 ]=] "${WORK_DIR}" "${REPO_ROOT}"
     RESULT_VARIABLE _py_res
 )
@@ -51,6 +59,8 @@ foreach(_case_pair
     "not_gzip|${WORK_DIR}/not_gzip.gz"
     "no_fextra|${WORK_DIR}/no_fextra.gz"
     "bad_ecui|${WORK_DIR}/bad_ecui.gz"
+    "bad_major|${WORK_DIR}/bad_major.gz"
+    "bad_version|${WORK_DIR}/bad_version.gz"
 )
     string(REPLACE "|" ";" _parts "${_case_pair}")
     list(GET _parts 0 _name)
