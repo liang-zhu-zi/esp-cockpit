@@ -31,8 +31,17 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
+#include "mbedtls/constant_time.h"
+#include "mbedtls/md.h"
+#include "mbedtls/oid.h"
+#include "mbedtls/pk.h"
 #include "mbedtls/platform.h"
 #include "mbedtls/ssl.h"
+#include "mbedtls/ssl_ciphersuites.h"
+#include "mbedtls/x509.h"
+#include "mbedtls/x509_crt.h"
+#include "mbedtls/x509_csr.h"
+#include "mdns.h"
 #include "psa/crypto.h"
 
 static const char *TAG = "BSP-SMOKE";
@@ -68,14 +77,37 @@ static struct ifreq s_rec_ifr;
 
 /* Case 6 HTTPS/WSS state. */
 static httpd_handle_t s_https_server = NULL;
+static char s_https_ip_str[32] = {0};
 static SemaphoreHandle_t s_ws_lock = NULL;
 static int s_ws_fds[MAX_WS_CLIENTS];
+static bool s_ws_client_closed[MAX_WS_CLIENTS];
+static SemaphoreHandle_t s_sock_lock = NULL;
+static int s_open_sockets = 0;
+static int s_peak_open_sockets = 0;
+static uint32_t s_total_opened = 0;
+static uint32_t s_total_closed = 0;
+static volatile uint32_t s_ws_evicted = 0;
 static volatile uint32_t s_async_completed = 0;
 static volatile uint32_t s_async_failed = 0;
 static volatile uint32_t s_ws_sent = 0;
 static volatile uint32_t s_ws_send_fail = 0;
+static volatile uint32_t s_ws_pong_sent = 0;
+static volatile uint32_t s_ctrl_queue_retries = 0;
 static QueueHandle_t s_async_queue = NULL;
+static QueueHandle_t s_async_ready_queue = NULL;
 static QueueHandle_t s_async_reclaim_queue = NULL;
+static SemaphoreHandle_t s_outbound_lock = NULL;
+static bool s_outbound_drain_scheduled = false;
+
+static const int k_cockpit_ciphersuites[] = {
+    MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
+    MBEDTLS_TLS1_3_AES_256_GCM_SHA384,
+    MBEDTLS_TLS1_3_CHACHA20_POLY1305_SHA256,
+    MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+    MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+    MBEDTLS_TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+    0,
+};
 
 typedef struct {
     httpd_req_t *req;
@@ -219,35 +251,44 @@ static void run_case1_psram_and_tls_memory(void)
 typedef struct {
     uint32_t iterations;
     int64_t elapsed_ms;
-    UBaseType_t stack_hwm_words;
+    UBaseType_t stack_hwm_bytes;
     psa_status_t status;
     uint8_t dk[32];
     SemaphoreHandle_t done;
 } pbkdf2_job_t;
 
+typedef struct {
+    uint8_t key_block[64];
+    uint8_t ipad[64];
+    uint8_t opad[64];
+    uint8_t salt_block[64];
+    uint8_t inner_in[128];
+    uint8_t inner_hash[32];
+    uint8_t outer_in[96];
+    uint8_t u[32];
+    uint8_t next_u[32];
+    uint8_t t[32];
+} pbkdf2_psram_ws_t;
+
 static psa_status_t hmac_sha256_psa_precomp(
-    const uint8_t ipad[64],
-    const uint8_t opad[64],
+    pbkdf2_psram_ws_t *ws,
     const uint8_t *msg,
     size_t msg_len,
     uint8_t out[32])
 {
-    uint8_t inner_in[64 + 64];
-    uint8_t inner_hash[32];
     size_t hlen = 0;
     if (msg_len > 64) {
         return PSA_ERROR_INVALID_ARGUMENT;
     }
-    memcpy(inner_in, ipad, 64);
-    memcpy(inner_in + 64, msg, msg_len);
-    psa_status_t st = psa_hash_compute(PSA_ALG_SHA_256, inner_in, 64 + msg_len, inner_hash, 32, &hlen);
+    memcpy(ws->inner_in, ws->ipad, 64);
+    memcpy(ws->inner_in + 64, msg, msg_len);
+    psa_status_t st = psa_hash_compute(PSA_ALG_SHA_256, ws->inner_in, 64 + msg_len, ws->inner_hash, 32, &hlen);
     if (st != PSA_SUCCESS || hlen != 32) {
         return st != PSA_SUCCESS ? st : PSA_ERROR_GENERIC_ERROR;
     }
-    uint8_t outer_in[64 + 32];
-    memcpy(outer_in, opad, 64);
-    memcpy(outer_in + 64, inner_hash, 32);
-    st = psa_hash_compute(PSA_ALG_SHA_256, outer_in, 96, out, 32, &hlen);
+    memcpy(ws->outer_in, ws->opad, 64);
+    memcpy(ws->outer_in + 64, ws->inner_hash, 32);
+    st = psa_hash_compute(PSA_ALG_SHA_256, ws->outer_in, 96, out, 32, &hlen);
     return (st == PSA_SUCCESS && hlen == 32) ? PSA_SUCCESS : (st != PSA_SUCCESS ? st : PSA_ERROR_GENERIC_ERROR);
 }
 
@@ -257,51 +298,52 @@ static psa_status_t pbkdf2_hmac_sha256_psa_yield(
     uint32_t iterations,
     uint8_t dk[32])
 {
-    uint8_t key_block[64] = {0};
-    if (password_len <= 64) {
-        memcpy(key_block, password, password_len);
-    } else {
-        size_t hlen = 0;
-        psa_status_t st = psa_hash_compute(PSA_ALG_SHA_256, password, password_len, key_block, 32, &hlen);
-        if (st != PSA_SUCCESS) {
-            return st;
-        }
-    }
-
-    uint8_t ipad[64], opad[64];
-    for (int i = 0; i < 64; i++) {
-        ipad[i] = key_block[i] ^ 0x36u;
-        opad[i] = key_block[i] ^ 0x5Cu;
-    }
-
-    /* U_1 = HMAC(P, S || INT_32_BE(1)) */
-    uint8_t salt_block[64];
-    if (salt_len + 4 > sizeof(salt_block)) {
+    if (salt_len + 4 > 64) {
         return PSA_ERROR_INVALID_ARGUMENT;
     }
-    memcpy(salt_block, salt, salt_len);
-    salt_block[salt_len + 0] = 0;
-    salt_block[salt_len + 1] = 0;
-    salt_block[salt_len + 2] = 0;
-    salt_block[salt_len + 3] = 1;
 
-    uint8_t u[32];
-    uint8_t t[32];
-    psa_status_t st = hmac_sha256_psa_precomp(ipad, opad, salt_block, salt_len + 4, u);
-    if (st != PSA_SUCCESS) {
-        return st;
+    pbkdf2_psram_ws_t *ws = (pbkdf2_psram_ws_t *)heap_caps_calloc(
+        1, sizeof(pbkdf2_psram_ws_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ws == NULL) {
+        return PSA_ERROR_INSUFFICIENT_MEMORY;
     }
-    memcpy(t, u, 32);
+
+    psa_status_t st = PSA_SUCCESS;
+    if (password_len <= 64) {
+        memcpy(ws->key_block, password, password_len);
+    } else {
+        size_t hlen = 0;
+        st = psa_hash_compute(PSA_ALG_SHA_256, password, password_len, ws->key_block, 32, &hlen);
+        if (st != PSA_SUCCESS) {
+            goto cleanup;
+        }
+    }
+
+    for (int i = 0; i < 64; i++) {
+        ws->ipad[i] = ws->key_block[i] ^ 0x36u;
+        ws->opad[i] = ws->key_block[i] ^ 0x5Cu;
+    }
+
+    memcpy(ws->salt_block, salt, salt_len);
+    ws->salt_block[salt_len + 0] = 0;
+    ws->salt_block[salt_len + 1] = 0;
+    ws->salt_block[salt_len + 2] = 0;
+    ws->salt_block[salt_len + 3] = 1;
+
+    st = hmac_sha256_psa_precomp(ws, ws->salt_block, salt_len + 4, ws->u);
+    if (st != PSA_SUCCESS) {
+        goto cleanup;
+    }
+    memcpy(ws->t, ws->u, 32);
 
     for (uint32_t c = 2; c <= iterations; c++) {
-        uint8_t next_u[32];
-        st = hmac_sha256_psa_precomp(ipad, opad, u, 32, next_u);
+        st = hmac_sha256_psa_precomp(ws, ws->u, 32, ws->next_u);
         if (st != PSA_SUCCESS) {
-            return st;
+            goto cleanup;
         }
-        memcpy(u, next_u, 32);
+        memcpy(ws->u, ws->next_u, 32);
         for (int j = 0; j < 32; j++) {
-            t[j] ^= u[j];
+            ws->t[j] ^= ws->u[j];
         }
         /* Yield periodically so IDLE/TWDT and WSS tasks stay responsive. */
         if ((c % 2000u) == 0u) {
@@ -309,8 +351,42 @@ static psa_status_t pbkdf2_hmac_sha256_psa_yield(
         }
     }
 
-    memcpy(dk, t, 32);
-    return PSA_SUCCESS;
+    memcpy(dk, ws->t, 32);
+
+cleanup:
+    mbedtls_platform_zeroize(ws, sizeof(*ws));
+    heap_caps_free(ws);
+    return st;
+}
+
+static psa_status_t pbkdf2_native_psa_kdf(
+    const uint8_t *password, size_t password_len,
+    const uint8_t *salt, size_t salt_len,
+    uint32_t iterations,
+    uint8_t dk[32])
+{
+    psa_key_derivation_operation_t op = PSA_KEY_DERIVATION_OPERATION_INIT;
+    psa_status_t st = psa_key_derivation_setup(&op, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256));
+    if (st != PSA_SUCCESS) {
+        goto cleanup;
+    }
+    st = psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, iterations);
+    if (st != PSA_SUCCESS) {
+        goto cleanup;
+    }
+    st = psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_SALT, salt, salt_len);
+    if (st != PSA_SUCCESS) {
+        goto cleanup;
+    }
+    st = psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_PASSWORD, password, password_len);
+    if (st != PSA_SUCCESS) {
+        goto cleanup;
+    }
+    st = psa_key_derivation_output_bytes(&op, dk, 32);
+
+cleanup:
+    psa_key_derivation_abort(&op);
+    return st;
 }
 
 static void pbkdf2_worker_task(void *arg)
@@ -329,7 +405,28 @@ static void pbkdf2_worker_task(void *arg)
 
     job->status = st;
     job->elapsed_ms = (t1 - t0) / 1000;
-    job->stack_hwm_words = uxTaskGetStackHighWaterMark(NULL);
+    job->stack_hwm_bytes = uxTaskGetStackHighWaterMark(NULL);
+    xSemaphoreGive(job->done);
+    vTaskDelete(NULL);
+}
+
+static void pbkdf2_native_worker_task(void *arg)
+{
+    pbkdf2_job_t *job = (pbkdf2_job_t *)arg;
+    const uint8_t password[] = "password";
+    const uint8_t salt[] = "salt";
+
+    int64_t t0 = esp_timer_get_time();
+    psa_status_t st = pbkdf2_native_psa_kdf(
+        password, sizeof(password) - 1u,
+        salt, sizeof(salt) - 1u,
+        job->iterations,
+        job->dk);
+    int64_t t1 = esp_timer_get_time();
+
+    job->status = st;
+    job->elapsed_ms = (t1 - t0) / 1000;
+    job->stack_hwm_bytes = uxTaskGetStackHighWaterMark(NULL);
     xSemaphoreGive(job->done);
     vTaskDelete(NULL);
 }
@@ -392,10 +489,18 @@ static void run_case5_pbkdf2(void)
     ESP_LOGI(TAG, "[CASE5] Sanity vectors: c=1 %s, c=4096 %s (%" PRId64 " ms)",
              ok1 ? "PASS" : "FAIL", ok4k ? "PASS" : "FAIL", chk4k.elapsed_ms);
 
+    static const uint8_t k_exp_c100k[32] = {
+        0x03, 0x94, 0xa2, 0xed, 0xe3, 0x32, 0xc9, 0xa1,
+        0x3e, 0xb8, 0x2e, 0x9b, 0x24, 0x63, 0x16, 0x04,
+        0xc3, 0x1d, 0xf9, 0x78, 0xb4, 0xe2, 0xf0, 0xfb,
+        0xd2, 0xc5, 0x49, 0x94, 0x4f, 0x9d, 0x79, 0xa5,
+    };
+
     const uint32_t iter = 100000;
     pbkdf2_job_t j1 = { .iterations = iter, .done = xSemaphoreCreateBinary() };
     xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_1w", 12288, &j1, 2, NULL, 0);
     xSemaphoreTake(j1.done, portMAX_DELAY);
+    bool ok100k = (j1.status == PSA_SUCCESS && memcmp(j1.dk, k_exp_c100k, 32) == 0);
     vSemaphoreDelete(j1.done);
 
     s_max_jitter_ms = 0;
@@ -412,14 +517,158 @@ static void run_case5_pbkdf2(void)
     int64_t wall_ms = (esp_timer_get_time() - wall0) / 1000;
     s_jitter_running = false;
     vTaskDelay(pdMS_TO_TICKS(150));
+    bool ok2w = (c1.status == PSA_SUCCESS && memcmp(c1.dk, k_exp_c100k, 32) == 0 &&
+                 c2.status == PSA_SUCCESS && memcmp(c2.dk, k_exp_c100k, 32) == 0);
     vSemaphoreDelete(c1.done);
     vSemaphoreDelete(c2.done);
 
-    ESP_LOGI(TAG, "[CASE5] PSA-yielded iter=%" PRIu32 " | 1-way=%" PRId64 " ms (st=%d hwm=%u) | "
+    ESP_LOGI(TAG, "[CASE5] PSA-yielded (PSRAM ws) iter=%" PRIu32 " vec100k=%s vec2w=%s | 1-way=%" PRId64 " ms (st=%d hwm=%u B) | "
              "2-way dual-core wall=%" PRId64 " ms (core0=%" PRId64 " core1=%" PRId64 " max_jitter=%" PRId64 " ms)",
-             iter,
-             j1.elapsed_ms, (int)j1.status, (unsigned)j1.stack_hwm_words,
+             iter, ok100k ? "PASS" : "FAIL", ok2w ? "PASS" : "FAIL",
+             j1.elapsed_ms, (int)j1.status, (unsigned)j1.stack_hwm_bytes,
              wall_ms, c1.elapsed_ms, c2.elapsed_ms, s_max_jitter_ms);
+
+    pbkdf2_job_t nat = { .iterations = iter, .done = xSemaphoreCreateBinary() };
+    xTaskCreatePinnedToCore(pbkdf2_native_worker_task, "pbkdf2_nat", 12288, &nat, 2, NULL, 0);
+    xSemaphoreTake(nat.done, portMAX_DELAY);
+    bool ok_nat = (nat.status == PSA_SUCCESS && memcmp(nat.dk, k_exp_c100k, 32) == 0);
+    vSemaphoreDelete(nat.done);
+    ESP_LOGI(TAG, "[CASE5] Native psa_key_derivation iter=%" PRIu32 " vec100k=%s | 1-way=%" PRId64 " ms (st=%d hwm=%u B)",
+             iter, ok_nat ? "PASS" : "FAIL", nat.elapsed_ms, (int)nat.status, (unsigned)nat.stack_hwm_bytes);
+}
+
+/* ==========================================================================
+ * Case 7: Mbed TLS 4.1.1 (TF-PSA-Crypto) PKI API & mDNS Smoke Check
+ * ========================================================================== */
+static void run_case7_pki_mbedtls4(void)
+{
+    ESP_LOGI(TAG, "=== CASE 7: Mbed TLS 4.1.1 PKI (PSA->PK->CSR+SAN, EKU, CT) ===");
+    size_t int_before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t psram_before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    psa_status_t pst = psa_crypto_init();
+    if (pst != PSA_SUCCESS) {
+        ESP_LOGE(TAG, "[CASE7-PKI] FAIL: psa_crypto_init=%d", (int)pst);
+        return;
+    }
+
+    psa_key_id_t key_id = 0;
+    psa_key_attributes_t attr = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attr, 256);
+    psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT);
+
+    mbedtls_pk_context pk;
+    mbedtls_x509write_csr req;
+    mbedtls_x509_csr csr;
+    mbedtls_x509_crt crt;
+    mbedtls_pk_init(&pk);
+    mbedtls_x509write_csr_init(&req);
+    mbedtls_x509_csr_init(&csr);
+    mbedtls_x509_crt_init(&crt);
+
+    unsigned char key_pem[1024] = {0};
+    unsigned char csr_pem[2048] = {0};
+    bool ok_key = false, ok_csr_write = false, ok_csr_parse = false, ok_san = false;
+    bool ok_crt_parse = false, eku_ext_present = true, ok_ct = false;
+    int eku_rc = -1;
+
+    pst = psa_generate_key(&attr, &key_id);
+    if (pst == PSA_SUCCESS &&
+        mbedtls_pk_copy_from_psa(key_id, &pk) == 0 &&
+        mbedtls_pk_write_key_pem(&pk, key_pem, sizeof(key_pem)) == 0) {
+        ok_key = true;
+    }
+
+    if (ok_key) {
+        static const char k_dns[] = "esp-smoke-test.local";
+        mbedtls_x509_san_list san_entry;
+        memset(&san_entry, 0, sizeof(san_entry));
+        san_entry.node.type = MBEDTLS_X509_SAN_DNS_NAME;
+        san_entry.node.san.unstructured_name.p = (unsigned char *)k_dns;
+        san_entry.node.san.unstructured_name.len = sizeof(k_dns) - 1u;
+        san_entry.next = NULL;
+
+        mbedtls_x509write_csr_set_md_alg(&req, MBEDTLS_MD_SHA256);
+        mbedtls_x509write_csr_set_key(&req, &pk);
+        if (mbedtls_x509write_csr_set_subject_name(&req, "CN=esp-smoke-test.local") == 0 &&
+            mbedtls_x509write_csr_set_subject_alternative_name(&req, &san_entry) == 0 &&
+            mbedtls_x509write_csr_pem(&req, csr_pem, sizeof(csr_pem)) == 0) {
+            ok_csr_write = true;
+        }
+    }
+
+    if (ok_csr_write) {
+        size_t csr_len = strlen((const char *)csr_pem) + 1u;
+        if (mbedtls_x509_csr_parse(&csr, csr_pem, csr_len) == 0 &&
+            mbedtls_pk_get_bitlen(&csr.pk) == 256u) {
+            ok_csr_parse = true;
+            for (const mbedtls_x509_sequence *cur = &csr.subject_alt_names; cur != NULL; cur = cur->next) {
+                mbedtls_x509_subject_alternative_name san;
+                if (cur->buf.p != NULL &&
+                    mbedtls_x509_parse_subject_alt_name(&cur->buf, &san) == 0 &&
+                    san.type == MBEDTLS_X509_SAN_DNS_NAME &&
+                    san.san.unstructured_name.len == strlen("esp-smoke-test.local") &&
+                    memcmp(san.san.unstructured_name.p, "esp-smoke-test.local", san.san.unstructured_name.len) == 0) {
+                    ok_san = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    size_t cert_len = (size_t)(server_cert_pem_end - server_cert_pem_start);
+    if (mbedtls_x509_crt_parse(&crt, server_cert_pem_start, cert_len) == 0) {
+        ok_crt_parse = true;
+        eku_ext_present = (mbedtls_x509_crt_has_ext_type(&crt, MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) != 0);
+        eku_rc = mbedtls_x509_crt_check_extended_key_usage(
+            &crt, MBEDTLS_OID_SERVER_AUTH, sizeof(MBEDTLS_OID_SERVER_AUTH) - 1u);
+    }
+
+    static const uint8_t k_a[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
+    static const uint8_t k_b[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17};
+    ok_ct = (mbedtls_ct_memcmp(k_a, k_a, sizeof(k_a)) == 0 &&
+             mbedtls_ct_memcmp(k_a, k_b, sizeof(k_a)) != 0);
+
+    mbedtls_platform_zeroize(key_pem, sizeof(key_pem));
+    mbedtls_platform_zeroize(csr_pem, sizeof(csr_pem));
+    mbedtls_x509_crt_free(&crt);
+    mbedtls_x509_csr_free(&csr);
+    mbedtls_x509write_csr_free(&req);
+    mbedtls_pk_free(&pk);
+    if (key_id != 0) {
+        psa_destroy_key(key_id);
+    }
+    psa_reset_key_attributes(&attr);
+
+    size_t int_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    ESP_LOGI(TAG, "[CASE7-PKI] key=%s csr_write=%s csr_parse=%s san_dns=%s crt_parse=%s "
+             "eku_ext_present=%d eku_check_rc=%d ct_memcmp=%s | delta internal=%+d B psram=%+d B",
+             ok_key ? "PASS" : "FAIL",
+             ok_csr_write ? "PASS" : "FAIL",
+             ok_csr_parse ? "PASS" : "FAIL",
+             ok_san ? "PASS" : "FAIL",
+             ok_crt_parse ? "PASS" : "FAIL",
+             eku_ext_present ? 1 : 0,
+             eku_rc,
+             ok_ct ? "PASS" : "FAIL",
+             (int)((int64_t)int_after - (int64_t)int_before),
+             (int)((int64_t)psram_after - (int64_t)psram_before));
+}
+
+static void start_case7_mdns(void)
+{
+    esp_err_t err = mdns_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "[CASE7-MDNS] FAIL: mdns_init err=0x%x", (unsigned)err);
+        return;
+    }
+    ESP_ERROR_CHECK(mdns_hostname_set("esp-smoke-test"));
+    ESP_ERROR_CHECK(mdns_instance_name_set("ESP-Cockpit BSP Smoke"));
+    ESP_ERROR_CHECK(mdns_service_add(NULL, "_https", "_tcp", 443, NULL, 0));
+    ESP_LOGI(TAG, "[CASE7-MDNS] advertised esp-smoke-test.local (_https._tcp:443)");
 }
 
 /* ==========================================================================
@@ -566,11 +815,12 @@ static bool probe_one_host_header(const char *host_hdr, const char *if_name, con
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
+    int bind_rc = 0;
     if (if_name != NULL && if_name[0] != '\0') {
         struct ifreq ifr;
         memset(&ifr, 0, sizeof(ifr));
         strncpy(ifr.ifr_name, if_name, sizeof(ifr.ifr_name) - 1);
-        (void)setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &ifr, sizeof(ifr));
+        bind_rc = setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, &ifr, sizeof(ifr));
     }
 
     struct sockaddr_in dst = {0};
@@ -614,6 +864,7 @@ static bool probe_one_host_header(const char *host_hdr, const char *if_name, con
     out_line[line_len] = '\0';
 
     bool status_ok = (strstr(out_line, expect_status) != NULL);
+    (void)bind_rc;
     if (strcmp(expect_status, " 200 ") == 0) {
         return status_ok && (strstr(resp, "ESP-Cockpit Recovery Smoke OK") != NULL);
     }
@@ -688,6 +939,7 @@ static esp_err_t rec_root_get_handler(httpd_req_t *req)
     }
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_sendstr(req, "<!doctype html><html><body><h1>ESP-Cockpit Recovery Smoke OK</h1></body></html>");
 }
 
@@ -696,8 +948,12 @@ static void run_case4_softap_isolation_cycles(void)
     ESP_LOGI(TAG, "=== CASE 4 (Scenario 1): Config-B Ethernet + Isolated SoftAP (%d cycles) ===", CASE4_CYCLES);
 
     uint32_t disc_before = s_eth_disconnects;
+    uint32_t echo_bytes_before = s_echo_bytes;
+    uint32_t echo_conns_before = s_echo_conns;
     size_t int_ref = 0;
     size_t max_drift = 0;
+    ESP_LOGI(TAG, "[CASE4] START eth_echo_bytes=%" PRIu32 " eth_echo_conns=%" PRIu32,
+             echo_bytes_before, echo_conns_before);
 
     for (int cycle = 1; cycle <= CASE4_CYCLES; cycle++) {
         wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
@@ -759,8 +1015,8 @@ static void run_case4_softap_isolation_cycles(void)
         }
 
         if (cycle == 1) {
-            ESP_LOGI(TAG, "[CASE4-AP-STATE] ap_if=%s ap_netif_up=%d",
-                     s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+            ESP_LOGI(TAG, "[CASE4-AP-STATE] cycle=%d ap_if=%s ap_netif_up=%d",
+                     cycle, s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
             if (hret == ESP_OK) {
                 probe_recovery_http_on_ap("[CASE4-AP-PROBE]", s_rec_ifr.ifr_name);
             }
@@ -768,6 +1024,13 @@ static void run_case4_softap_isolation_cycles(void)
                      s_eth_ip_str, s_rec_ifr.ifr_name, CONFIG_SMOKE_CASE4_HOLD_SECONDS);
             vTaskDelay(pdMS_TO_TICKS(CONFIG_SMOKE_CASE4_HOLD_SECONDS * 1000));
             ESP_LOGI(TAG, "[CASE4-HOLD-END]");
+        } else if (cycle == CASE4_CYCLES) {
+            ESP_LOGI(TAG, "[CASE4-AP-STATE] cycle=%d ap_if=%s ap_netif_up=%d",
+                     cycle, s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+            if (hret == ESP_OK) {
+                probe_recovery_http_on_ap("[CASE4-AP-PROBE-C20]", s_rec_ifr.ifr_name);
+            }
+            vTaskDelay(pdMS_TO_TICKS(250));
         } else {
             vTaskDelay(pdMS_TO_TICKS(250));
         }
@@ -794,8 +1057,10 @@ static void run_case4_softap_isolation_cycles(void)
                  cycle, CASE4_CYCLES, (unsigned)int_now, s_eth_disconnects - disc_before);
     }
 
-    ESP_LOGI(TAG, "[CASE4] SUMMARY: cycles=%d max_drift_after_c2=%u B (target <512 B) eth_disconnects=%" PRIu32,
-             CASE4_CYCLES, (unsigned)max_drift, s_eth_disconnects - disc_before);
+    ESP_LOGI(TAG, "[CASE4] SUMMARY: cycles=%d max_drift_after_c2=%u B (target <512 B) "
+             "eth_disconnects=%" PRIu32 " eth_echo_delta_bytes=%" PRIu32 " eth_echo_delta_conns=%" PRIu32,
+             CASE4_CYCLES, (unsigned)max_drift, s_eth_disconnects - disc_before,
+             s_echo_bytes - echo_bytes_before, s_echo_conns - echo_conns_before);
 }
 
 /* ==========================================================================
@@ -806,6 +1071,7 @@ static void ws_add_client(int fd)
     xSemaphoreTake(s_ws_lock, portMAX_DELAY);
     for (int i = 0; i < MAX_WS_CLIENTS; i++) {
         if (s_ws_fds[i] == fd) {
+            s_ws_client_closed[i] = false;
             xSemaphoreGive(s_ws_lock);
             return;
         }
@@ -813,18 +1079,36 @@ static void ws_add_client(int fd)
     for (int i = 0; i < MAX_WS_CLIENTS; i++) {
         if (s_ws_fds[i] < 0) {
             s_ws_fds[i] = fd;
+            s_ws_client_closed[i] = false;
             break;
         }
     }
     xSemaphoreGive(s_ws_lock);
 }
 
-static void ws_remove_client(int fd)
+static void ws_mark_client_closed(int fd)
 {
     xSemaphoreTake(s_ws_lock, portMAX_DELAY);
     for (int i = 0; i < MAX_WS_CLIENTS; i++) {
         if (s_ws_fds[i] == fd) {
+            s_ws_client_closed[i] = true;
             s_ws_fds[i] = -1;
+            break;
+        }
+    }
+    xSemaphoreGive(s_ws_lock);
+}
+
+static void ws_remove_client(int fd, bool from_close_fn)
+{
+    xSemaphoreTake(s_ws_lock, portMAX_DELAY);
+    for (int i = 0; i < MAX_WS_CLIENTS; i++) {
+        if (s_ws_fds[i] == fd) {
+            if (from_close_fn && !s_ws_client_closed[i]) {
+                s_ws_evicted++;
+            }
+            s_ws_fds[i] = -1;
+            s_ws_client_closed[i] = false;
         }
     }
     xSemaphoreGive(s_ws_lock);
@@ -843,11 +1127,57 @@ static int ws_count_clients(void)
     return cnt;
 }
 
+static esp_err_t https_open_fn(httpd_handle_t hd, int sockfd)
+{
+    (void)hd;
+    (void)sockfd;
+    xSemaphoreTake(s_sock_lock, portMAX_DELAY);
+    s_open_sockets++;
+    s_total_opened++;
+    if (s_open_sockets > s_peak_open_sockets) {
+        s_peak_open_sockets = s_open_sockets;
+    }
+    xSemaphoreGive(s_sock_lock);
+    return ESP_OK;
+}
+
 static void https_close_fn(httpd_handle_t hd, int sockfd)
 {
-    ws_remove_client(sockfd);
-    close(sockfd);
     (void)hd;
+    ws_remove_client(sockfd, true);
+    xSemaphoreTake(s_sock_lock, portMAX_DELAY);
+    if (s_open_sockets > 0) {
+        s_open_sockets--;
+    }
+    s_total_closed++;
+    xSemaphoreGive(s_sock_lock);
+    close(sockfd);
+}
+
+static esp_err_t ws_pre_handshake_cb(httpd_req_t *req)
+{
+    char origin[96] = {0};
+    char expected[64] = {0};
+    snprintf(expected, sizeof(expected), "https://%s", s_https_ip_str);
+    if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK ||
+        strcmp(origin, expected) != 0) {
+        httpd_resp_set_status(req, "403 Forbidden");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(req, "Connection", "close");
+        (void)httpd_resp_send(req, "", 0);
+        return ESP_FAIL;
+    }
+
+    char cookie[128] = {0};
+    if (httpd_req_get_hdr_value_str(req, "Cookie", cookie, sizeof(cookie)) != ESP_OK ||
+        strstr(cookie, "smoke_auth=1") == NULL) {
+        httpd_resp_set_status(req, "401 Unauthorized");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(req, "Connection", "close");
+        (void)httpd_resp_send(req, "", 0);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
 }
 
 static esp_err_t ws_post_handshake_cb(httpd_req_t *req)
@@ -871,53 +1201,109 @@ static esp_err_t ws_handler(httpd_req_t *req)
     if (ret != ESP_OK) {
         return ret;
     }
+    uint8_t *buf = NULL;
     if (pkt.len > 0) {
-        uint8_t *buf = calloc(1, pkt.len + 1);
+        buf = calloc(1, pkt.len + 1);
         if (buf == NULL) {
             return ESP_ERR_NO_MEM;
         }
         pkt.payload = buf;
         ret = httpd_ws_recv_frame(req, &pkt, pkt.len);
-        free(buf);
         if (ret != ESP_OK) {
+            free(buf);
             return ret;
         }
     }
-    if (pkt.type == HTTPD_WS_TYPE_CLOSE) {
-        ws_remove_client(httpd_req_to_sockfd(req));
+    if (pkt.type == HTTPD_WS_TYPE_PING) {
+        httpd_ws_frame_t pong = {
+            .type = HTTPD_WS_TYPE_PONG,
+            .payload = buf,
+            .len = pkt.len,
+            .final = true,
+        };
+        if (httpd_ws_send_frame(req, &pong) == ESP_OK) {
+            s_ws_pong_sent++;
+        }
+        (void)httpd_sess_update_lru_counter(s_https_server, httpd_req_to_sockfd(req));
+    } else if (pkt.type == HTTPD_WS_TYPE_CLOSE) {
+        ws_mark_client_closed(httpd_req_to_sockfd(req));
     }
+    free(buf);
     return ESP_OK;
 }
 
-static void async_complete_work(void *arg)
+static void outbound_drain_work(void *arg)
 {
-    async_job_t *job = (async_job_t *)arg;
-    char body[128];
-    snprintf(body, sizeof(body), "{\"ok\":true,\"seq\":%" PRIu32 "}", job->seq);
-    httpd_resp_set_type(job->req, "application/json");
-    httpd_resp_set_hdr(job->req, "Cache-Control", "no-store");
-    httpd_resp_set_hdr(job->req, "Connection", "close");
-    esp_err_t err = httpd_resp_send(job->req, body, HTTPD_RESP_USE_STRLEN);
-    if (err == ESP_OK) {
-        s_async_completed++;
-    } else {
-        s_async_failed++;
+    (void)arg;
+    int budget = 8;
+    async_job_t *job = NULL;
+    while (budget-- > 0 && xQueueReceive(s_async_ready_queue, &job, 0) == pdTRUE) {
+        char body[128];
+        snprintf(body, sizeof(body), "{\"ok\":true,\"seq\":%" PRIu32 "}", job->seq);
+        httpd_resp_set_type(job->req, "application/json");
+        httpd_resp_set_hdr(job->req, "Cache-Control", "no-store");
+        httpd_resp_set_hdr(job->req, "Connection", "close");
+        esp_err_t err = httpd_resp_send(job->req, body, HTTPD_RESP_USE_STRLEN);
+        if (err == ESP_OK) {
+            s_async_completed++;
+        } else {
+            s_async_failed++;
+        }
+        /* Reclaim async httpd_req_t strictly on non-httpd task to avoid ctrl_sock_semaphore deadlock. */
+        if (xQueueSend(s_async_reclaim_queue, &job->req, 0) != pdTRUE) {
+            ESP_LOGE(TAG, "[CASE6] async reclaim queue full; dropping request handle");
+        }
+        free(job);
     }
-    /* Never call httpd_req_async_handler_complete() inside httpd_queue_work() (Context A):
-     * it blocks on ctrl_sock_semaphore which is released only after this callback returns. */
-    if (s_async_reclaim_queue == NULL ||
-        xQueueSend(s_async_reclaim_queue, &job->req, 0) != pdTRUE) {
-        ESP_LOGE(TAG, "[CASE6] async reclaim queue full; dropping request handle");
+
+    bool more = false;
+    xSemaphoreTake(s_outbound_lock, portMAX_DELAY);
+    more = (uxQueueMessagesWaiting(s_async_ready_queue) > 0);
+    if (!more) {
+        s_outbound_drain_scheduled = false;
     }
-    free(job);
+    xSemaphoreGive(s_outbound_lock);
+
+    if (more && s_https_server != NULL) {
+        if (httpd_queue_work(s_https_server, outbound_drain_work, NULL) != ESP_OK) {
+            s_ctrl_queue_retries++;
+            xSemaphoreTake(s_outbound_lock, portMAX_DELAY);
+            s_outbound_drain_scheduled = false;
+            xSemaphoreGive(s_outbound_lock);
+        }
+    }
+}
+
+static void schedule_outbound_drain(void)
+{
+    bool need_kick = false;
+    xSemaphoreTake(s_outbound_lock, portMAX_DELAY);
+    if (!s_outbound_drain_scheduled && uxQueueMessagesWaiting(s_async_ready_queue) > 0) {
+        s_outbound_drain_scheduled = true;
+        need_kick = true;
+    }
+    xSemaphoreGive(s_outbound_lock);
+
+    if (need_kick && s_https_server != NULL) {
+        if (httpd_queue_work(s_https_server, outbound_drain_work, NULL) != ESP_OK) {
+            s_ctrl_queue_retries++;
+            xSemaphoreTake(s_outbound_lock, portMAX_DELAY);
+            s_outbound_drain_scheduled = false;
+            xSemaphoreGive(s_outbound_lock);
+        }
+    }
 }
 
 static void async_reclaim_task(void *arg)
 {
     (void)arg;
     httpd_req_t *req = NULL;
-    while (xQueueReceive(s_async_reclaim_queue, &req, portMAX_DELAY) == pdTRUE) {
-        httpd_req_async_handler_complete(req);
+    while (true) {
+        if (xQueueReceive(s_async_reclaim_queue, &req, pdMS_TO_TICKS(10)) == pdTRUE) {
+            httpd_req_async_handler_complete(req);
+        }
+        /* Retry coalesced outbound drain on 10 ms tick whenever ctrl_sock was full. */
+        schedule_outbound_drain();
     }
 }
 
@@ -927,11 +1313,13 @@ static void async_worker_task(void *arg)
     async_job_t *job = NULL;
     while (xQueueReceive(s_async_queue, &job, portMAX_DELAY) == pdTRUE) {
         vTaskDelay(pdMS_TO_TICKS(50));
-        if (httpd_queue_work(s_https_server, async_complete_work, job) != ESP_OK) {
+        if (xQueueSend(s_async_ready_queue, &job, portMAX_DELAY) != pdTRUE) {
             s_async_failed++;
-            httpd_req_async_handler_complete(job->req);
+            (void)xQueueSend(s_async_reclaim_queue, &job->req, portMAX_DELAY);
             free(job);
+            continue;
         }
+        schedule_outbound_drain();
     }
 }
 
@@ -963,22 +1351,48 @@ static esp_err_t async_get_handler(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t keepalive_get_handler(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "keep-alive");
+    return httpd_resp_sendstr(req, "{\"keepalive\":true}");
+}
+
 static esp_err_t stats_get_handler(httpd_req_t *req)
 {
-    char body[256];
+    int open_now = 0, peak = 0;
+    uint32_t opened = 0, closed = 0;
+    xSemaphoreTake(s_sock_lock, portMAX_DELAY);
+    open_now = s_open_sockets;
+    peak = s_peak_open_sockets;
+    opened = s_total_opened;
+    closed = s_total_closed;
+    xSemaphoreGive(s_sock_lock);
+
+    char body[448];
     snprintf(body, sizeof(body),
              "{\"internal_free\":%u,\"internal_min\":%u,\"psram_free\":%u,"
              "\"ws_clients\":%d,\"ws_sent\":%" PRIu32 ",\"ws_fail\":%" PRIu32 ","
-             "\"async_ok\":%" PRIu32 ",\"async_fail\":%" PRIu32 ",\"eth_disc\":%" PRIu32 "}",
+             "\"ws_pong\":%" PRIu32 ",\"ws_evicted\":%" PRIu32 ","
+             "\"async_ok\":%" PRIu32 ",\"async_fail\":%" PRIu32 ","
+             "\"ctrl_retries\":%" PRIu32 ","
+             "\"open_sockets\":%d,\"peak_open_sockets\":%d,"
+             "\"total_opened\":%" PRIu32 ",\"total_closed\":%" PRIu32 ","
+             "\"eth_disc\":%" PRIu32 "}",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
              ws_count_clients(),
              s_ws_sent, s_ws_send_fail,
+             s_ws_pong_sent, s_ws_evicted,
              s_async_completed, s_async_failed,
+             s_ctrl_queue_retries,
+             open_now, peak, opened, closed,
              s_eth_disconnects);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
     return httpd_resp_sendstr(req, body);
 }
 
@@ -1007,7 +1421,7 @@ static void ws_push_work_cb(void *arg)
             continue;
         }
         if (httpd_ws_get_fd_info(s_https_server, fds[i]) != HTTPD_WS_CLIENT_WEBSOCKET) {
-            ws_remove_client(fds[i]);
+            ws_remove_client(fds[i], false);
             continue;
         }
         httpd_ws_frame_t frame = {
@@ -1022,7 +1436,7 @@ static void ws_push_work_cb(void *arg)
             (void)httpd_sess_update_lru_counter(s_https_server, fds[i]);
         } else {
             s_ws_send_fail++;
-            ws_remove_client(fds[i]);
+            ws_remove_client(fds[i], false);
         }
     }
 }
@@ -1044,22 +1458,35 @@ static void ws_push_task(void *arg)
 
 static void run_case6_https_server(const char *ip_str)
 {
-    ESP_LOGI(TAG, "=== CASE 6: esp_https_server 5+5 Socket & Async Handler ===");
+    ESP_LOGI(TAG, "=== CASE 6: esp_https_server TLS1.3 + Frozen Ciphers + 5+5 + Keep-Alive LRU ===");
+    strncpy(s_https_ip_str, ip_str, sizeof(s_https_ip_str) - 1);
     s_ws_lock = xSemaphoreCreateMutex();
+    s_sock_lock = xSemaphoreCreateMutex();
+    s_outbound_lock = xSemaphoreCreateMutex();
     for (int i = 0; i < MAX_WS_CLIENTS; i++) {
         s_ws_fds[i] = -1;
+        s_ws_client_closed[i] = false;
     }
-    s_async_queue = xQueueCreate(16, sizeof(async_job_t *));
-    s_async_reclaim_queue = xQueueCreate(16, sizeof(httpd_req_t *));
+    s_async_queue = xQueueCreate(32, sizeof(async_job_t *));
+    s_async_ready_queue = xQueueCreate(32, sizeof(async_job_t *));
+    s_async_reclaim_queue = xQueueCreate(32, sizeof(httpd_req_t *));
 
     httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
     conf.servercert = server_cert_pem_start;
     conf.servercert_len = (size_t)(server_cert_pem_end - server_cert_pem_start);
     conf.prvtkey_pem = server_key_pem_start;
     conf.prvtkey_len = (size_t)(server_key_pem_end - server_key_pem_start);
+    conf.tls_version = ESP_TLS_VER_ANY;
+    conf.ciphersuites_list = k_cockpit_ciphersuites;
+    conf.session_tickets = false;
     conf.httpd.max_open_sockets = 12;
+    conf.httpd.max_resp_headers = 16;
+    conf.httpd.max_uri_handlers = 8;
+    conf.httpd.send_wait_timeout = 2;
+    conf.httpd.recv_wait_timeout = 5;
     conf.httpd.lru_purge_enable = true;
     conf.httpd.stack_size = 10240;
+    conf.httpd.open_fn = https_open_fn;
     conf.httpd.close_fn = https_close_fn;
 
     ESP_ERROR_CHECK(httpd_ssl_start(&s_https_server, &conf));
@@ -1070,12 +1497,20 @@ static void run_case6_https_server(const char *ip_str)
         .handler = ws_handler,
         .user_ctx = NULL,
         .is_websocket = true,
+        .handle_ws_control_frames = true,
+        .ws_pre_handshake_cb = ws_pre_handshake_cb,
         .ws_post_handshake_cb = ws_post_handshake_cb,
     };
     httpd_uri_t async_uri = {
         .uri = "/async",
         .method = HTTP_GET,
         .handler = async_get_handler,
+        .user_ctx = NULL,
+    };
+    httpd_uri_t ka_uri = {
+        .uri = "/keepalive",
+        .method = HTTP_GET,
+        .handler = keepalive_get_handler,
         .user_ctx = NULL,
     };
     httpd_uri_t stats_uri = {
@@ -1086,6 +1521,7 @@ static void run_case6_https_server(const char *ip_str)
     };
     ESP_ERROR_CHECK(httpd_register_uri_handler(s_https_server, &ws_uri));
     ESP_ERROR_CHECK(httpd_register_uri_handler(s_https_server, &async_uri));
+    ESP_ERROR_CHECK(httpd_register_uri_handler(s_https_server, &ka_uri));
     ESP_ERROR_CHECK(httpd_register_uri_handler(s_https_server, &stats_uri));
 
     xTaskCreate(async_worker_task, "async_wrk", 4096, NULL, 4, NULL);
@@ -1093,7 +1529,7 @@ static void run_case6_https_server(const char *ip_str)
     xTaskCreate(ws_push_task, "ws_push", 4096, NULL, 4, NULL);
 
     log_heap_snapshot("case6_ready");
-    ESP_LOGI(TAG, "[CASE6-READY] https://%s:443 (max_open_sockets=12, LWIP_MAX_SOCKETS=%d)",
+    ESP_LOGI(TAG, "[CASE6-READY] https://%s:443 (TLS1.3=on max_open_sockets=12 LWIP_MAX_SOCKETS=%d)",
              ip_str, CONFIG_LWIP_MAX_SOCKETS);
 }
 
@@ -1232,9 +1668,13 @@ static bool run_case4_scenario2_wifi_sta_softap(void)
             };
             ESP_ERROR_CHECK(httpd_register_uri_handler(rec_srv, &root_uri));
             if (cycle == 1) {
-                ESP_LOGI(TAG, "[CASE4-S2-AP-STATE] ap_if=%s ap_netif_up=%d",
-                         s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+                ESP_LOGI(TAG, "[CASE4-S2-AP-STATE] cycle=%d ap_if=%s ap_netif_up=%d",
+                         cycle, s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
                 probe_recovery_http_on_ap("[CASE4-S2-AP-PROBE]", s_rec_ifr.ifr_name);
+            } else if (cycle == CASE4_CYCLES) {
+                ESP_LOGI(TAG, "[CASE4-S2-AP-STATE] cycle=%d ap_if=%s ap_netif_up=%d",
+                         cycle, s_rec_ifr.ifr_name, esp_netif_is_netif_up(ap_netif) ? 1 : 0);
+                probe_recovery_http_on_ap("[CASE4-S2-AP-PROBE-C20]", s_rec_ifr.ifr_name);
             }
         }
 
@@ -1550,6 +1990,7 @@ void app_main(void)
 #else
     run_case1_psram_and_tls_memory();
     run_case5_pbkdf2();
+    run_case7_pki_mbedtls4();
 
     esp_err_t nvs_err = nvs_flash_init();
     if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
@@ -1561,6 +2002,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     if (run_case3_ethernet()) {
+        start_case7_mdns();
         run_case4_softap_isolation_cycles();
         run_case6_https_server(s_eth_ip_str);
     } else {

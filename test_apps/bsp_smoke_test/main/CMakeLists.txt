@@ -17,4 +17,5 @@ idf_component_register(
         lwip
         spi_flash
         esp_system
+        mdns
 )
