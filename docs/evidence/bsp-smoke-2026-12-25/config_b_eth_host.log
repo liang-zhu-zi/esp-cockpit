@@ -1,11 +1,11 @@
 # mode=config_b host verification log
 
-$ /home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --check-eth-port80-refused
+$ <USER_HOME>/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --check-eth-port80-refused
 === Case 4 Ethernet port-80 isolation check (192.168.99.183:80) ===
 PASS: 192.168.99.183:80 refused ([Errno 111] Connection refused)
 [EXIT_CODE=0]
 
-$ /home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --ws-duration 30 --http-bursts 10 --lru-stress 10 --tcp-loopback-duration 300
+$ <USER_HOME>/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.183 --ws-duration 30 --http-bursts 10 --lru-stress 10 --tcp-loopback-duration 300
 === Case 3 sustained Ping + TCP echo (300s, port=7000) ===
 
 --- 192.168.99.183 ping statistics ---

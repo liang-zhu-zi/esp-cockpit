@@ -127,22 +127,23 @@ def check_tls_and_ciphers(ip: str) -> None:
     if ver12 != "TLSv1.2" or not cip12 or "ECDHE-ECDSA" not in cip12[0]:
         raise RuntimeError(f"Expected TLSv1.2 ECDHE-ECDSA cipher, got {ver12} ({cip12})")
 
-    # 3. Non-AEAD / RSA cipher must be rejected
-    rejected = False
-    try:
-        ctx_bad = make_ssl_ctx(
-            min_ver=ssl.TLSVersion.TLSv1_2,
-            max_ver=ssl.TLSVersion.TLSv1_2,
-            ciphers="AES128-SHA:@SECLEVEL=0",
-        )
-        with socket.create_connection((ip, 443), timeout=5) as raw:
-            with ctx_bad.wrap_socket(raw, server_hostname=ip):
-                pass
-    except (ssl.SSLError, OSError) as exc:
-        rejected = True
-        log(f"TLS weak cipher AES128-SHA rejected as expected: {exc}")
-    if not rejected:
-        raise RuntimeError("SECURITY FAIL: server accepted weak cipher AES128-SHA")
+    # 3. Weak non-AEAD ciphers (both RSA and ECDSA) must be rejected by ciphersuites_list
+    for bad_cipher in ("AES128-SHA:@SECLEVEL=0", "ECDHE-ECDSA-AES128-SHA:@SECLEVEL=0"):
+        rejected = False
+        try:
+            ctx_bad = make_ssl_ctx(
+                min_ver=ssl.TLSVersion.TLSv1_2,
+                max_ver=ssl.TLSVersion.TLSv1_2,
+                ciphers=bad_cipher,
+            )
+            with socket.create_connection((ip, 443), timeout=5) as raw:
+                with ctx_bad.wrap_socket(raw, server_hostname=ip):
+                    pass
+        except (ssl.SSLError, OSError) as exc:
+            rejected = True
+            log(f"TLS weak cipher {bad_cipher} rejected as expected: {exc}")
+        if not rejected:
+            raise RuntimeError(f"SECURITY FAIL: server accepted weak cipher {bad_cipher}")
 
 
 def check_ws_pre_handshake_and_ping(ip: str) -> None:
@@ -388,6 +389,32 @@ def run_lru_stress(ip: str, count: int) -> tuple[int, int]:
     return ok, fail
 
 
+def recv_http_response(sock: ssl.SSLSocket) -> bytes:
+    """Read a complete HTTP/1.1 response (headers + full Content-Length body) so Keep-Alive framing stays clean."""
+    buf = bytearray()
+    while b"\r\n\r\n" not in buf:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        buf.extend(chunk)
+    hdr_end = buf.find(b"\r\n\r\n")
+    if hdr_end < 0:
+        return bytes(buf)
+    header_bytes = bytes(buf[:hdr_end])
+    body_start = hdr_end + 4
+    content_length = 0
+    for line in header_bytes.split(b"\r\n")[1:]:
+        if line.lower().startswith(b"content-length:"):
+            content_length = int(line.split(b":", 1)[1].strip())
+            break
+    while len(buf) - body_start < content_length:
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        buf.extend(chunk)
+    return bytes(buf)
+
+
 def run_keepalive_lru_saturation(ip: str, count: int) -> dict:
     """Hold > max_open_sockets Keep-Alive TLS sockets open while 5 WSS clients stay connected."""
     log(f"=== Case 6 TRUE Keep-Alive LRU saturation ({count} persistent HTTP keep-alive + 5 WSS) ===")
@@ -404,7 +431,7 @@ def run_keepalive_lru_saturation(ip: str, count: int) -> dict:
             tls.settimeout(5.0)
             req = f"GET /keepalive HTTP/1.1\r\nHost: {ip}\r\nConnection: keep-alive\r\n\r\n".encode("ascii")
             tls.sendall(req)
-            resp = tls.recv(1024)
+            resp = recv_http_response(tls)
             if b"200 OK" not in resp:
                 raise RuntimeError(f"KA[{i}] unexpected response: {resp[:80]!r}")
             with lock:
@@ -428,7 +455,7 @@ def run_keepalive_lru_saturation(ip: str, count: int) -> dict:
         try:
             tls.settimeout(2.0)
             tls.sendall(f"GET /keepalive HTTP/1.1\r\nHost: {ip}\r\nConnection: keep-alive\r\n\r\n".encode("ascii"))
-            resp = tls.recv(1024)
+            resp = recv_http_response(tls)
             if b"200 OK" in resp:
                 alive_after += 1
             else:

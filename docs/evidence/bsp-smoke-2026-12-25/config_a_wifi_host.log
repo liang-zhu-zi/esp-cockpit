@@ -1,6 +1,6 @@
 # mode=config_a host verification log
 
-$ /home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.200 --ws-duration 30 --http-bursts 10 --lru-stress 10 --ping-count 20
+$ <USER_HOME>/.espressif/tools/python/v6.1.1/venv/bin/python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.200 --ws-duration 30 --http-bursts 10 --lru-stress 10 --ping-count 20
 === Case 3 Ping check (20 packets) ===
 PING 192.168.99.200 (192.168.99.200) 56(84) bytes of data.
 64 bytes from 192.168.99.200: icmp_seq=1 ttl=64 time=74.2 ms

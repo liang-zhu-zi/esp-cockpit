@@ -111,10 +111,21 @@
   2. `src/rpc/`：JSON-RPC 严格词法预扫描（深度 `> 16`、token `> 512`、`integer` 拒绝 `42.0`/`1e2`、反转义重复键、`\u0000`/孤立代理项、`isfinite()`、`cJSON` 任意键序绑定）、`POST /rpc` Step 1~6 顺序（未认证通道绑定必返 `401`）、`schema.list`/`capabilities.get` 确定性输出、`Operation` 槽位机与代际防 ABA、`FI-04` 只写拦截；
   3. `src/security/`：密码归一化与 `ECWP` v1 二分查表（5/5 参考向量）、Host 模拟 KV/NVS 事务下的 `aud_meta` CRC 与 `FI-05` 掉电自愈；
   4. `src/webui/`：`FEXTRA`（含多子字段 `XLEN`、`bundle_version == 0` 拒绝）流式校验、Zip-Bomb 防护、全零摘要 `'none'` CSP、`pack_webui.py` 与 `gen_weak_passwords.py` 边界。
-* **L2 实机系统与并发测试（Phase 2/3 启动前先闭环 Gate 2 BSP 补测，Phase 3/5 退出门槛）**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行：
-  * **Gate 2 前置补测**：从干净提交补跑并归档 Case 2（真实断电冷启 + 原始 Flash 扫描 + `espefuse`）与 Case 5 原生表（或清理无证据表格）、修正 `ctrl socket queue full` 归因并用真实 Keep-Alive 验证 LRU 不误杀 WSS 与 `async_fail == 0`、查明 `-1,420 B` PSRAM 差值、以及真射频 SoftAP/DHCP + Case 4 并发以太网 + TLS 1.3/固化套件/`ws_pre_handshake_cb` 401/403/CSR/`mdns` 冒烟；
+* **L2 实机系统与并发测试（Phase 2/3 启动前闭环剩余硬件边界，Phase 3/5 退出门槛）**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行：
+  * **Gate 2 已闭环归档项**（见 `docs/evidence/bsp-smoke-2026-12-25-gate2/`，干净提交 `53415a1`/`6a30e82`）：`espefuse`（`BLOCK_KEY3` `HMAC_UP`）、Case 2 USB 硬复位 NVS 持久化、Case 5 PBKDF2 `100,000` 轮（SRAM/PSRAM 均为 `6,003 ms`，2 路 `13,359 ms`）、Case 7 PKI+mDNS、并发以太网 Case 4、TLS 1.3 + `ws_pre_handshake_cb` 403/401、PSRAM 2 轮差值（`R1=-4,232 B, R2=+0 B`）；
+  * **Gate 2.5 / L2 必测补验项**：
+    * **Config-B 以太网实机复测已闭环归档**（见 `docs/evidence/bsp-smoke-2026-12-25-gate2.5/`，`SHA256SUMS.txt` 已校验）：
+      * 修正 `host_verify.py` Keep-Alive 完整响应体读取，并针对复测暴露的 `esp_https_server` 单线程 TLS 握手饥饿 LRU 刷新问题（初跑 `ws_evicted=1`），在 `open_fn` 中刷新全部活跃 WSS `fd` 的 `httpd_sess_update_lru_counter()`（已同步落入 `src/transport/esp_cockpit_transport.c` 与 `docs/07-internal-design.md` §4.2）；复跑结果为 **`alive_after=7`、`evicted_keepalive=3`**（`7 + 5 WSS = 12` 满载槽位）、**`ws_evicted=0`、`WSS errors: []`（5 路各 32 条消息）、`async_ok=70`/`async_fail=0`、`peak_open_sockets=12`、`PSRAM delta R1=-4232 B, R2=+0 B`、串口 `-0x0050`/`write error` 为 `0`**，`host_verify.py` 退出码 `0`；
+      * TLS 1.3（`TLS_AES_256_GCM_SHA384`）与强制 TLS 1.2（`ECDHE-ECDSA-AES128-GCM-SHA256`）握手通过，弱套件 `AES128-SHA:@SECLEVEL=0` 与 `ECDHE-ECDSA-AES128-SHA:@SECLEVEL=0` 均被拒连；`ws_pre_handshake_cb` 403/401/101 + Ping/Pong 通过；
+      * Case 7 PKI：`mbedtls_x509_crt_verify()` 自签正校验（`flags=0x0`）与 `CN` 不匹配负校验（`flags=0x4`）均 `PASS`，8 KiB 任务栈高水位 **`stack_hwm=3840 B`**（峰值使用 `4352 B`），mDNS `esp-smoke-test.local -> 192.168.99.183` 解析通过；
+      * Case 4 端口 80 隔离（`192.168.99.183:80` 拒连，`host_valid_200=PASS`、`host_spoof_403=PASS`、20 轮 `max_drift_after_c2=424 B`、`eth_disc=0`）；
+      * **外部 Wi-Fi 终端射频直连 SoftAP + DHCP + HTTP 200**（见 `case4_softap_rf_serial.log`，180 s 保持窗口）：外部客户端真实接入（`STACONNECTED aid=1`、`rssi=-32`），DHCP 分配 `192.168.4.2`，浏览器访问 `http://192.168.4.1/` 返回 `status=200`（同期以太网口 `192.168.99.183:80` 保持拒连），窗口结束后干净断开（`STADISCONNECTED reason=2`）；
+      * **Case 2 真实物理断电冷启动**（见 `case2_powercut_serial.log`）：`BOOT1` 写加密 NVS（零明文泄漏）→ `esp_restart()` → `BOOT2` 校验 `PEM_match=OK KDF_match=OK` 并停在 `[CASE2-READY-FOR-REFLASH]` → **物理拔掉 USB 供电约 5 秒再重插上电** → 板子上电自动执行 `BOOT3` 通过全项校验并提交 `case2_done=1`（随后串口复位确认 `[CASE2] Already completed in previous boot; idle.`）；
+      * **Config-A Wi-Fi 实机复测与 mDNS**（见 `config_a_wifi_host.log` / `config_a_wifi_serial.log`）：Case 4 Scenario 2 20 轮 STA↔SoftAP 切换 `ok=20 fail=0 max_drift_after_c2=424 B avg_reconnect_ms=3920 max_reconnect_ms=9496`；**Wi-Fi mDNS `esp-smoke-test.local -> 192.168.99.200` 解析通过**；Ping `20/20`（0% 丢包）；TLS 1.3 + 强制 TLS 1.2 通过，弱套件 `AES128-SHA:@SECLEVEL=0` 与 `ECDHE-ECDSA-AES128-SHA:@SECLEVEL=0` 均被拒连；Keep-Alive LRU 饱和 **`alive_after=7`、`evicted_keepalive=3`**（`7 + 5 WSS = 12`）、**`ws_evicted=0`、`WSS errors: []`（5 路各 41–42 条消息）、`async_ok=70`/`async_fail=0`、`peak_open_sockets=12`、`PSRAM delta R1=-4232 B, R2=+0 B`、串口 `-0x0050`/`write error` 为 `0`**，`host_verify.py` 退出码 `0`；
+      * 示例与裁剪交叉编译（`ESP-IDF v6.1.1`，`esp32s31`，组件零警告）：`examples/basic_external_network` 全功能 `0x127470` B（剩余 42%），最小裁剪（关闭 `CERT_MGMT`/`SECURITY_AUDIT`/`RECOVERY_AP`/`MANAGED_WIFI`）`0xb95f0` B（剩余 64%）；全部 3 份 `docs/evidence/` 目录已完成路径/SSID/密码/BSSID/客户端 MAC 脱敏并重签 `SHA256SUMS.txt`；
+    * **仍待外部物理环境执行项**：`esp32s31` `rev v0.0` 多小时长稳异常监控；
   * **系统验收**：5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试、冷启动/掉电恢复及 `FI-01..FI-05` 实机验证。
-* **L3 浏览器端到端自动化测试（Phase 4/5 退出门槛）**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录（`>= 25 s` 超时）/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
+* **L3 浏览器端到端自动化测试（Phase 4/5 退出门槛）**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录（`>= 45 s`、`auth.password.change >= 60 s` 超时）/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 
 ### 5.2 必需的白盒故障注入桩清单
 

@@ -555,6 +555,16 @@ static void run_case5_pbkdf2(void)
 /* ==========================================================================
  * Case 7: Mbed TLS 4.1.1 (TF-PSA-Crypto) PKI API & mDNS Smoke Check
  * ========================================================================== */
+static int case7_verify_filter_cb(void *data, mbedtls_x509_crt *crt, int depth, uint32_t *flags)
+{
+    (void)data;
+    (void)crt;
+    (void)depth;
+    /* Board UTC clock is unsynced at boot; ignore wall-clock expiry flags only. */
+    *flags &= ~(uint32_t)(MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE);
+    return 0;
+}
+
 static void run_case7_pki_mbedtls4(void)
 {
     ESP_LOGI(TAG, "=== CASE 7: Mbed TLS 4.1.1 PKI (PSA->PK->CSR+SAN, EKU, CT) ===");
@@ -596,8 +606,11 @@ static void run_case7_pki_mbedtls4(void)
         return;
     }
     bool ok_key = false, ok_csr_write = false, ok_csr_parse = false, ok_san = false;
-    bool ok_crt_parse = false, eku_ext_present = true, ok_ct = false;
+    bool ok_crt_parse = false, ok_crt_verify = false, ok_crt_neg = false;
+    bool eku_ext_present = true, ok_ct = false;
     int eku_rc = -1;
+    uint32_t verify_flags_pos = 0xFFFFFFFFu;
+    uint32_t verify_flags_neg = 0u;
 
     pst = psa_generate_key(&attr, &key_id);
     if (pst == PSA_SUCCESS &&
@@ -649,6 +662,14 @@ static void run_case7_pki_mbedtls4(void)
         eku_ext_present = (mbedtls_x509_crt_has_ext_type(&crt, MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) != 0);
         eku_rc = mbedtls_x509_crt_check_extended_key_usage(
             &crt, MBEDTLS_OID_SERVER_AUTH, sizeof(MBEDTLS_OID_SERVER_AUTH) - 1u);
+        /* Positive: verify self-signed cert against itself with untrusted-time filter. */
+        int vrc_pos = mbedtls_x509_crt_verify(
+            &crt, &crt, NULL, NULL, &verify_flags_pos, case7_verify_filter_cb, NULL);
+        ok_crt_verify = (vrc_pos == 0 && verify_flags_pos == 0u);
+        /* Negative: mismatched CN must be rejected with MBEDTLS_X509_BADCERT_CN_MISMATCH. */
+        int vrc_neg = mbedtls_x509_crt_verify(
+            &crt, &crt, NULL, "wrong-host.invalid", &verify_flags_neg, case7_verify_filter_cb, NULL);
+        ok_crt_neg = (vrc_neg != 0 && (verify_flags_neg & MBEDTLS_X509_BADCERT_CN_MISMATCH) != 0u);
     }
 
     static const uint8_t k_a[16] = {1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16};
@@ -671,16 +692,23 @@ static void run_case7_pki_mbedtls4(void)
 
     size_t int_after = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     size_t psram_after = heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    unsigned hwm_bytes = (unsigned)(uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t));
     ESP_LOGI(TAG, "[CASE7-PKI] key=%s csr_write=%s csr_parse=%s san_dns=%s crt_parse=%s "
-             "eku_ext_present=%d eku_check_rc=%d ct_memcmp=%s | delta internal=%+d B psram=%+d B",
+             "crt_verify=%s(flags=0x%lx) crt_neg=%s(flags=0x%lx) "
+             "eku_ext_present=%d eku_check_rc=%d ct_memcmp=%s | stack_hwm=%u B | delta internal=%+d B psram=%+d B",
              ok_key ? "PASS" : "FAIL",
              ok_csr_write ? "PASS" : "FAIL",
              ok_csr_parse ? "PASS" : "FAIL",
              ok_san ? "PASS" : "FAIL",
              ok_crt_parse ? "PASS" : "FAIL",
+             ok_crt_verify ? "PASS" : "FAIL",
+             (unsigned long)verify_flags_pos,
+             ok_crt_neg ? "PASS" : "FAIL",
+             (unsigned long)verify_flags_neg,
              eku_ext_present ? 1 : 0,
              eku_rc,
              ok_ct ? "PASS" : "FAIL",
+             hwm_bytes,
              (int)((int64_t)int_after - (int64_t)int_before),
              (int)((int64_t)psram_after - (int64_t)psram_before));
 }
@@ -972,14 +1000,66 @@ static bool run_case3_ethernet(void)
 /* ==========================================================================
  * Case 4 (Scenario 1): Config-B Ethernet + Isolated SoftAP 20-Cycle Switch
  * ========================================================================== */
+static void case4_ap_wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)base;
+    if (id == WIFI_EVENT_AP_STACONNECTED && data != NULL) {
+        const wifi_event_ap_staconnected_t *ev = (const wifi_event_ap_staconnected_t *)data;
+        ESP_LOGI(TAG, "[CASE4-AP-CLIENT] STACONNECTED aid=%d", (int)ev->aid);
+    } else if (id == WIFI_EVENT_AP_STADISCONNECTED && data != NULL) {
+        const wifi_event_ap_stadisconnected_t *ev = (const wifi_event_ap_stadisconnected_t *)data;
+        ESP_LOGI(TAG, "[CASE4-AP-CLIENT] STADISCONNECTED aid=%d reason=%d", (int)ev->aid, (int)ev->reason);
+    }
+}
+
+static void case4_ap_ip_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)base;
+    if (id == IP_EVENT_AP_STAIPASSIGNED && data != NULL) {
+        const ip_event_ap_staipassigned_t *ev = (const ip_event_ap_staipassigned_t *)data;
+        ESP_LOGI(TAG, "[CASE4-AP-CLIENT] STAIPASSIGNED ip=" IPSTR, IP2STR(&ev->ip));
+    }
+}
+
+static void format_peer_ipv4(int sockfd, char *out, size_t out_len)
+{
+    struct sockaddr_storage ss;
+    socklen_t slen = sizeof(ss);
+    if (out_len == 0u) {
+        return;
+    }
+    if (getpeername(sockfd, (struct sockaddr *)&ss, &slen) != 0) {
+        snprintf(out, out_len, "unknown");
+        return;
+    }
+    if (ss.ss_family == AF_INET) {
+        const struct sockaddr_in *s4 = (const struct sockaddr_in *)&ss;
+        const uint8_t *b = (const uint8_t *)&s4->sin_addr.s_addr;
+        snprintf(out, out_len, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    } else if (ss.ss_family == AF_INET6) {
+        const struct sockaddr_in6 *s6 = (const struct sockaddr_in6 *)&ss;
+        const uint8_t *b = (const uint8_t *)&s6->sin6_addr.s6_addr;
+        /* Unwrap IPv4-mapped IPv6 (::ffff:a.b.c.d) when LwIP uses dual-stack sockets. */
+        snprintf(out, out_len, "%u.%u.%u.%u", b[12], b[13], b[14], b[15]);
+    } else {
+        snprintf(out, out_len, "fam%d", (int)ss.ss_family);
+    }
+}
+
 static esp_err_t rec_root_get_handler(httpd_req_t *req)
 {
     char host[64] = {0};
+    char peer[32] = {0};
+    format_peer_ipv4(httpd_req_to_sockfd(req), peer, sizeof(peer));
     if (httpd_req_get_hdr_value_str(req, "Host", host, sizeof(host)) != ESP_OK ||
         strcmp(host, "192.168.4.1") != 0) {
+        ESP_LOGI(TAG, "[CASE4-AP-HTTP] peer=%s host=%s status=403", peer, host[0] ? host : "(none)");
         httpd_resp_set_status(req, "403 Forbidden");
         return httpd_resp_sendstr(req, "Forbidden: invalid Host header\n");
     }
+    ESP_LOGI(TAG, "[CASE4-AP-HTTP] peer=%s host=%s status=200", peer, host);
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "Connection", "close");
@@ -1012,6 +1092,12 @@ static void run_case4_softap_isolation_cycles(void)
             return;
         }
         ESP_ERROR_CHECK(esp_wifi_set_default_wifi_ap_handlers());
+        esp_event_handler_instance_t ap_wifi_inst = NULL;
+        esp_event_handler_instance_t ap_ip_inst = NULL;
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(
+            WIFI_EVENT, ESP_EVENT_ANY_ID, &case4_ap_wifi_event_handler, NULL, &ap_wifi_inst));
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(
+            IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, &case4_ap_ip_event_handler, NULL, &ap_ip_inst));
 
         esp_netif_ip_info_t ip_info = {0};
         IP4_ADDR(&ip_info.ip, 192, 168, 4, 1);
@@ -1083,6 +1169,8 @@ static void run_case4_softap_isolation_cycles(void)
         }
         esp_netif_dhcps_stop(ap_netif);
         ESP_ERROR_CHECK(esp_wifi_stop());
+        (void)esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, ap_wifi_inst);
+        (void)esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, ap_ip_inst);
         esp_netif_destroy_default_wifi(ap_netif);
         ESP_ERROR_CHECK(esp_wifi_deinit());
 
@@ -1172,8 +1260,6 @@ static int ws_count_clients(void)
 
 static esp_err_t https_open_fn(httpd_handle_t hd, int sockfd)
 {
-    (void)hd;
-    (void)sockfd;
     xSemaphoreTake(s_sock_lock, portMAX_DELAY);
     s_open_sockets++;
     s_total_opened++;
@@ -1181,6 +1267,20 @@ static esp_err_t https_open_fn(httpd_handle_t hd, int sockfd)
         s_peak_open_sockets = s_open_sockets;
     }
     xSemaphoreGive(s_sock_lock);
+
+    int ws_fds[MAX_WS_CLIENTS];
+    int ws_count = 0;
+    xSemaphoreTake(s_ws_lock, portMAX_DELAY);
+    for (int i = 0; i < MAX_WS_CLIENTS; i++) {
+        if (s_ws_fds[i] >= 0 && s_ws_fds[i] != sockfd) {
+            ws_fds[ws_count++] = s_ws_fds[i];
+        }
+    }
+    xSemaphoreGive(s_ws_lock);
+    /* Refresh active WSS LRU counters on every accept so Keep-Alive floods evict HTTP first. */
+    for (int i = 0; i < ws_count; i++) {
+        (void)httpd_sess_update_lru_counter(hd, ws_fds[i]);
+    }
     return ESP_OK;
 }
 
@@ -1667,6 +1767,12 @@ static bool run_case4_scenario2_wifi_sta_softap(void)
         }
         /* esp_netif_create_wifi() does not register default AP handlers on ESP-IDF v6.1.1. */
         ESP_ERROR_CHECK(esp_wifi_set_default_wifi_ap_handlers());
+        esp_event_handler_instance_t ap_wifi_inst = NULL;
+        esp_event_handler_instance_t ap_ip_inst = NULL;
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(
+            WIFI_EVENT, ESP_EVENT_ANY_ID, &case4_ap_wifi_event_handler, NULL, &ap_wifi_inst));
+        ESP_ERROR_CHECK(esp_event_handler_instance_register(
+            IP_EVENT, IP_EVENT_AP_STAIPASSIGNED, &case4_ap_ip_event_handler, NULL, &ap_ip_inst));
 
         esp_netif_ip_info_t ip_info = {0};
         IP4_ADDR(&ip_info.ip, 192, 168, 4, 1);
@@ -2025,6 +2131,7 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
     if (run_case4_scenario2_wifi_sta_softap()) {
+        start_case7_mdns();
         run_case6_https_server(s_sta_ip_str);
     } else {
         ESP_LOGE(TAG, "Skipping Case 6 over Wi-Fi because Case 4 Scenario 2 failed.");

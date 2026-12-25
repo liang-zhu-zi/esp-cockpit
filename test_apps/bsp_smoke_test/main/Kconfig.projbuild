@@ -12,7 +12,7 @@ menu "BSP Smoke Test Configuration"
 
     config SMOKE_CASE4_HOLD_SECONDS
         int "Hold duration (seconds) during Case 4 cycle 1 for port-80 isolation check"
-        range 5 120
+        range 5 300
         default 20
         help
             Duration to keep the isolated recovery SoftAP and port-80 HTTP server

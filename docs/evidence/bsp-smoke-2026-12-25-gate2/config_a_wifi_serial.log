@@ -133,7 +133,7 @@ I (1813) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid = 
 I (1823) wifi:security: WPA2-PSK, phy: ax, rssi: -35, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (1843) wifi:pm start, type: 1, twt_start:0
 
-I (1843) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1843) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (1843) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (1853) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (1863) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -142,7 +142,7 @@ I (1893) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, 
 I (1893) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (1903) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (1913) wifi:AP's beacon interval = 102400 us, DTIM period = 1
-W (4463) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (4463) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (5473) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (5473) BSP-SMOKE: [CASE4-S2] Initial STA_IP=192.168.99.200
 I (5473) wifi:state: run -> init (0x0)
@@ -263,7 +263,7 @@ I (13043) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (13053) wifi:security: WPA2-PSK, phy: ax, rssi: -36, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (13063) wifi:pm start, type: 1, twt_start:0
 
-I (13063) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (13063) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (13073) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (13083) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:4, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (13093) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:5, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -272,7 +272,7 @@ I (13123) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (13123) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (13133) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (13143) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (14653) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (14653) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (15663) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (15663) BSP-SMOKE: [CASE4-S2] cycle=1/20 sta_ip=192.168.99.200 ap_if=ap2 reconnect_ms=3088 internal_free=347415
 I (15663) wifi:state: run -> init (0x0)
@@ -391,7 +391,7 @@ I (16663) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (16663) wifi:security: WPA2-PSK, phy: ax, rssi: -35, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (16673) wifi:pm start, type: 1, twt_start:0
 
-I (16673) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (16673) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (16693) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (16693) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:7, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (16713) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:8, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -400,7 +400,7 @@ I (16733) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32,
 I (16743) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (16753) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (16763) wifi:AP's beacon interval = 102400 us, DTIM period = 1
-W (19013) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (19013) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (20013) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (20013) BSP-SMOKE: [CASE4-S2] cycle=2/20 sta_ip=192.168.99.200 ap_if=ap4 reconnect_ms=3816 internal_free=347415
 I (20013) wifi:state: run -> init (0x0)
@@ -519,7 +519,7 @@ I (21013) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (21023) wifi:security: WPA2-PSK, phy: ax, rssi: -40, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (21033) wifi:pm start, type: 1, twt_start:0
 
-I (21033) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (21033) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (21043) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (21053) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:10, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (21063) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:11, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -528,7 +528,7 @@ I (21083) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (21093) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (21103) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (21113) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (23713) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (23713) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (24733) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (24733) BSP-SMOKE: [CASE4-S2] cycle=3/20 sta_ip=192.168.99.200 ap_if=ap6 reconnect_ms=4196 internal_free=347275
 I (24733) wifi:state: run -> init (0x0)
@@ -647,7 +647,7 @@ I (25993) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (26003) wifi:security: WPA2-PSK, phy: ax, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (26013) wifi:pm start, type: 1, twt_start:0
 
-I (26013) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (26013) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (26023) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (26033) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:13, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (26043) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:14, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -656,7 +656,7 @@ I (26073) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (26073) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (26083) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (26093) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (28533) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (28533) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (29543) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (29543) BSP-SMOKE: [CASE4-S2] cycle=4/20 sta_ip=192.168.99.200 ap_if=ap8 reconnect_ms=4168 internal_free=347267
 I (29543) wifi:state: run -> init (0x0)
@@ -775,7 +775,7 @@ I (30513) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (30523) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (30533) wifi:pm start, type: 1, twt_start:0
 
-I (30533) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (30533) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (30543) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (30553) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:16, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (30563) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:17, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -784,7 +784,7 @@ I (30583) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (30593) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (30603) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (30613) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (32113) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (32113) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (33123) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (33123) BSP-SMOKE: [CASE4-S2] cycle=5/20 sta_ip=192.168.99.200 ap_if=ap10 reconnect_ms=3076 internal_free=347271
 I (33123) wifi:state: run -> init (0x0)
@@ -903,7 +903,7 @@ I (34203) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (34213) wifi:security: WPA2-PSK, phy: ax, rssi: -46, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (34223) wifi:pm start, type: 1, twt_start:0
 
-I (34223) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (34223) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (34233) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (34243) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:19, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (34253) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:20, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -912,7 +912,7 @@ I (34273) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (34283) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (34293) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (34303) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (35813) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (35813) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (36823) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (36823) BSP-SMOKE: [CASE4-S2] cycle=6/20 sta_ip=192.168.99.200 ap_if=ap12 reconnect_ms=3098 internal_free=347279
 I (36823) wifi:state: run -> init (0x0)
@@ -1031,7 +1031,7 @@ I (37823) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (37823) wifi:security: WPA2-PSK, phy: ax, rssi: -42, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (37833) wifi:pm start, type: 1, twt_start:0
 
-I (37833) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (37833) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (37853) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (37853) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:22, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (37873) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:23, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
@@ -1040,7 +1040,7 @@ I (37893) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (37893) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (37903) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (37913) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (40513) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+W (40513) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
 I (41523) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (41523) BSP-SMOKE: [CASE4-S2] cycle=7/20 sta_ip=192.168.99.200 ap_if=ap14 reconnect_ms=4196 internal_free=347283
 I (41523) wifi:state: run -> init (0x0)
@@ -1159,7 +1159,7 @@ I (42543) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (42553) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (42563) wifi:pm start, type: 1, twt_start:0
 
-I (42563) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (42563) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (42573) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (42583) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:25, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (42593) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:26, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1168,7 +1168,7 @@ I (42613) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (42623) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (42633) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (42643) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (45223) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (45223) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (46233) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (46233) BSP-SMOKE: [CASE4-S2] cycle=8/20 sta_ip=192.168.99.200 ap_if=ap16 reconnect_ms=4185 internal_free=347279
 I (46233) wifi:state: run -> init (0x0)
@@ -1287,7 +1287,7 @@ I (47223) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (47233) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (47243) wifi:pm start, type: 1, twt_start:0
 
-I (47243) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (47243) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (47253) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (47263) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:28, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (47273) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:29, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1296,7 +1296,7 @@ I (47293) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (47303) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (47313) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (47323) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (48833) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (48833) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (49843) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (49843) BSP-SMOKE: [CASE4-S2] cycle=9/20 sta_ip=192.168.99.200 ap_if=ap18 reconnect_ms=3086 internal_free=347279
 I (49843) wifi:state: run -> init (0x0)
@@ -1415,7 +1415,7 @@ I (50853) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (50863) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (50873) wifi:pm start, type: 1, twt_start:0
 
-I (50873) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (50873) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (50883) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (50893) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:31, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (50903) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:32, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1424,7 +1424,7 @@ I (50933) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32,
 I (50933) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (50943) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (50953) wifi:AP's beacon interval = 102400 us, DTIM period = 1
-W (52903) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (52903) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (53913) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (53913) BSP-SMOKE: [CASE4-S2] cycle=10/20 sta_ip=192.168.99.200 ap_if=ap20 reconnect_ms=3526 internal_free=347291
 I (53913) wifi:state: run -> init (0x0)
@@ -1543,7 +1543,7 @@ I (54913) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (54923) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (54933) wifi:pm start, type: 1, twt_start:0
 
-I (54933) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (54933) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (54943) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (54953) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:34, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (54963) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:35, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1552,7 +1552,7 @@ I (54983) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (54993) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (55003) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (55013) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (57513) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (57513) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (58513) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (58513) BSP-SMOKE: [CASE4-S2] cycle=11/20 sta_ip=192.168.99.200 ap_if=ap22 reconnect_ms=4076 internal_free=347279
 I (58513) wifi:state: run -> init (0x0)
@@ -1671,7 +1671,7 @@ I (59483) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (59493) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (59503) wifi:pm start, type: 1, twt_start:0
 
-I (59503) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (59503) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (59513) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (59523) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:37, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (59533) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:38, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1680,7 +1680,7 @@ I (59563) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (59563) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (59573) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (59583) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (61093) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (61093) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (62103) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (62103) BSP-SMOKE: [CASE4-S2] cycle=12/20 sta_ip=192.168.99.200 ap_if=ap24 reconnect_ms=3086 internal_free=347287
 I (62103) wifi:state: run -> init (0x0)
@@ -1799,7 +1799,7 @@ I (63073) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (63083) wifi:security: WPA2-PSK, phy: ax, rssi: -43, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (63093) wifi:pm start, type: 1, twt_start:0
 
-I (63093) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (63093) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (63113) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (63113) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:40, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (63123) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:41, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1808,7 +1808,7 @@ I (63153) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (63153) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (63163) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (63173) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (64683) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (64683) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (65693) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (65693) BSP-SMOKE: [CASE4-S2] cycle=13/20 sta_ip=192.168.99.200 ap_if=ap26 reconnect_ms=3086 internal_free=347287
 I (65693) wifi:state: run -> init (0x0)
@@ -1927,7 +1927,7 @@ I (66663) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (66663) wifi:security: WPA2-PSK, phy: ax, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (66683) wifi:pm start, type: 1, twt_start:0
 
-I (66683) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (66683) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (66693) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (66703) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:43, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (66713) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:44, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -1936,7 +1936,7 @@ I (66733) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (66743) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (66753) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (66753) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (69283) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (69283) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (70293) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (70293) BSP-SMOKE: [CASE4-S2] cycle=14/20 sta_ip=192.168.99.200 ap_if=ap28 reconnect_ms=4096 internal_free=347287
 I (70293) wifi:state: run -> init (0x0)
@@ -2055,7 +2055,7 @@ I (71303) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (71323) wifi:security: WPA2-PSK, phy: ax, rssi: -38, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (71333) wifi:pm start, type: 1, twt_start:0
 
-I (71343) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (71343) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (71343) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (71343) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:46, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (71363) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:47, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2064,7 +2064,7 @@ I (71383) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (71383) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (71393) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (71403) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (72913) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (72913) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (73923) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (73923) BSP-SMOKE: [CASE4-S2] cycle=15/20 sta_ip=192.168.99.200 ap_if=ap30 reconnect_ms=3106 internal_free=347287
 I (73923) wifi:state: run -> init (0x0)
@@ -2183,7 +2183,7 @@ I (74893) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (74903) wifi:security: WPA2-PSK, phy: ax, rssi: -38, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (74913) wifi:pm start, type: 1, twt_start:0
 
-I (74913) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (74913) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (74923) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (74933) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:49, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (74943) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:50, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2192,7 +2192,7 @@ I (74963) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (74973) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (74983) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (74993) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (77883) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (77883) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (78893) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (78893) BSP-SMOKE: [CASE4-S2] cycle=16/20 sta_ip=192.168.99.200 ap_if=ap32 reconnect_ms=4466 internal_free=347287
 I (78893) wifi:state: run -> init (0x0)
@@ -2311,7 +2311,7 @@ I (79903) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (79913) wifi:security: WPA2-PSK, phy: ax, rssi: -38, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (79923) wifi:pm start, type: 1, twt_start:0
 
-I (79923) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (79923) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (79933) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (79943) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:52, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (79953) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:53, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2320,7 +2320,7 @@ I (79983) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32,
 I (79983) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (79993) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (80033) wifi:AP's beacon interval = 102400 us, DTIM period = 1
-W (81883) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (81883) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (82893) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (82893) BSP-SMOKE: [CASE4-S2] cycle=17/20 sta_ip=192.168.99.200 ap_if=ap34 reconnect_ms=3476 internal_free=347287
 I (82893) wifi:state: run -> init (0x0)
@@ -2439,7 +2439,7 @@ I (83903) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (83913) wifi:security: WPA2-PSK, phy: ax, rssi: -41, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (83923) wifi:pm start, type: 1, twt_start:0
 
-I (83923) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (83923) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (83933) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (83943) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:55, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (83953) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:56, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2448,7 +2448,7 @@ I (83973) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (83983) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (83993) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (84003) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (86283) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (86283) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (87293) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (87293) BSP-SMOKE: [CASE4-S2] cycle=18/20 sta_ip=192.168.99.200 ap_if=ap36 reconnect_ms=3896 internal_free=347283
 I (87293) wifi:state: run -> init (0x0)
@@ -2567,7 +2567,7 @@ I (88273) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (88273) wifi:security: WPA2-PSK, phy: ax, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (88283) wifi:pm start, type: 1, twt_start:0
 
-I (88283) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (88283) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (88303) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (88303) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:58, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (88323) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:59, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2576,7 +2576,7 @@ I (88343) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (88343) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (88353) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (88363) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (89863) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (89863) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (90873) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (90873) BSP-SMOKE: [CASE4-S2] cycle=19/20 sta_ip=192.168.99.200 ap_if=ap38 reconnect_ms=3076 internal_free=347271
 I (90873) wifi:state: run -> init (0x0)
@@ -2697,7 +2697,7 @@ I (98293) wifi:connected with <REDACTED_SSID>, aid = 4, channel 1, BW20, bssid =
 I (98303) wifi:security: WPA2-PSK, phy: ax, rssi: -40, cipher(pairwise:CCMP, group:CCMP), pmf:0
 I (98313) wifi:pm start, type: 1, twt_start:0
 
-I (98313) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (98313) wifi:pm start, type:1, aid:0x4, trans-BSSID:<REDACTED_BSSID>, BSSID[5]:0xXX, mbssid(max-indicator:0, index:0), he:1
 I (98323) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
 I (98333) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:61, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
 I (98343) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:62, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x30)
@@ -2706,7 +2706,7 @@ I (98363) wifi:AP's beacon interval = 102400 us, DTIM period = 1
 I (98373) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (98383) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
 I (98393) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
-W (99903) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
+W (99903) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3, win:64, cur_ssn:3), CONF:0xc0006001
 I (100913) esp_netif_handlers: sta ip: 192.168.99.200, mask: 255.255.255.0, gw: 192.168.99.1
 I (100913) BSP-SMOKE: [CASE4-S2] cycle=20/20 sta_ip=192.168.99.200 ap_if=ap40 reconnect_ms=3088 internal_free=346847
 I (100913) BSP-SMOKE: [CASE4-S2] SUMMARY: cycles=20 ok=20 fail=0 max_drift_after_c2=568 B (target <512 B) avg_reconnect_ms=3594 max_reconnect_ms=4466
@@ -2716,7 +2716,7 @@ I (100943) esp_https_server: Server listening on port 443
 I (100943) BSP-SMOKE: [HEAP:case6_ready] internal free=317375 largest=249856 min=285344 | psram free=16771784 largest=16515072
 I (100963) BSP-SMOKE: [CASE6-READY] https://192.168.99.200:443 (TLS1.3=on max_open_sockets=12 LWIP_MAX_SOCKETS=20)
 I (100973) main_task: Returned from app_main()
-W (101333) wifi:<ba-add>idx:1, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+W (101333) wifi:<ba-add>idx:1, ifx:0, tid:0, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
 I (105263) esp_https_server: performing session handshake
 I (105603) esp_https_server: performing session handshake
 I (106013) esp_https_server: performing session handshake

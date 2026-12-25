@@ -1,0 +1,353 @@
+I (286) esp_image: segment 1: paddr=0004d004 vaddr=2f000000 size=03014h ( 12308) load
+I (290) esp_image: segment 2: paddr=00050020 vaddr=40000020 size=d6a40h (879168) map
+I (435) esp_image: segment 3: paddr=00126a68 vaddr=2f003014 size=11488h ( 70792) load
+I (450) esp_image: segment 4: paddr=00137ef8 vaddr=2f014500 size=04e28h ( 20008) load
+I (460) boot: Loaded app from partition at offset 0x20000
+I (467) oct_psram: vendor id    : 0x0d (AP)
+I (468) oct_psram: Latency      : 0x01 (Fixed)
+I (468) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (469) oct_psram: dev id       : 0x03 (generation 4)
+I (473) oct_psram: density      : 0x05 (128 Mbit)
+I (478) oct_psram: good-die     : 0x06 (Pass)
+I (482) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (486) oct_psram: BurstType    : 0x00 ( Wrap)
+I (491) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (495) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (500) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (505) oct_psram: DriveStrength: 0x00 (1/1)
+I (509) MSPI Timing: Enter psram timing tuning
+I (662) esp_psram: Found 16MB PSRAM device
+I (663) esp_psram: Speed: 200MHz
+I (663) oct_psram: psram CS IO is dedicated
+I (664) cpu_start: Multicore app
+I (1027) esp_psram: SPI SRAM memory test OK
+I (1036) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (1037) cpu_start: Pro cpu start user code
+I (1037) cpu_start: cpu freq: 320000000 Hz
+I (1039) app_init: Application information:
+I (1042) app_init: Project name:     bsp_smoke_test
+I (1047) app_init: App version:      f22bcb2-dirty
+I (1052) app_init: Compile time:     Dec 25 2026 14:23:20
+I (1057) app_init: ELF file SHA256:  aa5db4812...
+I (1061) app_init: ESP-IDF:          v6.1.1
+I (1065) efuse_init: Min chip rev:     v0.0
+I (1069) efuse_init: Max chip rev:     v0.99 
+I (1073) efuse_init: Chip rev:         v0.0
+I (1077) heap_init: Initializing. RAM available for dynamic allocation:
+I (1083) heap_init: At 2F020BC0 len 0005A3F0 (360 KiB): RAM
+I (1089) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (1094) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (1099) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (1107) spi_flash: detected chip: generic
+I (1110) spi_flash: flash io: dio
+I (1113) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (1119) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (1126) oct_psram: psram CS IO is dedicated
+I (1130) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (1146) main_task: Started on CPU0
+I (1146) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (1156) main_task: Calling app_main()
+I (1156) BSP-SMOKE: === PHASE 0: Hardware & IDF Baseline ===
+I (1166) BSP-SMOKE: IDF=v6.1.1 chip_model=32 cores=2 rev=0.0
+I (1166) BSP-SMOKE: Flash=16777216 bytes (16 MB), PSRAM=16777216 bytes (16 MB)
+I (1176) BSP-SMOKE: eFuse burn policy: PHASE 2 HMAC Encrypted NVS (KEY_ID=3, FLASH_ENC=off)
+I (1186) BSP-SMOKE: [HEAP:boot] internal free=399015 largest=311296 min=366984 | psram free=16773220 largest=16515072
+I (1196) BSP-SMOKE: === CASE 1: PSRAM Bandwidth & 5-TLS + 2-KDF Memory Baseline ===
+I (1326) BSP-SMOKE: [CASE1] PSRAM 4 MiB write=65.3 MB/s read_verify=70.0 MB/s errors=0
+I (1326) BSP-SMOKE: [CASE1] 5xTLS+2xKDF delta: internal=-1740 B, psram=-414140 B
+I (1326) BSP-SMOKE: [CASE1] After free delta: internal=+0 B, psram=+0 B
+I (1336) BSP-SMOKE: === CASE 5: PBKDF2-HMAC-SHA-256 (PSA SHA-256 Yielded, Dual-Core) ===
+I (1586) BSP-SMOKE: [CASE5] Sanity vectors: c=1 PASS, c=4096 PASS (245 ms)
+I (20366) BSP-SMOKE: [CASE5] PSA-yielded (SRAM ws) iter=100000 vec100k=PASS vec2w=PASS | 1-way=5993 ms (st=0 hwm=11024 B) | 2-way dual-core wall=12634 ms (core0=12469 core1=12520 max_jitter=0 ms)
+I (26376) BSP-SMOKE: [CASE5] PSA-yielded (PSRAM ws) iter=100000 vec100k=PASS | 1-way=6003 ms (st=0 hwm=11024 B)
+I (34746) BSP-SMOKE: [CASE5] Native psa_key_derivation iter=100000 vec100k=PASS | 1-way=8372 ms (st=0 hwm=10712 B)
+I (34746) BSP-SMOKE: === CASE 7: Mbed TLS 4.1.1 PKI (PSA->PK->CSR+SAN, EKU, CT) ===
+I (34776) BSP-SMOKE: [CASE7-PKI] key=PASS csr_write=PASS csr_parse=PASS san_dns=PASS crt_parse=PASS crt_verify=PASS(flags=0x0) crt_neg=PASS(flags=0x4) eku_ext_present=0 eku_check_rc=0 ct_memcmp=PASS | stack_hwm=3840 B | delta internal=-280 B psram=-708 B
+I (34836) nvs: NVS partition "nvs" is encrypted.
+I (34836) BSP-SMOKE: === CASE 3: RGMII Ethernet (YT8531) Init & DHCP ===
+I (35406) BSP-SMOKE: [CASE3] YT8531 RGMII delays configured (Rx ~2ns, Tx ~1.95ns)
+I (35406) esp_eth.netif.netif_glue: 1e:29:04:d0:69:fd
+I (35406) esp_eth.netif.netif_glue: ethernet attached to netif
+I (37406) BSP-SMOKE: [CASE3] ETH LINK UP: phy_addr=0 mac=1e:29:04:d0:69:fd speed=1000M(2) duplex=FULL
+I (40026) esp_netif_handlers: eth ip: 192.168.99.183, mask: 255.255.255.0, gw: 192.168.99.1
+I (40026) BSP-SMOKE: [BSP-SMOKE] ETH_IP=192.168.99.183
+I (40026) BSP-SMOKE: [CASE3-ECHO] TCP echo server listening on port 7000
+I (40036) mdns_mem: mDNS task will be created from internal RAM
+I (40036) BSP-SMOKE: [CASE7-MDNS] advertised esp-smoke-test.local (_https._tcp:443)
+I (40046) BSP-SMOKE: === CASE 4 (Scenario 1): Config-B Ethernet + Isolated SoftAP (20 cycles) ===
+I (40056) BSP-SMOKE: [CASE4] START eth_echo_bytes=0 eth_echo_conns=0
+I (40056) pp: pp rom version: 395df10
+I (40066) net80211: net80211 rom version: 395df10
+I (40076) wifi:wifi driver task: 2f036c3c, prio:23, stack:6656, core=0
+I (40096) wifi:wifi firmware version: 5bb751d
+I (40096) wifi:wifi certification version: v7.0
+I (40096) wifi:config NVS flash: enabled
+I (40096) wifi:config nano formatting: disabled
+I (40096) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (40106) wifi:Init data frame dynamic rx buffer num: 32
+I (40106) wifi:Init static rx mgmt buffer num: 5
+I (40116) wifi:Init management short buffer num: 32
+I (40116) wifi:Init dynamic tx buffer num: 32
+I (40126) wifi:Init static tx FG buffer num: 2
+I (40126) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (40136) wifi:Init static rx buffer num: 10
+I (40136) wifi:Init dynamic rx buffer num: 32
+I (40136) wifi_init: rx ba win: 6
+I (40146) wifi_init: accept mbox: 6
+I (40146) wifi_init: tcpip mbox: 32
+I (40146) wifi_init: udp mbox: 6
+I (40156) wifi_init: tcp mbox: 6
+I (40156) wifi_init: tcp tx win: 5760
+I (40156) wifi_init: tcp rx win: 5760
+I (40166) wifi_init: tcp mss: 1440
+I (40166) wifi_init: WiFi IRAM OP enabled
+I (40166) wifi_init: WiFi RX IRAM OP enabled
+I (40176) wifi_init: WiFi SLP IRAM OP enabled
+I (40186) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (40246) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (40246) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (40246) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (40256) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (40256) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (40266) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (40266) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (40276) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (40276) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (40286) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (40286) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (40296) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (40296) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (40306) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (40306) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (40316) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (40316) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (40326) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (40336) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (40336) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (40346) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (40356) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (40356) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (40366) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (40376) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (40376) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (40386) wifi:mode : softAP (1e:29:04:d0:69:fc)
+I (40396) wifi:Total power save buffer number: 16
+I (40396) wifi:Init max length of beacon: 752/752
+I (40396) wifi:Init max length of beacon: 752/752
+I (40406) esp_netif_lwip: DHCP server started on interface esp_cockpit_rec_ap with IP: 192.168.4.1
+I (40506) httpd: httpd_server_init: Binding server to interface: ap2
+I (40506) BSP-SMOKE: [CASE4-AP-STATE] cycle=1 ap_if=ap2 ap_netif_up=1
+I (40506) BSP-SMOKE: [CASE4-AP-HTTP] peer=192.168.4.1 host=192.168.4.1 status=200
+I (43756) BSP-SMOKE: [CASE4-AP-HTTP] peer=192.168.4.1 host=evil.example status=403
+I (47006) BSP-SMOKE: [CASE4-AP-PROBE] host_valid_200=PASS (HTTP/1.1 200 OK) host_spoof_403=PASS (HTTP/1.1 403 Forbidden)
+I (47006) BSP-SMOKE: [CASE4-HOLD] ETH_IP=192.168.99.183 AP_IF=ap2 AP_IP=192.168.4.1 HOLD=180s
+[HOST] eth_port80_rc=0
+[2026-12-25T14:25:26Z] === Case 4 Ethernet port-80 isolation check (192.168.99.183:80) ===
+[2026-12-25T14:25:26Z] PASS: 192.168.99.183:80 refused ([Errno 111] Connection refused)
+
+I (151256) wifi:new:<6,0>, old:<6,1>, ap:<6,0>, sta:<255,255>, prof:6, snd_ch_cfg:0x0
+I (151256) wifi:(trc)phytype:CBW20-SGI, snr:56, maxRate:0, highestRateIdx:0
+W (151256) wifi:(trc)band:2G, phymode:3, highestRateIdx:0, lowestRateIdx:11, dataSchedTableSize:14
+I (151266) wifi:(trc)band:2G, rate(S-MCS7, rateIdx:0), ampdu(rate:S-MCS7, schedIdx(0, stop:8)), snr:56, ampduState:wait operational
+I (151276) wifi:ifidx:1, rssi:-32, nf:-88, phytype(0x3, CBW20-SGI), phymode(0x3, 11bgn), max_rate:0, he:0, vht:0, ht:1
+I (151286) wifi:(ht)max.RxAMPDULenExponent:0(8191 bytes), MMSS:6(8 us)
+I (151296) wifi:station: xx:xx:xx:xx:xx:xx join, AID=1, bgn, 20
+I (151336) BSP-SMOKE: [CASE4-AP-CLIENT] STACONNECTED aid=1
+I (152556) esp_netif_lwip: DHCP server assigned IP to a client, IP is: 192.168.4.2
+I (152556) BSP-SMOKE: [CASE4-AP-CLIENT] STAIPASSIGNED ip=192.168.4.2
+I (154176) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:64, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (154186) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:64, batimeout:0, txa_wnd:64
+W (154486) wifi:conn=0x2f03df30 alloc softap rx ba index=0 ba index 8
+I (154496) wifi:<ba-add>extra, idx:0, ifx:1, tid:0, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:3719, win:64), CONF:0xc0000001
+W (154846) wifi:conn=0x2f03df30 alloc softap rx ba index=1 ba index 8
+I (154846) wifi:<ba-add>extra, idx:1, ifx:1, tid:2, TAHI:0xREDACTED, TALO:0xREDACTED, (ssn:4063, win:64), CONF:0xc0002021
+I (206976) BSP-SMOKE: [CASE4-AP-HTTP] peer=192.168.4.2 host=192.168.4.1 status=200
+W (207046) httpd_uri: httpd_uri: URI '/favicon.ico' not found
+W (207046) httpd_txrx: httpd_resp_send_err: 404 Not Found - Nothing matches the given URI
+I (227006) BSP-SMOKE: [CASE4-HOLD-END]
+I (227106) wifi:station: xx:xx:xx:xx:xx:xx leave, AID = 1, reason = 2, bss_flags is 691315, bss:0x2f041838
+I (227106) wifi:<ba-del>idx:0, tid:0
+I (227106) wifi:<ba-del>idx:1, tid:2
+I (227106) BSP-SMOKE: [CASE4-AP-CLIENT] STADISCONNECTED aid=1 reason=2
+I (227116) wifi:new:<6,2>, old:<6,0>, ap:<6,2>, sta:<255,255>, prof:6, snd_ch_cfg:0x0
+I (227206) wifi:flush txq
+I (227206) wifi:stop sw txq
+I (227206) wifi:lmac stop hw txq
+I (227206) wifi:Deinit lldesc rx mblock:10
+I (227216) BSP-SMOKE: [CASE4] cycle=1/20 internal_free=353475 eth_disc=0
+I (227216) pp: pp rom version: 395df10
+I (227216) net80211: net80211 rom version: 395df10
+I (227226) wifi:wifi driver task: 2f03ddc4, prio:23, stack:6656, core=0
+I (227246) wifi:wifi firmware version: 5bb751d
+I (227246) wifi:wifi certification version: v7.0
+I (227246) wifi:config NVS flash: enabled
+I (227246) wifi:config nano formatting: disabled
+I (227246) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (227256) wifi:Init data frame dynamic rx buffer num: 32
+I (227256) wifi:Init static rx mgmt buffer num: 5
+I (227266) wifi:Init management short buffer num: 32
+I (227266) wifi:Init dynamic tx buffer num: 32
+I (227276) wifi:Init static tx FG buffer num: 2
+I (227276) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (227286) wifi:Init static rx buffer num: 10
+I (227286) wifi:Init dynamic rx buffer num: 32
+I (227296) wifi_init: rx ba win: 6
+I (227296) wifi_init: accept mbox: 6
+I (227296) wifi_init: tcpip mbox: 32
+I (227306) wifi_init: udp mbox: 6
+I (227306) wifi_init: tcp mbox: 6
+I (227306) wifi_init: tcp tx win: 5760
+I (227306) wifi_init: tcp rx win: 5760
+I (227316) wifi_init: tcp mss: 1440
+I (227316) wifi_init: WiFi IRAM OP enabled
+I (227326) wifi_init: WiFi RX IRAM OP enabled
+I (227326) wifi_init: WiFi SLP IRAM OP enabled
+W (227336) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (227336) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (227336) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (227346) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (227346) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (227356) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (227366) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (227366) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (227376) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (227376) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (227386) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (227386) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (227396) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (227396) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (227406) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (227406) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (227416) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (227426) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (227426) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (227436) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (227436) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (227446) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (227456) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), I (227636) httpd: httpd_server_init: Binding server to interface: ap3
+I (227986) wifi:flush txq
+I (227986) wifi:stop sw txq
+I (227986) wifi:lmac stop hw txq
+I (227986) wifi:Deinit lldesc rx mblock:10
+I (227996) BSP-SMOKE: [CASE4] cycle=2/20 internal_free=353475 eth_disc=0
+I (227996) pp: pp rom version: 395df10
+I (227996) net80211: net80211 rom version: 395df10
+I (228006) wifi:wifi driver task: 2f03ddc4, prio:23, stack:6656, core=0
+I (228026) wifi:wifi firmware version: 5bb751d
+I (228026) wifi:wifi certification version: v7.0
+I (228026) wifi:config NVS flash: enabled
+I (228026) wifi:config nano formatting: disabled
+I (228026) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (228036) wifi:Init data frame dynamic rx buffer num: 32
+I (228036) wifi:Init static rx mgmt buffer num: 5
+I (228046) wifi:Init management short buffer num: 32
+I (228046) wifi:Init dynamic tx buffer num: 32
+I (228056) wifi:Init static tx FG buffer num: 2
+I (228056) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (228066) wifi:Init static rx buffer num: 10
+I (228066) wifi:Init dynamic rx buffer num: 32
+I (228076) wifi_init: rx ba win: 6
+I (228076) wifi_init: accept mbox: 6
+I (228076) wifi_init: tcpip mbox: 32
+I (228086) wifi_init: udp mbox: 6
+I (228086) wifi_init: tcp mbox: 6
+I (228086) wifi_init: tcp tx win: 5760
+I (228096) wifi_init: tcp rx win: 5760
+I (228096) wifi_init: tcp mss: 1440
+I (228096) wifi_init: WiFi IRAM OP enabled
+I (228106) wifi_init: WiFi RX IRAM OP enabled
+I (228106) wifi_init: WiFi SLP IRAM OP enabled
+W (228116) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (228116) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (228126) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (228126) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (228136) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (228136) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (228146) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (228146) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (228156) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (228156) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (228166) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (228166) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (228176) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (228176) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (228186) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (228186) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (228196) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (228206) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (228206) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (228216) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (228226) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (228226) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (228236) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (228246) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (228246) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (228256) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (228266) wifi:mode : softAP (1e:29:04:d0:69:fc)
+I (228266) wifi:Total power save buffer number: 16
+I (228266) wifi:Init max length of beacon: 752/752
+I (228276) wifi:Init max length of beacon: 752/752
+I (228276) esp_netif_lwip: DHCP server started on interface esp_cockpit_rec_ap with IP: 192.168.4.1
+I (228376) httpd: httpd_server_init: Binding server to interface: ap4
+I (228726) wifi:flush txq
+I (228726) wifi:stop sw txq
+I (228726) wifi:lmac stop hw txq
+I (228726) wifi:Deinit lldesc rx mblock:10
+I (228736) BSP-SMOKE: [CASE4] cycle=3/20 internal_free=353475 eth_disc=0
+I (228736) pp: pp rom version: 395df10
+I (228736) net80211: net80211 rom version: 395df10
+I (228746) wifi:wifi driver task: 2f03ddc4, prio:23, stack:6656, core=0
+I (228766) wifi:wifi firmware version: 5bb751d
+I (228766) wifi:wifi certification version: v7.0
+I (228766) wifi:config NVS flash: enabled
+I (228766) wifi:config nano formatting: disabled
+I (228766) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (228776) wifi:Init data frame dynamic rx buffer num: 32
+I (228776) wifi:Init static rx mgmt buffer num: 5
+I (228786) wifi:Init management short buffer num: 32
+I (228786) wifi:Init dynamic tx buffer num: 32
+I (228796) wifi:Init static tx FG buffer num: 2
+I (228796) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (228806) wifi:Init static rx buffer num: 10
+I (228806) wifi:Init dynamic rx buffer num: 32
+I (228816) wifi_init: rx ba win: 6
+I (228816) wifi_init: accept mbox: 6
+I (228816) wifi_init: tcpip mbox: 32
+I (228826) wifi_init: udp mbox: 6
+I (228826) wifi_init: tcp mbox: 6
+I (228826) wifi_init: tcp tx win: 5760
+I (228836) wifi_init: tcp rx win: 5760
+I (228836) wifi_init: tcp mss: 1440
+I (228836) wifi_init: WiFi IRAM OP enabled
+I (228846) wifi_init: WiFi RX IRAM OP enabled
+I (228846) wifi_init: WiFi SLP IRAM OP enabled
+W (228856) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (228856) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (228866) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (228866) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (228876) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (228876) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (228886) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (228886) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (228896) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (228896) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (228906) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (228906) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (228916) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (228916) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (228926) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (228926) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (228936) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (228946) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (228946) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (228956) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (228966) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (228966) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (228976) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (228986) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (228986) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (228996) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (229006) wifi:mode : softAP (1e:29:04:d0:69:fc)
