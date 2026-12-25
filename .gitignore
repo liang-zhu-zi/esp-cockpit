@@ -68,3 +68,4 @@ webui/node_modules/
 webui/dist/
 
 .clangd
+.cache/

@@ -4,6 +4,15 @@
 /* Fixed linker symbols emitted by target_add_binary_data() for ECWP v1 table. */
 extern const uint8_t weak_passwords_ecwp_bin_start[] asm("_binary_weak_passwords_ecwp_bin_start");
 extern const uint8_t weak_passwords_ecwp_bin_end[] asm("_binary_weak_passwords_ecwp_bin_end");
+#else
+static const uint8_t *s_host_ecwp_data = NULL;
+static size_t s_host_ecwp_len = 0u;
+
+void esp_cockpit_security_set_host_weak_password_table(const uint8_t *data, size_t len)
+{
+    s_host_ecwp_data = data;
+    s_host_ecwp_len = (data != NULL) ? len : 0u;
+}
 #endif
 
 esp_err_t esp_cockpit_security_get_weak_password_table(const uint8_t **out_data, size_t *out_len)
@@ -16,9 +25,14 @@ esp_err_t esp_cockpit_security_get_weak_password_table(const uint8_t **out_data,
     *out_len = (size_t)(weak_passwords_ecwp_bin_end - weak_passwords_ecwp_bin_start);
     return ESP_OK;
 #else
-    *out_data = NULL;
-    *out_len = 0u;
-    return ESP_ERR_NOT_SUPPORTED;
+    if (s_host_ecwp_data == NULL || s_host_ecwp_len == 0u) {
+        *out_data = NULL;
+        *out_len = 0u;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    *out_data = s_host_ecwp_data;
+    *out_len = s_host_ecwp_len;
+    return ESP_OK;
 #endif
 }
 

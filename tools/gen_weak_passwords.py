@@ -98,6 +98,9 @@ def format_c_array(blob: bytes, symbol_name: str) -> str:
         "#include <stdalign.h>",
         "#include <stddef.h>",
         "#include <stdint.h>",
+        "#if !defined(__cplusplus) && (!defined(__STDC_VERSION__) || __STDC_VERSION__ < 202311L)",
+        "#include <stdalign.h>",
+        "#endif",
         "",
         f"alignas(8) const uint8_t {symbol_name}[] = {{",
     ]
@@ -167,11 +170,15 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.output_bin is not None:
         args.output_bin.parent.mkdir(parents=True, exist_ok=True)
-        args.output_bin.write_bytes(blob)
+        # Skip rewrite when unchanged to avoid redundant re-linking in CMake reconfigure.
+        if not args.output_bin.exists() or args.output_bin.read_bytes() != blob:
+            args.output_bin.write_bytes(blob)
 
     if args.output_c is not None:
         args.output_c.parent.mkdir(parents=True, exist_ok=True)
-        args.output_c.write_text(format_c_array(blob, args.c_symbol), encoding="utf-8")
+        c_bytes = format_c_array(blob, args.c_symbol).encode("utf-8")
+        if not args.output_c.exists() or args.output_c.read_bytes() != c_bytes:
+            args.output_c.write_bytes(c_bytes)
 
     print(
         f"gen_weak_passwords: OK entries={len(sorted_digests)} bytes={len(blob)} "

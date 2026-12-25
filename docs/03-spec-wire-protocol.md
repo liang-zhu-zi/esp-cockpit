@@ -43,13 +43,13 @@
   * 窗口期内仅允许**首个合法客户端**原子完成 `esp_cockpit.auth.initialize`，成功后窗口立即关闭；**若因密码不符合强度/拒绝列表规范而初始化失败，窗口保持开放直至超时或某次调用成功**。
 * **`POST /rpc` 预分发与鉴权精确流水线（强制顺序）**：
   1. **HTTP 层检查**：方法校验（非 `POST` 返 `405`）→ 精确 `Origin` 校验（缺失/不匹配返 `403`）→ `Content-Type` 校验（接受 `application/json` 与 `application/json; charset=utf-8`，否则返 `415`）→ 请求体长度 `<= limits.maxRequestBytes`（超限返 `413`）。
-  2. **JSON 严格词法预检与信封解析**：语法或信封错误返 HTTP `200` + `-32700`/`-32600`；通道绑定违规（如经 HTTP 调用 `subscribe`/`unsubscribe`）返 `-32600`。
+  2. **JSON 严格词法预检与信封解析**：拒绝嵌套深度 `> 16` 或 token 数 `> 512`、合法 UTF-8 与禁孤立 UTF-16 代理项（`\uD800..\uDFFF`）/ `\u0000` / 反转义重复键；语法或信封错误返 HTTP `200` + `-32700`/`-32600`（不在鉴权前执行通道绑定检查，以免未认证请求泄露通道规则）。
   3. **统一会话门禁**：凡 `method` 不属于公开集合 `{esp_cockpit.auth.status, esp_cockpit.auth.initialize, esp_cockpit.auth.login}`，**无论设备是否已初始化、无论方法是否存在**，一律先校验 `esp_cockpit_session` Cookie；缺失、无效、过期或已被 LRU 淘汰均**直接返回 HTTP `401 Unauthorized`**（不泄露方法清单，并与 WebUI `auth.session.get` 启动探测一致）。
   4. **CSRF 门禁**：状态变更类已认证 HTTP 方法经恒定时间比对校验 `X-CSRF-Token` → 失败返 HTTP `403`。
-  5. **方法分发、前置状态与参数校验**：未知方法返 `-32601`；`auth.initialize`（已初始化或窗口未开放）与 `auth.login`（`initialized == false`）先检查初始化状态 → 不满足直接返 `-32008`（不消耗 KDF 算力与限速额度）；按 Schema 校验参数结构、类型以及新密码长度/ASCII 与 `ECWP` v1 弱密码拒绝列表 → 不合规直接返 `-32602`（不消耗 KDF 算力与限速额度）。
+  5. **方法分发、通道绑定、前置状态与参数校验**：先检查通道绑定（如经 HTTP 调用 `subscribe`/`unsubscribe`，或经已认证 WSS 调用仅限 HTTP 的认证方法 → 返 `-32600`）；未知方法返 `-32601`；`auth.initialize`（已初始化或窗口未开放）与 `auth.login`（`initialized == false`）先检查初始化状态 → 不满足直接返 `-32008`（不消耗 KDF 算力与限速额度）；按 Schema 校验参数结构、类型以及密码长度/可打印 ASCII（`0x20..0x7E`）与（仅新密码）`ECWP` v1 弱密码拒绝列表 → 不合规直接返 `-32602`（不消耗 KDF 算力与限速额度）。
   6. **KDF 限速与 Context B 准入门禁**：仅对已通过步骤 5 且确实需要进入 Context B 执行 PBKDF2 的请求生效——`auth.login` 与 `auth.password.change` 检查全局 `maxLoginAttemptsPerMinute`、渐进冷却窗（`maxLoginDelayMs`）及 Context B 并发/排队槽位（超限直接返 HTTP `429`）；`auth.initialize` **仅**受 Context B 并发/排队槽位保护（超限返 HTTP `429`），不受既有 `login_failure` 冷却窗阻塞（防止未认证登录洪水锁死物理初始化窗口）。通过后投递至 Context B 或 Context C 执行。
 * **密码规范化、KDF 存储与强度规则**：
-  * **新密码强度与拒绝列表作用域**：12–128 字节可打印 ASCII 字符校验（去除首尾 `0x20` 后，保留内部空格、拒绝控制字符、超限不截断）及离线弱密码拒绝列表（默认约 Top 10k 许可证清晰词表，经 `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` / `_MAX_ENTRIES` 配置）**仅作用于设置新密码**（`auth.initialize.password` 与 `auth.password.change.newPassword`，不合规返回 `-32602`）。**绝不对 `auth.login.password` 或 `auth.password.change.currentPassword` 套用弱密码拒绝列表**，防止未来词表扩充锁死既有合法管理员。
+  * **密码归一化与拒绝列表作用域**：所有密码输入（`auth.initialize.password`、`auth.login.password`、`auth.password.change.currentPassword` 与 `newPassword`）统一先去除首尾 ASCII 空格 `0x20`（保留内部空格，拒绝 `< 0x20` 或 `> 0x7E` 非可打印 ASCII 字符、超限不截断），长度约束为 12–128 字节（不合规在步骤 5 直接返 `-32602`，不消耗 KDF）。离线弱密码拒绝列表（默认约 Top 10k 许可证清晰词表，经 `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` / `_MAX_ENTRIES` 配置）**仅作用于设置新密码**（`auth.initialize.password` 与 `auth.password.change.newPassword`，不合规返回 `-32602`）。**绝不对 `auth.login.password` 或 `auth.password.change.currentPassword` 套用弱密码拒绝列表**，防止未来词表扩充锁死既有合法管理员。
   * 密码存储必须采用带版本头的结构化记录（包含算法标识、16 字节 CSPRNG 随机盐值与成本参数）：首版（v1.0）仅内置实现基于 mbedTLS 的 **PBKDF2-HMAC-SHA-256**（迭代次数由 `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` 配置，下限 $\ge 100,000$，实机校准参数登记于 `06-qa-and-support-matrix.md`）；记录版本头为远期 **Argon2id** 保留算法 ID，v1.0 不引入第三方 Argon2 依赖，确保后续固件升级平滑兼容既有管理员凭据。
 * **抗暴力破解、KDF 保护与密码学实现红线**：
   * 在执行高成本密码 KDF 前实施全局限速、渐进冷却窗与并发/排队准入限制；准入拒绝在预分发层直接返回 HTTP `429`（不消耗 KDF 资源）；已分发后的非 KDF 速率限制返回 `-32007`。
@@ -86,8 +86,8 @@
 | `esp_cockpit.read` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"items": [{"path": {"clusterId": string, "attributeId": string}}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "value"?: any, "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.write` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"items": [{"path": {...}, "value": any, "expectedVersion": string}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.invoke` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
-| `<app_namespace>.<method>` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | 命名参数对象 `{...}` | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
-| `esp_cockpit.operation.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}` |
+| `<app_namespace>.<method>` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | 命名参数对象 `{...}`（0 参数时允许省略或 `{}`） | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
+| `esp_cockpit.operation.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}`（非终态 `result: null, error: null`；`"succeeded"` 含 `result` 且 `error: null`；`"failed"` 含 `error` 且 `result: null`；超时 `-32011` 仍保留 `operationRetentionMs` 供查询） |
 | `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": "0"}]}` |
 | `esp_cockpit.unsubscribe` | 仅限 WSS 会话 | `{"subscriptionId": string}` | `{"removed": boolean}`（不存在或已终止返回 `removed: false`） |
 
@@ -96,27 +96,28 @@
 * **批量路径与分页边界**：
   * `esp_cockpit.read`、`esp_cockpit.write` 与 `esp_cockpit.subscribe` 均要求 `items` 为非空数组且同一请求内 `(clusterId, attributeId)` 路径唯一；空数组、重复路径或信封/类型结构错误一律整条拒绝并返回 `-32602`（`Invalid params`）；条目数超过 `limits.maxMultiPathItems`（`read`/`write`）或 `limits.maxSubscriptionPaths`（`subscribe`）整条拒绝并返回 `-32005`（`resource_limit`）。
   * `read`/`write` 通过整条校验后允许部分成功：未知路径（`-32004`）、只读属性写（`-32002`）、单值类型/范围错（`-32602`）、乐观锁版本冲突（`-32003`）及单路径回调错误均归入对应逐项 `items[].error`，其余合法路径继续执行。
-  * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 Cluster 的 `method`）；`cursor` 对客户端完全不透明并绑定 `schemaVersion`。
-* **只写属性读取**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径则整条拒绝并返回 `-32002` `not_authorized`）。
+  * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；未知 `clusterId` 返回 `-32004`，非法 `cursor` 返回 `-32602`，`cursor` 绑定 `schemaVersion` 过期返回 `-32009`；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 Cluster 的 `method`）；`cursor` 对客户端完全不透明。
+  * `esp_cockpit.capabilities.get` 输出的 `methods`、`capabilities` 与 `clusters` 均按 ASCII 字典序确定性排列（内置方法集合包含 §3.1 与 §4 中当前编译启用的全部 `esp_cockpit.*` 方法及已注册 `<app_namespace>.<method>`）。
+* **只写属性读取与订阅未知路径**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径整条拒绝返回 `-32002` `not_authorized`；包含未知路径整条拒绝返回 `-32004` `not_found`）。
 * **服务端推送 Notification（无 `id`，仅限 WSS）**：
   * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`esp_cockpit.subscribe` 初始快照响应中每个路径的 `sequence` 固定为 `"0"`；后续变更推送的 `sequence` 从 `"1"` 开始单调递增，跳号表示服务端合并了中间更新，客户端按 `BigInt` 数值比较仅应用 `newSeq > lastSeq` 的最新值）。
   * `esp_cockpit.subscription.terminated`：`params: {"subscriptionId": string, "reason": "resource_limit" | "read_failed"}`。
 
 ### 3.2 Schema 条目字段规范
 
-* **`attribute`**：必填 `kind`、`id`、`type`（`boolean` | `integer` | `number` | `string` | `enum`）、`access`（非空数组，成员 `read`/`write`）、`nullable`。可选 `minimum`、`maximum`、`maxBytes`、`enumValues`（非空字符串数组）、`enumLabels`（与 `enumValues` 等长）、`label`、`unit`、`default`（仅作 UI 建议，绝不自动写入）。
-* **`command` / `method`**：必填 `kind`、`id`（`command` 为局部标识，`method` 为完整方法名）、`arguments`（对象数组，含 `id`、`type`、`required`、`nullable` 及可选约束）、`result`（类型描述对象，无返回值用 `{"type": "null", "nullable": true}`）、`retrySafe`（布尔值，缺失或未知一律视为 `false`）。
+* **`attribute`**：必填 `kind`、`id`、`type`（`boolean` | `integer` | `number` | `string` | `enum`）、`access`（非空数组，成员 `read`/`write`）、`nullable`。可选 `minimum`、`maximum`、`maxBytes`（`string` 类型未指定或 C 端 `max_bytes == 0` 时输出 `limits.maxStringBytes`）、`enumValues`（非空字符串数组）、`enumLabels`（与 `enumValues` 等长）、`label`、`unit`、`default`（仅作 UI 建议，绝不自动写入）。
+* **`command` / `method`**：必填 `kind`、`id`（`command` 为局部标识，`method` 为完整方法名）、`arguments`（对象数组，含 `id`、`type`（支持 `boolean` | `integer` | `number` | `string` | `enum`）、`required`、`nullable` 及可选约束）、`result`（类型描述对象，支持上述类型；无返回值用 `{"type": "null", "nullable": true}`）、`retrySafe`（布尔值，缺失或未知一律视为 `false`）。
 
 ## 4. 设备证书管理与安全审计 RPC 契约
 
-启用对应能力时，须在 `capabilities.get` 中声明 `"esp_cockpit.cert_management"` 与/或 `"esp_cockpit.security_audit"`；仅在启用证书管理时要求 `limits.maxStringBytes >= 4096`、`limits.maxRequestBytes >= 8192`。
+启用对应能力时，须在 `capabilities.get` 中声明 `"esp_cockpit.cert_management"` 与/或 `"esp_cockpit.security_audit"`；启用证书管理或本地身份恢复 SoftAP 时均要求 `limits.maxStringBytes >= 4096`、`limits.maxRequestBytes >= 8192`。
 
 | 方法名 | 通道、鉴权与 CSRF 要求 | 请求 `params` | 成功 `result` |
 | :--- | :--- | :--- | :--- |
 | `esp_cockpit.cert.info.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"subjectCn": string, "sanDns": string, "notBeforeUnix": string, "notAfterUnix": string, "timeTrusted": boolean, "isExpired": boolean, "expiryWarning": boolean, "hasPendingCsr": boolean}`（依据 `tls.expiry_warning_days` 计算；`timeTrusted=false` 时 `isExpired` 与 `expiryWarning` 恒为 `false`） |
 | `esp_cockpit.cert.csr.generate` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | 省略或 `{}` | `{"csrPem": string, "hasPendingCsr": true}`（设备本地生成 ECDSA NIST P-256 `secp256r1` 私钥并签发 SHA-256 PKCS#10 CSR，私钥永不导出；未消费 `pending_key` 持久化于 Encrypted NVS，跨重启与恢复窗口存活；重复生成覆盖旧未消费 `pending_key`，不影响当前活动证书与私钥） |
 | `esp_cockpit.cert.import` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"certPem": string}` | `{"imported": true, "notBeforeUnix": string, "notAfterUnix": string}`（依据 `ca_bundle_pem` 校验信任链、SAN、ServerAuth EKU、公钥匹配及 `notAfter > notBefore`；`timeTrusted=false` 时跳过当前时钟比对，设备端不硬性拒绝叶证书总有效期上限——浏览器对用户私有根硬上限 825 天，推荐策略 $\le 398$ 天；失败返回 `-32012` 并保留旧证书；成功提交后清理 `pending_key`，并在响应刷出后短暂重载 HTTPS/WSS 监听上下文使新证书即时生效且保留活动 RAM 会话） |
-| `esp_cockpit.audit.list` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"startSeq"?: string, "limit": integer}` | `{"items": [{"recordSeq": string, "bootId": string, "uptimeMs": string, "utcTimestamp": string \| null, "timeValid": boolean, "actor": "admin" \| "unauthenticated", "eventType": string, "count": integer}], "nextStartSeq": string \| null, "droppedCount": string}`（按 `recordSeq` **升序**返回 `recordSeq >= startSeq` 条目；省略 `startSeq` 或传 `"0"` 从最早保留条目开始；`1 <= limit <= limits.maxSchemaPageItems`；`nextStartSeq` 为末条 `recordSeq + 1`，无更新条目时为 `null`） |
+| `esp_cockpit.audit.list` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"startSeq"?: string, "limit": integer}`（`startSeq` 为严格无符号十进制数字字符串 `^[0-9]+$`） | `{"items": [{"recordSeq": string, "bootId": string, "uptimeMs": string, "utcTimestamp": string \| null, "timeValid": boolean, "actor": "admin" \| "unauthenticated", "eventType": string, "count": integer}], "nextStartSeq": string \| null, "droppedCount": string}`（按 `recordSeq` **升序**返回 `recordSeq >= startSeq` 条目；省略 `startSeq` 或传 `"0"` 从最早保留条目开始；`1 <= limit <= limits.maxSchemaPageItems`；`nextStartSeq` 为末条 `recordSeq + 1`，无更新条目时为 `null`） |
 
 * **审计隐私与事件枚举**：`eventType` 固定为 `"init"`、`"login_success"`、`"login_failure"`、`"logout"`、`"password_changed"`、`"session_revoked"`、`"cert_rotated"`、`"recovery_window"`、`"factory_reset"`。严禁记录密码、恢复码、Token、Wi-Fi 凭据或客户端 IP；恢复出厂后清空旧日志并写入首条 `"factory_reset"`。审计日志持久化于 Encrypted NVS（`tls.storage_namespace`，默认 64 条环形槽位）；高危状态变更事件立即落盘，连续 `login_failure` 首条落盘后按 60 秒窗口在 RAM 聚合 `count` 写回以防止 Flash 磨损。
 
@@ -145,7 +146,7 @@
 | `403 Forbidden` | 浏览器 `Origin` 不匹配，或状态变更请求缺少/错误 `X-CSRF-Token` | 不分发 RPC |
 | `404 Not Found` | 未知路径，或本地身份恢复窗口期间访问 `/rpc`、`/rpc/ws` 等非白名单路径 | 恢复通道下隔离常规接口 |
 | `413 Payload Too Large` | 请求体超过 `limits.maxRequestBytes` | 不分发 RPC |
-| `422 Unprocessable Entity` | 恢复端点 `POST /recovery/cert` 证书校验失败（`cert_validation_failed`）或无待轮换 CSR（`no_pending_csr`） | 保留原身份不变 |
+| `422 Unprocessable Entity` | 恢复端点 `POST /recovery/cert` 证书校验失败（`cert_validation_failed`）或无待轮换 CSR（`no_pending_csr`） | `{"error": "<code>", "message": "<text>"}`；保留原身份不变 |
 | `429 Too Many Requests` | 预分发层 KDF 全局速率限制、渐进冷却窗或并发/排队准入拒绝 | 不执行 KDF，不分发 RPC |
 | `503 Service Unavailable` | Web 服务暂不可用、预分发全局缓冲不足，或恢复端点 `POST /recovery/csr`、`POST /recovery/cert` 遇 `maintenance_lock` 占用（`{"error": "busy", "message": "..."}`） | 不分发 RPC |
 
@@ -206,3 +207,6 @@
 * **v1.0-rc.4（Phase 0 阶段评审整改修订）**：
   * **修复 `POST /rpc` 步骤 5/6 顺序冲突**：将方法分发、前置状态校验（`-32008`）与参数/弱密码校验（`-32602`）前移至步骤 5；步骤 6 仅对需进入 Context B 执行 PBKDF2 的合法请求执行限速与准入（`429`），并明确 `auth.initialize` 仅受并发/排队槽位保护、不受 `login_failure` 冷却窗阻塞。
   * **锁冲突与表述精度**：补充 `maintenance_lock` 冲突映射（常规 RPC `-32006`、恢复端点 HTTP `503`）；修正 `bootId` 位宽表述、统一 `auth.logout` 参数为 `省略或 {}`，并限定 `maxStringBytes >= 4096` / `maxRequestBytes >= 8192` 仅在启用证书管理时强制。
+* **v1.0-rc.5（Phase 0.5 评审门禁闭环修订）**：
+  * **修复 `POST /rpc` Step 2 vs Step 3 通道绑定冲突（M-2）**：将 HTTP 通道绑定检查后移至 Step 5（Cookie `401` 与 CSRF `403` 门禁之后），杜绝未认证请求绕过 `401` 返回 `-32600`。
+  * **补齐 Phase 1 `src/rpc` 与安全边界细节（M-4/m-1）**：明确 0 参数方法可省略 `params`、`Operation` 非终态/终态字段互斥、`schema.list` 错误码与 `maxBytes`/`enum` 输出、`capabilities.get` 字典序确定性、全路径密码去首尾 `0x20` 与 `0x20..0x7E` 校验、`subscribe` 未知路径 `-32004`、`audit.list.startSeq` 格式与恢复 `422` JSON 结构，并同步启用 `ENABLE_IDENTITY_RECOVERY_AP=y` 时的 `maxStringBytes >= 4096` / `maxRequestBytes >= 8192` 约束。

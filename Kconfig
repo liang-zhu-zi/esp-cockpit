@@ -30,10 +30,13 @@ menu "ESP-Cockpit Configuration"
         bool "Enable isolated SoftAP local identity recovery channel"
         default y
         depends on ESP_WIFI_ENABLED
+        select MBEDTLS_X509_CREATE_C
         help
             Enables esp_cockpit_open_identity_recovery_window() using an isolated
             WPA2-PSK SoftAP ("esp_cockpit_rec_ap", 192.168.4.1/24) and a port-80
-            HTTP server strictly bound to that interface.
+            HTTP server strictly bound to that interface. Selects
+            MBEDTLS_X509_CREATE_C so CSR/PEM generation remains available even
+            when CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT is disabled.
 
     config ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI
         bool "Embed custom WebUI bundle instead of component default"

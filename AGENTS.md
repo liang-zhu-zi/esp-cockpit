@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已完成 Phase 0 整改与测试底座（`docs v1.0-rc.4` 基线，`07-internal-design.md` 已于 `2026-12-25` 复审重新冻结，BSP 补测日志归档于 `docs/evidence/bsp-smoke-2026-12-25/`），就绪进入 Phase 1 核心模块编码；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
+- 当前仓库已完成 Phase 0.5（Gate 1）评审闭环与 L1 测试底座收口（`docs v1.0-rc.5` 基线，`07-internal-design.md` 已于 `2026-12-25` 复审修订重新冻结，Config-A/B BSP 日志归档于 `docs/evidence/bsp-smoke-2026-12-25/`，Gate 2 实机补测须在 Phase 2/3 启动前闭环），就绪进入 Phase 1 纯逻辑核心模块编码与 L1 Host 测试；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh
@@ -32,7 +32,7 @@
   cmake --build build-host
   ctest --test-dir build-host --output-on-failure
   ```
-  覆盖 C17/C23（`gnu17`/`gnu23`）/ C++20/C++26（`gnu++20`/`gnu++26`）编译、全部 30 个公共 API 符号链接、`esp_cockpit_new()` 基础校验、`cmake/webui_embed.cmake` 正反校验及 `tools/pack_webui.py` / `assets/webui_default.gz` 一致性测试。
+  覆盖 C17/C23（`gnu17`/`gnu23`）/ C++20/C++26（`gnu++20`/`gnu++26`）编译、ASan/UBSan、Unity 2.6.0、线程安全 FI 钩子、同源 `cJSON` / `zlib`、Host 态 `ECWP` v1 / WebUI 注入、全部 30 个公共 API 符号链接、`esp_cockpit_new()` 基础校验、`cmake/webui_embed.cmake` 正反校验、`tools/pack_webui.py` / `assets/webui_default.gz` 一致性测试及 `tools/gen_weak_passwords.py` 测试。
 - 规划中的完整分层测试工具链以 `docs/06-qa-and-support-matrix.md` 为准：
   - 单元测试（Linux Host）：Unity / CMock；故障注入桩私有头文件位于 `test/include/esp_cockpit_test_fi.h`，仅通过测试专用 Kconfig `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` 启用，生产与示例构建严禁开启。
   - 实机与压测：pytest-embedded（含 `docs/BSP-smoke-test.md` 冒烟用例与 5+5 并发基线）。
@@ -42,7 +42,7 @@
 
 - 当前仓库未配置格式化或 Lint 规则文件（如 `.clang-format`、`.editorconfig` 等）；后续引入配置后以配置文件为准。
 - 文档治理以 `docs/00-architecture-and-governance.md` 为唯一入口与冲突裁决依据，避免跨文档复制规范细节；严禁在无实测证据前于 `docs/06-qa-and-support-matrix.md` 填入猜测数据或标记为“生产支持（Supported）”。
-- C 代码遵循 ESP-IDF 风格与 `docs/02-spec-c-api.md` 冻结契约（`esp_cockpit_*` / `ESP_COCKPIT_*` 命名、返回 `esp_err_t`；大尺寸 TLS 缓冲与 KDF 工作区优先从 PSRAM 分配；禁止在回调内阻塞或调用 `esp_cockpit_stop()` / `esp_cockpit_del()`）。
+- C 代码遵循 ESP-IDF 风格与 `docs/02-spec-c-api.md` 候选冻结（RC）契约（`esp_cockpit_*` / `ESP_COCKPIT_*` 命名、返回 `esp_err_t`；大尺寸 TLS 缓冲与 KDF 工作区优先从 PSRAM 分配；禁止在回调内阻塞或调用 `esp_cockpit_stop()` / `esp_cockpit_del()`）。
 - WebUI 代码遵循 `docs/04-spec-webui.md` 严格 CSP 约束（至多单一内联 `<script>` 与 `<style>`，禁止内联事件/样式属性及 `innerHTML` 等不安全注入）。
 
 ## 参考资料

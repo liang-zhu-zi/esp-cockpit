@@ -45,6 +45,10 @@ target_compile_options(esp_cockpit_stub PRIVATE
 )
 target_link_options(esp_cockpit_stub PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
 
+find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+
 # Fault-injection enabled library (compiles src/core/esp_cockpit_fi.c only here).
 add_library(esp_cockpit_stub_fi STATIC
     ${ESP_COCKPIT_CORE_SRCS}
@@ -64,6 +68,7 @@ target_include_directories(esp_cockpit_stub_fi
 target_compile_options(esp_cockpit_stub_fi PRIVATE
     -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
 )
+target_link_libraries(esp_cockpit_stub_fi PUBLIC Threads::Threads)
 target_link_options(esp_cockpit_stub_fi PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
 
 # Trimmed library verifying disabled bool Kconfig options are honored cleanly.
@@ -147,8 +152,44 @@ else()
     message(STATUS "Compiler does not support -std=gnu++26; skipping api_cpp_gnu26 test")
 endif()
 
+# Vendored cJSON matching espressif/cjson ^1.7.19 (compile without -Werror).
+add_library(cjson STATIC
+    "${CMAKE_CURRENT_LIST_DIR}/third_party/cjson/cJSON.c"
+)
+target_include_directories(cjson PUBLIC
+    "${CMAKE_CURRENT_LIST_DIR}/third_party/cjson"
+)
+target_compile_options(cjson PRIVATE ${ESP_COCKPIT_SAN_FLAGS})
+target_link_options(cjson PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
+
+# Generate linkable ECWP v1 table for Linux host L1 tests.
+set(HOST_ECWP_C "${CMAKE_CURRENT_BINARY_DIR}/weak_passwords_ecwp_host.c")
+add_custom_command(
+    OUTPUT "${HOST_ECWP_C}"
+    COMMAND "${Python3_EXECUTABLE}" "${REPO_ROOT}/tools/gen_weak_passwords.py"
+        --input "${REPO_ROOT}/assets/weak_passwords_default.txt"
+        --output-c "${HOST_ECWP_C}"
+        --c-symbol esp_cockpit_weak_passwords_ecwp_host
+    DEPENDS
+        "${REPO_ROOT}/tools/gen_weak_passwords.py"
+        "${REPO_ROOT}/assets/weak_passwords_default.txt"
+    COMMENT "Generating ECWP v1 host test C array"
+)
+add_library(esp_cockpit_ecwp_host STATIC "${HOST_ECWP_C}")
+target_compile_options(esp_cockpit_ecwp_host PRIVATE
+    -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
+)
+target_link_options(esp_cockpit_ecwp_host PUBLIC ${ESP_COCKPIT_SAN_FLAGS})
+
 add_executable(test_unit_unity "${CMAKE_CURRENT_LIST_DIR}/test_unit_unity.c")
-target_link_libraries(test_unit_unity PRIVATE esp_cockpit_stub_fi unity)
+target_link_libraries(test_unit_unity PRIVATE
+    esp_cockpit_stub_fi
+    esp_cockpit_ecwp_host
+    unity
+    cjson
+    ZLIB::ZLIB
+    Threads::Threads
+)
 target_include_directories(test_unit_unity PRIVATE
     "${REPO_ROOT}/src"
     "${REPO_ROOT}/test/include"
@@ -170,10 +211,10 @@ add_test(
     COMMAND "${CMAKE_COMMAND}"
         "-DREPO_ROOT=${REPO_ROOT}"
         "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/webui_embed_test"
+        "-DPYTHON3_EXECUTABLE=${Python3_EXECUTABLE}"
         -P "${CMAKE_CURRENT_LIST_DIR}/test_webui_embed.cmake"
 )
 
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_test(
     NAME pack_webui_py
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/test_pack_webui.py"

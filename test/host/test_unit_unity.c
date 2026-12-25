@@ -1,8 +1,15 @@
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
+#include "cJSON.h"
+#include "zlib.h"
 #include "unity.h"
 #include "esp_cockpit_internal.h"
 #include "esp_cockpit_test_fi.h"
+
+extern const uint8_t esp_cockpit_weak_passwords_ecwp_host[];
+extern const size_t esp_cockpit_weak_passwords_ecwp_host_len;
 
 static uint32_t s_cb_calls = 0u;
 static int s_cb_last_sub_op = -1;
@@ -216,14 +223,147 @@ static void test_new_app_descriptor_validation(void)
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
 }
 
+static void reentrant_fi_callback(
+    esp_cockpit_fi_hook_t hook,
+    int sub_op,
+    void *ctx,
+    void *user_ctx)
+{
+    (void)sub_op;
+    (void)ctx;
+    (void)user_ctx;
+    /* Calling FI getters inside the callback proves the internal FI lock is released first. */
+    (void)esp_cockpit_test_fi_hit_count(hook);
+}
+
+static void *fi_worker_thread(void *arg)
+{
+    const uint32_t iters = *(const uint32_t *)arg;
+    for (uint32_t i = 0u; i < iters; i++) {
+        (void)esp_cockpit_fi_trigger(ESP_COCKPIT_FI_ID_SUB_BUDGET_EXHAUSTED, 0, NULL);
+    }
+    return NULL;
+}
+
+static void test_fi_thread_safety_and_unlock_before_callback(void)
+{
+    const uint32_t iters = 200u;
+    pthread_t threads[4];
+
+    esp_cockpit_test_fi_set_callback(
+        ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED,
+        reentrant_fi_callback,
+        NULL);
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED, true);
+
+    for (size_t i = 0u; i < 4u; i++) {
+        TEST_ASSERT_EQUAL_INT(0, pthread_create(&threads[i], NULL, fi_worker_thread, (void *)&iters));
+    }
+    for (size_t i = 0u; i < 4u; i++) {
+        TEST_ASSERT_EQUAL_INT(0, pthread_join(threads[i], NULL));
+    }
+    TEST_ASSERT_EQUAL_UINT32(4u * iters, esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED));
+}
+
+static void test_new_tls_initial_identity_pairing(void)
+{
+    esp_cockpit_app_descriptor_t app = make_valid_app();
+    esp_cockpit_handle_t handle = NULL;
+    static const uint8_t k_dummy_pem[] = "DUMMY";
+    static const uint8_t k_non_nul_pem[] = { 'A', 'B' };
+
+    /* Both NULL with 0 lengths is valid (proceeds to skeleton stub ESP_ERR_NOT_SUPPORTED). */
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_new(&cfg, &app, &handle));
+
+    /* Both NULL with non-zero length must fail. */
+    cfg.tls.initial_cert_pem_len = 1u;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
+
+    /* Only cert provided must fail. */
+    cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.initial_cert_pem = k_dummy_pem;
+    cfg.tls.initial_cert_pem_len = sizeof(k_dummy_pem);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
+
+    /* Only key provided must fail. */
+    cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.initial_key_pem = k_dummy_pem;
+    cfg.tls.initial_key_pem_len = sizeof(k_dummy_pem);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
+
+    /* Missing trailing NUL must fail. */
+    cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.initial_cert_pem = k_non_nul_pem;
+    cfg.tls.initial_cert_pem_len = sizeof(k_non_nul_pem);
+    cfg.tls.initial_key_pem = k_dummy_pem;
+    cfg.tls.initial_key_pem_len = sizeof(k_dummy_pem);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
+
+    /* Both valid NUL-terminated PEMs pass pairing check. */
+    cfg.tls.initial_cert_pem = k_dummy_pem;
+    cfg.tls.initial_cert_pem_len = sizeof(k_dummy_pem);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_new(&cfg, &app, &handle));
+}
+
+static void test_host_ecwp_and_webui_injection_seams(void)
+{
+    const uint8_t *data = NULL;
+    size_t len = 0u;
+
+    esp_cockpit_security_set_host_weak_password_table(NULL, 0u);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_security_get_weak_password_table(&data, &len));
+
+    esp_cockpit_security_set_host_weak_password_table(
+        esp_cockpit_weak_passwords_ecwp_host,
+        esp_cockpit_weak_passwords_ecwp_host_len);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_security_get_weak_password_table(&data, &len));
+    TEST_ASSERT_EQUAL_size_t(80016u, len);
+    TEST_ASSERT_EQUAL_MEMORY("ECWP", data, 4u);
+
+    uint32_t entry_count = 0u;
+    memcpy(&entry_count, data + 0x08u, sizeof(entry_count));
+    TEST_ASSERT_EQUAL_UINT32(10000u, entry_count);
+    esp_cockpit_security_set_host_weak_password_table(NULL, 0u);
+
+    static const uint8_t k_fake_gz[] = { 0x1f, 0x8b, 0x08, 0x04 };
+    esp_cockpit_webui_set_host_embedded_bundle(NULL, 0u);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_webui_get_embedded_bundle(&data, &len));
+
+    esp_cockpit_webui_set_host_embedded_bundle(k_fake_gz, sizeof(k_fake_gz));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_webui_get_embedded_bundle(&data, &len));
+    TEST_ASSERT_EQUAL_size_t(sizeof(k_fake_gz), len);
+    TEST_ASSERT_EQUAL_PTR(k_fake_gz, data);
+    esp_cockpit_webui_set_host_embedded_bundle(NULL, 0u);
+}
+
+static void test_host_cjson_and_zlib_linked(void)
+{
+    cJSON *root = cJSON_Parse("{\"ok\":true,\"n\":42}");
+    TEST_ASSERT_NOT_NULL(root);
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok")));
+    TEST_ASSERT_EQUAL_INT(42, cJSON_GetObjectItemCaseSensitive(root, "n")->valueint);
+    cJSON_Delete(root);
+
+    TEST_ASSERT_NOT_NULL(zlibVersion());
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_fi_arm_and_reset);
     RUN_TEST(test_fi_countdown_subop_and_oneshot);
     RUN_TEST(test_fi_callback_barrier);
+    RUN_TEST(test_fi_thread_safety_and_unlock_before_callback);
     RUN_TEST(test_new_managed_wifi_unsupported);
     RUN_TEST(test_new_limits_monotonic_and_cert_min);
+    RUN_TEST(test_new_tls_initial_identity_pairing);
     RUN_TEST(test_new_app_descriptor_validation);
+    RUN_TEST(test_host_ecwp_and_webui_injection_seams);
+    RUN_TEST(test_host_cjson_and_zlib_linked);
     return UNITY_END();
 }

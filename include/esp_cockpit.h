@@ -258,7 +258,7 @@ typedef struct {
 } esp_cockpit_invoke_result_t;
 
 typedef esp_cockpit_callback_status_t (*esp_cockpit_invoke_fn)(
-    const esp_cockpit_argument_t *arguments,
+    const esp_cockpit_argument_t *arguments,  /**< Descriptor declaration order; length == descriptor->argument_count; omitted optional args have present=false and value.type=ESP_COCKPIT_VALUE_NULL */
     size_t argument_count,
     esp_cockpit_invoke_result_t *out_result,
     esp_cockpit_operation_handle_t *out_operation,
@@ -469,9 +469,9 @@ typedef struct {
  */
 typedef struct {
     const char *device_hostname;        /**< Stable hostname (e.g., "esp-<factory-id>.local"), must match cert SAN */
-    const uint8_t *initial_cert_pem;    /**< Factory/initial certificate chain in PEM format (NUL-terminated) */
-    size_t initial_cert_pem_len;        /**< Certificate byte length including trailing NUL */
-    const uint8_t *initial_key_pem;     /**< Initial private key in PEM; if NULL and no rotated key exists in protected NVS, start() succeeds with regular HTTPS locked until recovery imports a valid cert */
+    const uint8_t *initial_cert_pem;    /**< Factory/initial certificate chain in PEM format (NUL-terminated); must be NULL (len 0) if initial_key_pem is NULL */
+    size_t initial_cert_pem_len;        /**< Certificate byte length including trailing NUL (0 if initial_cert_pem is NULL) */
+    const uint8_t *initial_key_pem;     /**< Initial private key in PEM; if both initial_cert_pem and initial_key_pem are NULL and no rotated key exists in protected NVS, start() succeeds with regular HTTPS locked until recovery imports a valid cert */
     size_t initial_key_pem_len;         /**< Private key byte length including trailing NUL (0 if initial_key_pem is NULL) */
     const uint8_t *ca_bundle_pem;       /**< Vendor trust-anchor Root CA PEM bundle (NUL-terminated; supports concatenated multi-root PEMs) */
     size_t ca_bundle_pem_len;           /**< CA bundle byte length including trailing NUL (required when cert management or recovery is enabled) */

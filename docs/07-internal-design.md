@@ -1,6 +1,6 @@
 # ESP-Cockpit 内部并发模型与模块设计
 
-> **文档状态**：内部设计（已重新冻结 — Phase 1~5 核心模块编码基线，`2026-12-25` 复审通过）。
+> **文档状态**：内部设计（已重新冻结 — Phase 0.5 闭环修订后作为 Phase 1~5 核心模块编码基线，`2026-12-25`）。
 >
 > **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、6 大子模块可编码级数据结构、四上下文并发与锁全序模型、`esp_https_server` 无死锁异步出站队列、TLS/NVS/PKI 安全落地细节、`ECWP` v1 弱密码表精确字节序与参考测试向量，以及完整 SRAM/PSRAM 内存预算。本文档**不替代**外部规范（RC），也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
 >
@@ -38,6 +38,21 @@
 | `src/webui/` | `FEXTRA` 流式验签/防回滚/Zip-Bomb、CSP/ETag 组装、引用计数防 TOCTOU、`frontend_install_*` | 见第 6.4 节 |
 | `src/sub/` | 静态脏标位图、三级背压字节账本、1:1 交替调度、频率合并、`FI-01..FI-03` | 见第 6.3 节 |
 | `test/include/esp_cockpit_test_fi.h` | 私有白盒故障注入头文件 | 仅 `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y` 可包含，严禁进入 `include/` |
+
+---
+
+### 2.1 平台抽象与分层测试接缝（Platform & Testability Seams）
+
+由于 `esp32s31` 暂不支持 QEMU，且 [06-qa-and-support-matrix.md §5.1](./06-qa-and-support-matrix.md) 要求在 Linux Host 上以 Unity + ASan/UBSan 覆盖全部核心纯逻辑与 `FI-01..FI-05`，组件内部**严禁**在纯逻辑模块中直接硬编码 `nvs_*`、`httpd_*`、`esp_timer_get_time()` 或 `esp_fill_random()`，统一通过以下轻量内部接缝隔离：
+
+| 接缝接口 | 职责边界 | 目标端（`ESP_PLATFORM`）实现 | Linux Host L1 实现 |
+| :--- | :--- | :--- | :--- |
+| `cockpit_osal` | 单调时钟 `now_us()`、CSPRNG `fill_random()`、互斥锁/信号量、PSRAM 偏好分配 `cockpit_alloc_psram_preferred()` | `esp_timer_get_time()`、`esp_fill_random()`、FreeRTOS 原语、`heap_caps_malloc()` | `clock_gettime(CLOCK_MONOTONIC)`、`getrandom()`/`/dev/urandom`、`pthread`、`malloc()` |
+| `cockpit_store_ops_t` | KV/NVS 持久化端口（`get_blob` / `set_blob` / `erase_key` / `commit`） | 包装 `nvs_get_blob()` / `nvs_set_blob()` / `nvs_erase_key()` / `nvs_commit()` | 内存事务表模拟，支持在 `FI-05` 钩子触发时精确丢弃未提交/部分提交状态并模拟重启恢复 |
+| 纯逻辑协议内核 | `src/rpc/`、`src/sub/`、`src/security/`（Session/Cooldown/ECWP/Audit）与 `src/webui/`（`FEXTRA` 校验器）输入/输出均不依赖 `httpd_req_t` | 由 `src/transport/` 适配 HTTP/WSS 帧调用 | 由 Unity 单测直接喂入字节流、时间戳与 Mock 回调验证 |
+| Host 静态资源注入 | `esp_cockpit_security_set_host_weak_password_table()` / `esp_cockpit_webui_set_host_embedded_bundle()` | 使用 `target_add_binary_data()` 固定链接符号（`_binary_*_start/_end`） | 由 `tools/gen_weak_passwords.py --output-c` 与测试夹具在运行期注入，未注入时返回 `ESP_ERR_NOT_SUPPORTED` |
+
+* **白盒故障注入同步与 `FI-04` 埋点**：`src/core/esp_cockpit_fi.c` 对 `s_fi_slots[]` 使用 `portMUX_TYPE`（目标端）或 `pthread_mutex_t`（Host）保护并在**锁外调用测试回调**；`FI-04`（`ESP_COCKPIT_FI_WRITE_ONLY_VALUE_LEAK`）埋设于 `src/rpc/` 的 `esp_cockpit.read` 路径处理中——当 `version_only == true` 且触发 `FI-04` 或宿主回调违规置位 `out->has_value = true` 时，组件丢弃敏感值、记录脱敏本地诊断并向该路径返回 `-32000`（`internal_error`），绝不序列化敏感数据至网络。
 
 ---
 
@@ -84,11 +99,17 @@ ESP-IDF 原生 `esp_http_server` 默认在单一任务内轮询全部 TCP/TLS so
 
 ### 3.2 无死锁异步回包与 WS 发送铁律
 
-1. **禁止在 Context A 调用 `httpd_req_async_handler_complete()`**：Context A 的出站排空回调执行 `httpd_resp_send()`（必要时带 `Connection: close`）后，**严禁**就地调用 `httpd_req_async_handler_complete(req)`，而是将 `req` 指针推入独立的 `req_reclaim_queue`（容量 **`>= max_open_sockets`**，建议 `16`；基于“每 TCP socket 同时至多 1 个异步 `httpd_req_t`”不变量，保证 Context A `xQueueSend(..., 0)` 永不阻塞、永不溢出），由 **Context D（非 `httpd` 任务）** 统一调用 `httpd_req_async_handler_complete(req)`。
-2. **禁止跨任务调用阻塞式 `httpd_ws_send_data()`**：所有 HTTP 异步响应、WSS 通知、Ping 帧、`4401`/`1012` Close 帧统一进入组件有界 `outbound_queue`；入队后通过原子 CAS 将 `outbound_drain_scheduled` 从 `false` 置为 `true`，**仅首次置位成功者**调用一次 `httpd_queue_work(hd, outbound_drain_cb, inst)`。
-3. **排空与防饥饿**：`outbound_drain_cb`（在 Context A 执行）每轮最多连续发送 `OUTBOUND_DRAIN_BUDGET`（默认 `8`）条消息；每次向 WSS 发送帧后立即调用 `httpd_sess_update_lru_counter(hd, fd)` 防止 LRU 误驱逐。退出前清除 `outbound_drain_scheduled`，若队列仍非空则再次触发单次调度。
-4. **`httpd_queue_work()` 满载退避**：由于 `CONFIG_HTTPD_QUEUE_WORK_BLOCKING=n` 默认快失败，若 `httpd_queue_work()` 返回非 `ESP_OK`，则清除 `outbound_drain_scheduled` 并由 Context D 在 `10 ms` 定时 tick 触发重试唤醒，避免丢消息或忙等。
-5. **Context B 取消与零阻塞冷却**：Context B 为固定 2 个常驻 Worker 任务（对应 `max_concurrent_password_verifications = 2`，运行期若配置为 `1` 则以信号量限并发）。`maxLoginDelayMs` 失败冷却窗在 Context A/预分发层基于单调时间戳拦截并返回 HTTP `429`，**严禁在 Context B 内睡眠阻塞**。PBKDF2 每 2,000 轮调用 `vTaskDelay(1)` 并检查原子 `kdf_cancel` 标志；`stop()` 置位 `kdf_cancel` 后可在 `<= ~120 ms` 内安全中断并清零缓冲退出。
+1. **禁止在 Context A 调用 `httpd_req_async_handler_complete()`**：Context A 的出站排空回调执行 `httpd_resp_send()`（必要时带 `Connection: close`）后，**严禁**就地调用 `httpd_req_async_handler_complete(req)`，而是将 `req` 指针推入独立的 `req_reclaim_queue`（容量 **`>= max_open_sockets`**，建议 `max(16, max_open_sockets)`；基于“每 TCP socket 同时至多 1 个异步 `httpd_req_t`”不变量，保证 Context A `xQueueSend(..., 0)` 永不阻塞、永不溢出），由 **Context D（非 `httpd` 任务）** 统一调用 `httpd_req_async_handler_complete(req)`。
+2. **禁止跨任务调用阻塞式 `httpd_ws_send_data()` & 控制动作优先级隔离**：
+   * **控制帧独立于通知队列**：每条 WSS 连接在连接表槽位内维护独立控制位（`uint16_t pending_close_code`、`bool pending_ping`、`bool ws_closing`），**绝不与 best-effort 通知混排**，确保 `4401`/`1012` Close 与 Ping 帧永不被通知背压饿死；
+   * **RPC 响应与通知双通道**：`outbound_queue` 拆分为 `outbound_resp_queue`（HTTP 异步响应与 WSS RPC 响应，按连接并发额度预留，永不因通知满载丢弃）与 `outbound_notify_queue`（受三级背压预算约束的 WSS 推送通知）；
+   * **单唤醒标志保护在 `L6 rpc_queue_lock` 内**：`outbound_drain_scheduled` 由 `L6 rpc_queue_lock` 保护（绝不在锁外做裸原子 CAS 以防丢失唤醒）：入队时若 `outbound_drain_scheduled == false` 则置为 `true` 并记录需唤醒，释放 `L6` 后仅该调用方调用一次 `httpd_queue_work(hd, outbound_drain_cb, inst)`。
+3. **排空、防 FD 复用串包（`conn_gen`）与防饥饿**：
+   * **连接代际 `conn_gen`**：每次登记新连接/完成 `ws_post_handshake_cb` 时分配单调递增 64 位 `conn_gen`（永不为 `0`）；所有入队 WSS RPC 与 WSS 出站消息必须携带 `(fd, conn_gen)`。Context A 发送前在 `L3 session_lock` 下核验该 `fd` 槽位仍处于活跃状态且 `conn_gen` 精确匹配；不匹配则立即丢弃（彻底杜绝 LwIP 复用最低空闲 `fd` 导致的跨会话数据泄露或误发 `4401`）。
+   * **发送预算与 Close 真正断连**：`outbound_drain_cb` 按 `控制帧 → outbound_resp_queue → outbound_notify_queue` 优先级每轮最多发送 `OUTBOUND_DRAIN_BUDGET`（默认 `8`）条消息；每次向 WSS 发送成功立即调用 `httpd_sess_update_lru_counter(hd, fd)` 防止 LRU 误驱逐。`httpd_ws_send_frame_async(CLOSE)` 在 `ESP-IDF v6.1.1` 中**不会**关闭 socket（`httpd_ws.c:621-693`），因此发送 `4401`/`1012` Close 帧后必须立即置位 `ws_closing = true`（丢弃后续入站业务帧）并显式关闭该 socket/触发会话清理；若任意 WSS 发送返回超时或错误，同样立即关连驱逐。
+   * **退出重检**：排空回调退出前在 `L6 rpc_queue_lock` 下检查控制动作与两个出站队列是否全部为空；全空则清零 `outbound_drain_scheduled`，非空则释放 `L6` 后再触发一次 `httpd_queue_work()`。
+4. **`httpd_queue_work()` 满载退避**：由于 `CONFIG_HTTPD_QUEUE_WORK_BLOCKING=n` 默认快失败，若 `httpd_queue_work()` 返回非 `ESP_OK`，则在 `L6 rpc_queue_lock` 下清零 `outbound_drain_scheduled`，由 Context D 在 `10 ms` 定时 tick 重试唤醒，避免丢消息或忙等。
+5. **Context B 取消与零阻塞冷却**：Context B 为按 `limits.max_concurrent_password_verifications`（强制约束 `1..2`）创建的常驻 Worker 任务（固定 2 任务上限，配置为 `1` 时以信号量限并发）。`maxLoginDelayMs` 失败冷却窗在预分发层基于单调时间戳拦截并返回 HTTP `429`，**严禁在 Context B 内睡眠阻塞**。PBKDF2 每 2,000 轮调用 `vTaskDelay(1)` 并检查原子 `kdf_cancel` 标志；`stop()` 置位 `kdf_cancel` 后可在 `<= ~120 ms` 内安全中断并清零缓冲退出。
 
 ### 3.3 严格锁层次（Lock Ordering: L0 → L7）
 
@@ -97,40 +118,48 @@ ESP-IDF 原生 `esp_http_server` 默认在单一任务内轮询全部 TCP/TLS so
 | 层级 | 锁名称 | 原语 | 保护范围 |
 | :---: | :--- | :--- | :--- |
 | **L0** | `g_quota_lock` | 全局静态互斥锁 | 进程级活动 Web 服务配额槽位与 `MANAGED_WIFI` 唯一实例计数 |
-| **L1** | `maintenance_lock` | **原子占用标志**（或由 `L2 state_lock` 保护的 `bool maintenance_busy` + `owner_tag`；**严禁使用 FreeRTOS Mutex**） | 串行化 `cert.csr.generate`、`cert.import`、`POST /recovery/csr`、`POST /recovery/cert`、`factory_reset`、`frontend_install_*` 与宿主 `maintenance_lock_acquire/release`（非阻塞 CAS 获取，忙则返 `ESP_ERR_INVALID_STATE` / `-32006` / 恢复端点 `503`；因 `cert.import` 涉及 Context C 获取、Context D 释放的显式所有权移交，FreeRTOS Mutex 跨任务 `xSemaphoreGive()` 会触发 `configASSERT(pxCurrentTCB == pxMutexHolder)`） |
-| **L2** | `state_lock` | 实例互斥锁 | 生命周期状态、`kdf_cancel`、`network_ready`、窗口状态、事件处理器表、`httpd` 实例句柄与 `active_bundle` 引用计数元数据 |
-| **L3** | `session_lock` | 实例互斥锁 | RAM 会话表、LRU 序、登录限流/冷却窗状态、连接表（HTTP/WSS 活跃 fd 与 `session_id` 映射） |
-| **L4** | `sub_lock` | 实例互斥锁 | 订阅注册表、静态脏标位图、三级背压字节账本、1:1 轮转游标、`refresh_fault` |
+| **L1** | `maintenance_lock` | **原子占用标志**（或由 `L2 state_lock` 保护的 `bool maintenance_busy` + `owner_tag`；**严禁使用 FreeRTOS Mutex**） | 串行化 `cert.csr.generate`、`cert.import`、`POST /recovery/csr`、`POST /recovery/cert`、`factory_reset`、`frontend_install_*` 与宿主 `maintenance_lock_acquire/release`（非阻塞 CAS 获取，忙则返 `ESP_ERR_INVALID_STATE` / `-32006` / 恢复端点 `503`；`esp_cockpit_maintenance_lock_release()` 必须校验 `owner_tag == OWNER_HOST`，否则返 `ESP_ERR_INVALID_STATE`；因 `cert.import` 涉及 Context C 获取、Context D 释放的显式所有权移交，严禁使用 FreeRTOS Mutex） |
+| **L2** | `state_lock` | 实例互斥锁 | 生命周期状态、`kdf_cancel`、`cred_gen`、`network_ready`、窗口状态、事件处理器表、`httpd` 实例句柄、`tls_reloading` 与 `active_bundle` 引用计数元数据 |
+| **L3** | `session_lock` | 实例互斥锁 | RAM 会话表、LRU 序、登录限流/冷却窗状态、连接表（含 `conn_gen`、`ws_closing`、`pending_close_code`、`pending_ping` 与 `session_id` 映射） |
+| **L4** | `sub_lock` | 实例互斥锁 | 订阅注册表（含 per-sub `pending_paths`、`next_send_allowed_us`）、静态脏标位图、`change_seq[]`、三级背压字节账本、1:1 轮转游标、`refresh_fault` |
 | **L5** | `op_lock` | 实例互斥锁 | `Operation` 槽位池、`generation` 计数器、终态结果/错误拷贝 |
-| **L6** | `rpc_queue_lock` | 实例互斥锁 | FIFO RPC 等待队列、参数总字节预算计数、`outbound_queue` 与 `req_reclaim_queue` |
-| **L7** | `nvs_audit_lock` | 实例互斥锁 | Encrypted NVS 读写、A/B 证书切换事务、环形审计序号与 RAM 聚合窗口 |
+| **L6** | `rpc_queue_lock` | 实例互斥锁 | FIFO RPC 等待队列、参数总字节预算计数、`outbound_resp_queue`、`outbound_notify_queue`、`outbound_drain_scheduled` 与 `req_reclaim_queue` |
+| **L7** | `nvs_audit_lock` | 实例互斥锁 | Encrypted NVS 读写（经 `cockpit_store_ops_t`）、A/B 证书切换事务、环形审计序号与 RAM 聚合窗口 |
 
-### 3.4 `start()` / `stop()` / `del()` 生命周期、排空防 UAF 与重入拦截
+> **禁止 `L6 -> L4` 锁序反转铁律**：出站通知弹出（持有 `L6`）与背压字节归还（需要 `L4`）**必须拆成两步**：先在 `L6` 下弹出消息并**立即释放 `L6`**，随后再获取 `L4` 归还 `pending_bytes`。同理，若需同时校验 `L4` 预算并入队，须严格遵循 `L4 -> L6`（不得反向）。
 
-1. **回调内重入拦截**：`esp_cockpit_stop()` 与 `esp_cockpit_del()` 入口立即比较 `xTaskGetCurrentTaskHandle()`；若等于 `inst->worker_task`（Context C）或 `inst->lifecycle_task`（Context D），立即返回 `ESP_ERR_INVALID_STATE`。
-2. **`stop()` 确定性排空顺序（严禁 UAF）**：
-   1. 在 `L2 state_lock` 下将状态迁移为 `STOPPING`（拒绝新 RPC/WS/KDF 入队；若已为 `STOPPED` 或 `CREATED` 则幂等返回 `ESP_OK`）；
-   2. 置位 `kdf_cancel = true`，中止 `rpc_queue` 与 `kdf_queue` 中所有尚未开始执行的挂起项（若带 `httpd_req_t *` 则直投 `req_reclaim_queue`）；**在 `state == STOPPING`（或 `tls_reloading == true`）期间，Context B/C 收尾的 HTTP 异步请求严禁再入 `outbound_queue`，必须直投 `req_reclaim_queue`**；
-   3. 向全部活跃 WSS 连接入队关闭通知并唤醒 Context A（最长等待 `200 ms` 刷出）；
-   4. 同步等待 Context B 与 Context C 完成当前在途任务并确认 `in_flight_kdf == 0 && worker_busy == false`；随后在 `L6 rpc_queue_lock` 下将 `outbound_queue` 中所有尚未被 Context A 取出的 HTTP `httpd_req_t *` 全部摘出并转投 `req_reclaim_queue`（防止 `outbound_drain_cb` 已停机/退避时 Step 5 死等）；
-   5. 等待 Context D 排空全部 `req_reclaim_queue`（确认 `pending_async_reqs == 0`，保证无悬空 `httpd_req_t *`）；
-   6. 若恢复 SoftAP 窗口打开，按第 4.4 节对称销毁端口 80 服务、`ap_netif` 与（若组件拥有）Wi-Fi 驱动；否则调用 `httpd_ssl_stop(hd)`（**注意**：加载进 `httpd_ssl_start` 的临时私钥副本已在启动后清零）；
-   7. 清空 RAM 会话表、连接表、订阅表、未消费 `outbound_queue`；在 `L5 op_lock` 下使全部在途 `Operation` 槽位递增 `generation` 失效；
-   8. 释放 `L0 g_quota_lock` 配额槽位，状态置为 `STOPPED` 并派发状态变化事件。
-3. **`stop() → start()` 状态复位边界**：下次 `start()` 成功时清除 `refresh_fault` 与 `kdf_cancel`、重新初始化 `esp_cockpit_sub` 唤醒机制、重新读取 Encrypted NVS 证书与凭据（`Operation` 槽位 `generation` 持续单调递增，不回零）。
-4. **`start()` 失败回滚**：任意步骤（NVS 打开、证书加载、配额申请、任务创建、`httpd_ssl_start`）失败均逆序释放已获取资源，释放配额槽位并置回 `STOPPED`（或异步阶段置 `ERROR`），确保零泄漏。
+### 3.4 Context D 唯一生命周期执行者、主动泵排空与任务 Join 协议
+
+1. **铁律：Context D 是所有启停/重载/恢复/过期/停机动作的唯一执行者**：
+   * 所有 `httpd_ssl_start()`、`httpd_ssl_stop()`、端口 80 恢复 `httpd_start()`/`httpd_stop()` 与 SoftAP 启停均**仅允许**在 Context D 串行执行（命令队列支持 `CMD_START_WEB`、`CMD_STOP_WEB`、`CMD_RELOAD_TLS`、`CMD_ENTER_RECOVERY`、`CMD_EXIT_RECOVERY`、`CMD_CERT_EXPIRED`、`CMD_STOP`），从根本上消除 `stop()` 与 Context D 并发操作 `httpd` 导致的僵尸服务、双重 stop 或 UAF。
+   * **回调内重入拦截**：`esp_cockpit_stop()` 与 `esp_cockpit_del()` 入口立即比较 `xTaskGetCurrentTaskHandle()`；若等于 `inst->worker_task`（Context C）或 `inst->lifecycle_task`（Context D），立即返回 `ESP_ERR_INVALID_STATE`。
+2. **共享排空子程序 `cockpit_drain_and_stop_https()`（彻底消除 Context D 自死锁）**：
+   * 适用于 `CMD_STOP`、`CMD_RELOAD_TLS`、`CMD_ENTER_RECOVERY`（`READY -> PROVISIONING`）、`CMD_STOP_WEB`（`set_external_network_ready(false)`）与 `CMD_CERT_EXPIRED` 全部停服路径。
+   * 步骤：
+     1. 在 `L2 state_lock` 下置位 `draining = true`（或 `STOPPING`/`tls_reloading = true`，拒绝新 HTTP/WS/KDF 入队）与 `kdf_cancel = true`；
+     2. 在 `L3 session_lock` 下为全部活跃 WSS 设置 `pending_close_code`（`CMD_RELOAD_TLS` 用 `1012`，`CMD_STOP`/`CERT_EXPIRED`/`STOP_WEB` 视场景关闭）并唤醒 Context A（最长等待 `200 ms` 刷出）；
+     3. 在 `L6 rpc_queue_lock` 下中止 `rpc_queue` 与 `kdf_queue` 中所有尚未开始执行的挂起项（带 `httpd_req_t *` 直投 `req_reclaim_queue`）；**在 `draining == true` 期间，Context B/C 收尾的 HTTP 异步请求严禁再入 `outbound_resp_queue`，必须直投 `req_reclaim_queue`**；
+     4. **主动泵循环（Active Pump Loop）**：Context D **严禁**阻塞等待自身去回收 `req_reclaim_queue`；它在循环内每轮执行：
+        * (a) 非阻塞抽干 `req_reclaim_queue`，逐个调用 `httpd_req_async_handler_complete(req)` 并递减 `pending_async_reqs`；
+        * (b) 若 `in_flight_kdf == 0 && worker_busy == false`，在 `L6` 下把 `outbound_resp_queue` 残留未发的 HTTP `req *` 全部转投 `req_reclaim_queue`（释放 `L6` 后在下一轮或当轮抽干）；若 `outbound_resp_queue` / 控制位仍待发出且未停服，重试 `httpd_queue_work(outbound_drain_cb)`；
+        * (c) 退出条件：`in_flight_kdf == 0 && worker_busy == false && pending_async_reqs == 0`；否则 `vTaskDelay(pdMS_TO_TICKS(5))` 继续泵送（绝无自死锁）。
+     5. 调用 `httpd_ssl_stop(hd)`（**注意**：加载进 `httpd_ssl_start` 的临时私钥副本已在启动后清零），清零 `inst->httpd = NULL`。
+3. **任务创建顺序与 `stop()` 同步 Join**：
+   * `start()` 按顺序创建 **Context D → Context C → Context B(1..N)**（任意步骤失败逆序发送退出通知、等待退出信号量并清理资源，回滚配额置回 `STOPPED`）。
+   * `esp_cockpit_stop()` 在调用线程向 Context D 投递同步 `CMD_STOP` 并等待 `stop_done_sem`：Context D 执行 `cockpit_drain_and_stop_https()`（若恢复 SoftAP 打开则对称回收端口 80 服务、`ap_netif` 与组件拥有的 Wi-Fi 驱动；若抢占了进行中的 `CMD_RELOAD_TLS` 则安全释放 `L1 maintenance_lock`）→ 清空 RAM 会话表、连接表、订阅表、未消费出站队列，递增全部在途 `Operation` 槽位 `generation` → 向 Context B/C 置位退出标志并等待其退出完成信号量 → 释放 `L0 g_quota_lock` 配额槽位、置 `STOPPED`、派发状态变更事件 → `xSemaphoreGive(stop_done_sem)` 后调用 `vTaskDelete(NULL)` 自销毁。确保 `esp_cockpit_stop()` 返回时**全部内部任务均已彻底终止**。
+4. **`stop() → start()` 状态复位边界**：下次 `start()` 成功时清除 `refresh_fault` 与 `kdf_cancel`、重新初始化 `esp_cockpit_sub` 唤醒机制、重新读取 Encrypted NVS 证书与凭据（`Operation` 槽位 `generation`、`conn_gen`、`cred_gen` 持续单调递增，不回零）。
 
 ### 3.5 `cert.import` 在 `READY` 态重载 HTTPS/WSS 状态机
 
 `esp_https_server` 不支持运行期热替换 TLS 证书，且严禁在 Context A 内调用 `httpd_ssl_stop()`。`READY` 态执行 `cert.import` 的严格时序如下：
 
-1. 获取 `L1 maintenance_lock`（非阻塞 CAS，忙则返回 `-32006`）；
+1. 获取 `L1 maintenance_lock`（`owner_tag = OWNER_INTERNAL`，非阻塞 CAS，忙则返回 `-32006`）；
 2. 在 Context C/D 校验新证书链并按第 5.4 节两阶段 NVS A/B 提交新证书/私钥、删除 `pending_key`、写入 `"cert_rotated"` 审计记录；
-3. 将 `{"imported": true, "notBeforeUnix": "...", "notAfterUnix": "..."}` 放入 `outbound_queue`，**附带重载触发标志 `trigger_tls_reload = true`**，同时将 `L1 maintenance_lock` 所有权移交 Context D；
-4. Context A 将响应刷出到 socket 后，回包完成勾子向 Context D 投递 `CMD_RELOAD_TLS` 事件（HTTP 挂起请求仍由 Context D 完成回收）；
-5. Context D 执行重载前安全排空（宿主直接调用 `esp_cockpit_import_certificate()` 同路径）：在 `L2 state_lock` 下置位 `tls_reloading = true`（拒绝新异步 HTTP/WS/KDF 入队）与 `kdf_cancel = true` → 向全部活跃 WSS 连接入队 Close Code **`1012`**（Service Restart）并等待排空最多 `200 ms` → 中止未启动的 `rpc_queue`/`kdf_queue` 挂起项（带 `httpd_req_t *` 直投 `req_reclaim_queue`）→ 等待 `in_flight_kdf == 0 && worker_busy == false`（期间收尾的 HTTP `req *` 严禁再入 `outbound_queue`，直投 `req_reclaim_queue`）→ 在 `L6 rpc_queue_lock` 下将 `outbound_queue` 中残留未发的 HTTP `req *` 全部转投 `req_reclaim_queue` 并等待 `pending_async_reqs == 0`；
-6. Context D 调用 `httpd_ssl_stop()`（**保留 RAM 会话表 `sessions[]` 与 `Operation` 槽位**，使前端重连后不登出），随后用新证书/私钥立即调用 `httpd_ssl_start()`（使用后立即 `mbedtls_platform_zeroize()` 临时私钥 PEM 缓冲）；
-7. 若重载成功，清零 `tls_reloading` 与 `kdf_cancel`，保持 `READY` 并由 Context D 释放 `L1 maintenance_lock`；若重载失败，清零 `tls_reloading`、切入 `ERROR`、清空临时私钥缓冲、派发 `ESP_COCKPIT_EVENT_STATE_CHANGED` 并释放 `L1 maintenance_lock`。
+3. 将 `{"imported": true, "notBeforeUnix": "...", "notAfterUnix": "..."}` 放入 `outbound_resp_queue`，**附带 `trigger_tls_reload = true`**，同时将 `L1 maintenance_lock` 所有权移交 Context D；
+4. **保底触发与释放 `L1`**：无论是 Context A 将响应刷出到 socket 后、发送失败/客户端断连，还是 `stop()` 抢占丢弃该响应项，**均必须**向 Context D 投递 `CMD_RELOAD_TLS`（或由 `CMD_STOP` 直接释放 `L1`），严禁因发送失败遗留 `L1` 永久锁死；
+5. Context D 调用共享 **`cockpit_drain_and_stop_https()`**（含主动泵循环回收全部 `req_reclaim_queue`，WSS 发送 `1012` Close，**保留 RAM 会话表 `sessions[]` 与 `Operation` 槽位**）；
+6. Context D 使用新证书/私钥立即调用 `httpd_ssl_start()`（使用后立即 `mbedtls_platform_zeroize()` 临时私钥 PEM 缓冲）；
+7. 重载成功则清零 `tls_reloading`/`draining`/`kdf_cancel`、保持 `READY` 并释放 `L1 maintenance_lock`；重载失败则清零标志、切入 `ERROR`、清空临时私钥缓冲、释放 `L0` 配额并派发 `ESP_COCKPIT_EVENT_STATE_CHANGED`，释放 `L1 maintenance_lock`。
 
 ---
 
@@ -141,7 +170,8 @@ ESP-IDF 原生 `esp_http_server` 默认在单一任务内轮询全部 TCP/TLS so
 对照 `03-spec-wire-protocol.md §1.1` 与 `ESP-IDF v6.1.1` `esp_https_server.h:133-244`、`esp_tls_mbedtls.c:935-956`：
 
 ```c
-/* Static zero-terminated ECDHE + AEAD whitelist (TLS 1.3 + TLS 1.2). */
+/* Static zero-terminated ECDHE + AEAD whitelist (TLS 1.3 + TLS 1.2).
+ * Note: MBEDTLS_TLS1_3_* values are unconditional IANA ID macros in ssl_ciphersuites.h. */
 static const int k_cockpit_ciphersuites[] = {
 #if defined(MBEDTLS_TLS1_3_AES_128_GCM_SHA256)
     MBEDTLS_TLS1_3_AES_128_GCM_SHA256,
@@ -172,9 +202,13 @@ conf.ciphersuites_list = k_cockpit_ciphersuites;
 conf.session_tickets = false;
 conf.port_secure = inst->config.http.https_port;
 conf.httpd.stack_size = 10240;
-conf.httpd.max_open_sockets = 12;          /* + 3 internal sockets = 15 <= LWIP_MAX_SOCKETS(>=20) */
+/* Derive open socket cap from configured limits (+2 headroom), and verify +3 internal <= LWIP_MAX_SOCKETS. */
+conf.httpd.max_open_sockets = inst->config.limits.max_http_connections +
+                              inst->config.limits.max_websocket_connections + 2u;
 conf.httpd.max_resp_headers = 16;          /* Default 8 overflows GET / and Set-Cookie login responses! */
 conf.httpd.max_uri_handlers = 8;
+conf.httpd.send_wait_timeout = 2;          /* Prevent 1 slow WSS peer from stalling Context A for 40 s */
+conf.httpd.recv_wait_timeout = 5;
 conf.httpd.lru_purge_enable = true;
 conf.httpd.close_fn = cockpit_https_close_fn;
 conf.httpd.open_fn = cockpit_https_open_fn;
@@ -201,16 +235,18 @@ if (inst->has_bind_if) {
 
 1. **独立极简恢复单页**：与 `webui_default.gz` 完全解耦，作为独立静态 `.rodata` HTML 常量编译进 `src/transport/esp_cockpit_recovery_html.h`（仅包含 CSR 下载按钮、证书文件/PEM 上传表单与状态展示）。页面遵循零外网、零内联事件/样式属性，包含**至多唯一 `<style>` 与唯一 `<script>`**，其 SHA-256 哈希在构建/提交时固化并随 `Content-Security-Policy: default-src 'none'; script-src 'sha256-...'; style-src 'sha256-...'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` 下发。
 2. **`POST /recovery/cert` 双格式支持**：接受 `application/x-pem-file`（直接读取 NUL 归一化后校验 PEM）与 `application/json`（`{"certPem": "..."}`，经第 6.2 节严格 JSON 校验），均受 `maxRequestBytes` 与 `maintenance_lock` 保护（锁忙返 HTTP `503` + `{"error":"busy",...}`）。
-3. **恢复窗口 Wi-Fi 驱动所有权与切换顺序**：
-   * 原子切入 `PROVISIONING`，停止常规 HTTPS/WSS 监听；
+3. **恢复窗口 Wi-Fi 驱动所有权、端口 80 配置与切换顺序**：
+   * 端口 80 恢复 `httpd_config_t` 必须设置 `max_resp_headers = 16`（覆盖 `Content-Type`、`Content-Disposition`、`Cache-Control`、`X-Content-Type-Options`、`X-Frame-Options`、`CSP`、`Connection`）、`max_uri_handlers = 8`、`send_wait_timeout = 2`、`if_name = &inst->rec_ap_ifr`（绑定 `"esp_cockpit_rec_ap"`）；
+   * 由 Context D 执行 `CMD_ENTER_RECOVERY`：原子切入 `PROVISIONING`，若从 `READY` 进入则先执行 `cockpit_drain_and_stop_https()` 停止常规 HTTPS/WSS 监听；
    * 调用 `esp_wifi_get_mode(&mode)` 判定驱动状态：返回 `ESP_ERR_WIFI_NOT_INIT` 时置 `inst->owns_wifi_driver = true` 并调用 `esp_wifi_init()`；否则 `owns_wifi_driver = false`；
-   * 创建自定义键 `"esp_cockpit_rec_ap"` `ap_netif`，配置静态 IP `192.168.4.1/24` 并启动 WPA2-PSK SoftAP 及绑定 `if_name` 的端口 80 服务；
-   * 关闭时逆序：销毁端口 80 服务 → `esp_netif_dhcps_stop()` → `esp_wifi_stop()` → `esp_netif_destroy_default_wifi(ap_netif)` → 仅当 `owns_wifi_driver == true` 时调用 `esp_wifi_deinit()` → 释放配额并切回 `WAITING_FOR_NETWORK`。
+   * 创建自定义键 `"esp_cockpit_rec_ap"` `ap_netif`，配置静态 IP `192.168.4.1/24` 并启动 WPA2-PSK SoftAP 及绑定 `rec_ap_ifr` 的端口 80 服务；
+   * **延迟关窗交接**：`POST /recovery/cert` 成功与 `POST /recovery/cancel` 在端口 80 Context A 发出 HTTP `200` 响应后，向 Context D 投递 **`CMD_EXIT_RECOVERY`**（禁止在 Context A 直接调 `httpd_stop()`）；
+   * 关闭时逆序：等待端口 80 异步回收完成 → 销毁端口 80 服务 → `esp_netif_dhcps_stop()` → `esp_wifi_stop()` → `esp_netif_destroy_default_wifi(ap_netif)` → 仅当 `owns_wifi_driver == true` 时调用 `esp_wifi_deinit()` → 释放配额并切回 `WAITING_FOR_NETWORK` → **立即重评缓存的 `network_ready && identity_usable`**（使 `Config-B` 以太网链路未断开时自动转入 `STARTING_WEB -> READY`）。
 
 ### 4.5 `ESP-IDF v6.1.1` BSP 冒烟坑点编码必检清单
 
 1. `httpd_config_t.if_name` 仅保存指针，其指向的 `struct ifreq` **必须**嵌入 `struct esp_cockpit` 实例结构体，生命周期长于 `httpd`。
-2. 注册 `conf.httpd.close_fn` 后，`esp_http_server` **不再自动关闭 `sockfd`**；`close_fn` 内必须清理连接/订阅映射后显式调用 `close(sockfd)`。
+2. 注册 `conf.httpd.close_fn` 后，`esp_http_server` **不再自动关闭 `sockfd`**；`cockpit_https_close_fn()` 必须按序完成：释放该连接 WS 分片重组缓冲 → 取消队列中匹配 `(fd, conn_gen)` 的挂起 RPC 项 → 撤销该连接全部订阅并归还 `pending_bytes`（先 `L6` 后 `L4` 或先 `L4` 后 `L6`）→ 清空在途请求 `id` 表并清除 `(fd, conn_gen)` 连接槽位 → 递减活跃 HTTP/WSS 计数 → 显式调用 `close(sockfd)`。
 3. 创建隔离 SoftAP 接口时：**严禁清除 `ESP_NETIF_FLAG_AUTOUP`**（必须保留 `ESP_NETIF_INHERENT_DEFAULT_WIFI_AP()` 默认 `AUTOUP | DHCP_SERVER` 标志，否则 `esp_netif_lwip.c:1271` 不会调用 `netif_set_up()` / `netif_set_link_up()` 与 `dhcps_start()`，导致 `192.168.4.1:80` 与 DHCP 不可达）；**必须**调用 `esp_wifi_set_default_wifi_ap_handlers()`（`Config-A` 与 `Config-B` 均不可遗漏，`esp_netif_create_wifi()` 不会自动注册）；修改静态 IP `192.168.4.1/24` 前后必须配对调用 `esp_netif_dhcps_stop()` / `esp_netif_dhcps_start()`；销毁接口必须调用 `esp_netif_destroy_default_wifi(ap_netif)`（防 `20 B/cycle` 泄漏）。
 4. `esp32s31` 启用 200 MHz Octal PSRAM 时，RGMII 板级配置须启用 `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y` 避开 400 MHz MPLL 冲突。
 5. WS 升级握手在 `v6.1.1` `httpd_uri.c` 中不再调用 `uri->handler`，必须通过 `ws_pre_handshake_cb` 与 `ws_post_handshake_cb` 鉴权与登记连接。
@@ -243,7 +279,12 @@ if (inst->has_bind_if) {
 3. **登录限流与非阻塞渐进冷却窗（`L3 session_lock`）**：
    * `auth.login` 与 `auth.password.change` 共享固定容量时间戳环（`max_login_attempts_per_minute`）；`login_failure_window_ms` 内累计失败次数 `f`：前 `3` 次无冷却，`f >= 4` 时冷却时间 `delay_ms = min(max_login_delay_ms, 500u << min(f - 4u, 8u))`，设置 `next_allowed_login_us = now_us + delay_ms * 1000`；
    * 冷却窗未到期时在步骤 6 直接返回 HTTP `429`；成功登录后清零 `f` 与冷却时间戳；`auth.initialize` 不受 `login_failure` 冷却窗阻塞（仅受 Context B 并发/排队槽位保护，详见 `03-spec-wire-protocol.md §2` 步骤 6）。
-4. **密码首尾空格归一化一致性**：`auth.initialize`、`auth.password.change`（含 `currentPassword` 与 `newPassword`）以及 `auth.login` 统一先裁剪首尾 ASCII 空格 `0x20`（保留内部空格）；`ECWP` 弱密码表查表**仅**作用于设置新密码（`auth.initialize.password` 与 `auth.password.change.newPassword`）。
+4. **密码首尾空格归一化与异步 KDF TOCTOU 二次复核（`cred_gen`）**：
+   * `auth.initialize`、`auth.password.change`（含 `currentPassword` 与 `newPassword`）以及 `auth.login` 统一先裁剪首尾 ASCII 空格 `0x20`（保留内部空格）；`ECWP` 弱密码表查表**仅**作用于设置新密码（`auth.initialize.password` 与 `auth.password.change.newPassword`）。
+   * **防 TOCTOU 安全竞态**：在 `L2` 维护单调 64 位 `cred_gen`（每次 `auth.initialize`、`auth.password.change`、`factory_reset` 递增）。Context A 投递 Context B 前捕获 `expected_cred_gen`（改密另捕获调用方 `session_id`）。Context B 完成 6~12.6 s PBKDF2 后，**必须**在 `L2 -> L3 -> L7` 锁序下原子二次复核：
+     * `auth.initialize`：必须仍满足 `!initialized && init_window_open && cred_gen == expected_cred_gen`；否则严禁写 NVS，直接返 `-32008`（拦截双并发初始化覆盖）；
+     * `auth.login`：必须仍满足 `initialized && cred_gen == expected_cred_gen`；否则返 `-32008` / `-32001`（拦截 `factory_reset()` 或改密期间签发幽灵会话）；
+     * `auth.password.change`：必须仍满足 `cred_gen == expected_cred_gen` 且调用方会话仍处于 `active`；否则返 HTTP `401` / `-32001`。
 
 ### 5.2 PBKDF2-HMAC-SHA-256（PSA-yielded）实机校准与敏感缓冲零化
 
@@ -256,7 +297,7 @@ if (inst->has_bind_if) {
 | 原生 `psa_key_derivation` | `200,000` | `16,909 ms` | `33,762 ms` | 触发 `task_wdt` |
 | **PSA-yielded（冻结选型）** | **`100,000`** | **`6,003 ms`** | **`12,629 ms`** | 每 2,000 轮 `vTaskDelay(1)` + `kdf_cancel` 检查，`hwm=10,464 / 12,288 B`，`max_jitter=0 ms`，零 WDT |
 
-* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（注：双核 2 路并发 ~13.9 s 超过常见 10 s 客户端超时，通用 WebUI 认证请求须设置 `>= 25 s` 客户端超时，且 Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
+* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（注：双核 2 路并发实测 `12,629 ms` 超过常见 10 s 客户端超时，通用 WebUI 认证请求须设置 `>= 25 s` 客户端超时，且 Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
 * **强制清零清单**：`key_block`、`ipad`、`opad`、`inner_in`、`outer_in`、`u`、`t`、明文密码缓冲、PEM/DER 私钥缓冲、`psa_destroy_key()` 句柄与 `ECWP` 栈上小写折叠缓冲（`<= 128 B`）使用完毕（含取消/出错路径）均**必须**立即调用 `mbedtls_platform_zeroize()`。
 
 ### 5.3 `ECWP` v1 离线弱密码拒绝表（字节序已明确 + 参考测试向量）
@@ -276,7 +317,7 @@ if (inst->has_bind_if) {
   | `0x0C` | `reserved` | `uint32_t`（小端） | `0` |
   | `0x10` | `digests[N]` | `uint64_t[N]`（**小端 `uint64_t` 整数**） | 按数值**严格升序**排列；每项值 = `int.from_bytes(SHA-256("esp-cockpit:weakpw:v1:" \|\| ascii_lower(trimmed_password))[:8], "big")`，以小端 `uint64_t`（`struct.pack("<Q", val)`）写入 |
 
-* **C 端计算与二分查表**：计算 32 字节 SHA-256 后按大端读取 `h[0..7]` 拼装为 `uint64_t key`，随即清零栈缓冲；直接对 `(const uint64_t *)(table + 0x10)`（按小端逐字读取防非对齐访问）执行 `O(log2 N)` 二分查找（至多 14 次比较）。单次撞库假阳性概率约 $10^4 / 2^{64} \approx 5.4 \times 10^{-16}$。
+* **C 端计算与二分查表**：计算 32 字节 SHA-256 后按大端读取 `h[0..7]` 拼装为 `uint64_t key`，随即清零栈缓冲；因 ESP-IDF `target_add_binary_data()` 生成的 `_binary_*_start` 仅保证 1 字节对齐，**严禁**强转为 `(const uint64_t *)` 直接解引用（触发 UBSan/未对齐 UB），必须按偏移 `0x10 + idx * 8` 用 `memcpy()` / 逐字节小端解码执行 `O(log2 N)` 二分查找（至多 14 次比较）。单次撞库假阳性概率约 $10^4 / 2^{64} \approx 5.4 \times 10^{-16}$。
 * **实算参考测试向量**（`assets/weak_passwords_default.txt` 已核验）：
 
   | 输入词（规范化后） | 是否命中默认表 | `digest64`（大端前 8 字节整数值） |
@@ -299,16 +340,18 @@ if (inst->has_bind_if) {
   | `cert_a` / `cert_b` | blob（`<= 4 KiB`） | NUL 结尾 PEM 证书链（槽位 A / B） |
   | `key_a` / `key_b` | blob（`<= 2 KiB`） | NUL 结尾 PEM ECDSA P-256 私钥（槽位 A / B） |
   | `pend_key` | blob（`<= 2 KiB`） | 未消费待轮换私钥 PEM（跨重启与恢复窗口留存；`factory_reset` 擦除，`cert.import` 晋升后擦除） |
-  | `aud_meta` | blob（`24 B`） | `[boot_id:u32][next_seq:u64][dropped:u64][head_idx:u32]` |
+  | `aud_meta` | blob（`32 B`） | `[magic:u32='AUDM'][version:u16=1][reserved:u16=0][boot_id:u32][next_seq:u64][dropped:u64][head_idx:u32][crc32:u32 LE]` |
   | `aud_0000`..`aud_NNNN` | blob（固定 `40 B`） | `[seq:u64][boot_id:u32][uptime_ms:u64][utc_ts:i64][flags:u8(time_valid)][actor:u8][event_type:u8][reserved:u8][count:u32][crc32:u32]` |
+  | `rst_pend` | u8（临时） | 仅在 `factory_reset()` 清理阶段存在，清理完 `pend_key`/`aud_*` 并写入首条 `"factory_reset"` 后删除 |
 
 * **A/B 双槽掉电原子切换协议（保障 `FI-05`）**：
   1. 确定非活动目标槽位 `target = (active_slot == 1) ? 2 : 1`；
   2. 将新证书链写入 `cert_b`/`cert_a`、待晋升私钥写入 `key_b`/`key_a`，执行第 1 次 `nvs_commit()`（**注入点 `FI-05` 若在此处掉电，重启仍读取原完整 `active_slot`**）；
   3. 更新 `cert_meta.active_slot = target`、`generation++`、重算 CRC32，执行第 2 次 `nvs_commit()`（**若此处掉电，NVS 页事务回滚保证旧槽位或新槽位之一完整**）；
   4. 擦除 `pend_key` 并执行第 3 次 `nvs_commit()`（启动时若发现 `pend_key` 与当前活动槽位公钥完全一致，自动清理残留 `pend_key`）。
+* **审计环形区双键写入与断电自愈（保障 `FI-05`）**：每次追加严格遵循“**先写槽位 `aud_NNNN` → 更新并提交 `aud_meta`**”；启动加载时扫描全部 `aud_0000..aud_NNNN` 有效 CRC 槽位，若发现 `aud_meta` 损坏或存在 `slot.seq >= aud_meta.next_seq` 的合法槽位，则自动自愈重建 `next_seq = max_seq + 1` 与 `head_idx`。
 * **24 KiB NVS 分区容量核算**：默认 `AUDIT_RING_CAPACITY = 64` 槽约占 `64 × ~96 B ≈ 6 KiB`（含 NVS 页元数据开销），叠加 `kdf_cred` + 双槽证书/私钥 + `pend_key` 共约 `14~18 KiB`，在 `24 KiB` 默认 `nvs` 分区可运行但裕量偏紧；**若产品将 `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY` 调大超过 `128`，必须在分区表中扩容 `nvs`（建议 `>= 64 KiB`）**。
-* **`factory_reset()` 原子顺序**：持 `L1 maintenance_lock` → 擦除 `kdf_cred`、`pend_key` 与全部 `aud_*` → 写入首条 `"factory_reset"` 记录 → 单次 `nvs_commit()` → 保留 `cert_meta`、`cert_a/b`、`key_a/b` → 清空全部 RAM 会话并以 `4401` 断开全部 WSS。
+* **`factory_reset()` 掉电安全顺序（保障 `FI-05`）**：持 `L1 maintenance_lock` → 第 1 步写 `rst_pend = 1` 并**立即擦除 `kdf_cred` + `nvs_commit()`**（确保任意后续断电都不会残留管理员凭据）→ 第 2 步擦除 `pend_key` 与全部 `aud_*`/`aud_meta` 并写入首条 `"factory_reset"` + `nvs_commit()` → 第 3 步删除 `rst_pend` + `nvs_commit()`；开机若检测到 `rst_pend == 1` 自动续做清理。保留 `cert_meta`、`cert_a/b`、`key_a/b` → 清空全部 RAM 会话并以 `4401` 断开全部 WSS。
 
 ### 5.5 Mbed TLS 4.1.1（TF-PSA-Crypto）PKI 完整调用链
 
@@ -317,49 +360,143 @@ if (inst->has_bind_if) {
    * `POST /recovery/csr` 若 NVS 已有有效 `pend_key`，先幂等加载复用；否则（及 `generate_csr()` 每次调用）执行：`psa_set_key_type(&attr, PSA_KEY_TYPE_ECC_KEY_PAIR(PSA_ECC_FAMILY_SECP_R1))`、`psa_set_key_bits(&attr, 256)`、`psa_set_key_algorithm(&attr, PSA_ALG_ECDSA(PSA_ALG_SHA_256))`、`psa_set_key_usage_flags(&attr, PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT)` → `psa_generate_key()` → `mbedtls_pk_copy_from_psa()` → `mbedtls_pk_write_key_pem()` 写 `pend_key` 至 Encrypted NVS；
    * 使用 `mbedtls_x509write_csr_init()` + `mbedtls_x509write_csr_set_md_alg(MBEDTLS_MD_SHA256)` + `set_key()` + `set_subject_name("CN=...")` + 原生 `mbedtls_x509write_csr_set_subject_alternative_name()`（`x509_csr.h:289`，写入 DNS SAN 避免手写 ASN.1 DER）+ `mbedtls_x509write_csr_pem()`（**注意：Mbed TLS 4.1.1 已移除 RNG 回调参数**）；完成后 `psa_destroy_key()` 与 `mbedtls_platform_zeroize()` 清理全部临时缓冲。
 3. **`import_certificate()`**：
-   * 解析 `ca_bundle_pem` 与输入 `cert_pem`（验证 NUL 结尾与完整链）；
+   * 解析 `ca_bundle_pem` 与输入 `cert_pem`（验证 NUL 结尾与完整链，严格要求 `mbedtls_x509_crt_parse() == 0`——不可仅判 `< 0`，因尾部证书失败返回正整数）；
    * 调用 `mbedtls_x509_crt_verify()` 并挂接自定义 `verify_cb`：当 `trusted_utc == false` 时，仅屏蔽 `MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE`，其余错误（签名失败、不可信根、用途不符）一律拒接（但仍独立校验 `valid_to > valid_from`）；
    * **严格 DNS SAN 校验**（遍历 `subject_alt_names`，匹配 `device_hostname` 大小写不敏感，**禁止回退到 CN**）；
-   * 校验 `ServerAuth` EKU（`MBEDTLS_OID_SERVER_AUTH`）；
+   * 校验非 CA 叶证书及 `ServerAuth` EKU：因 Mbed TLS 4.1.1 的 `mbedtls_x509_crt_check_extended_key_usage()` 在证书**缺少 EKU 扩展**时仍返回 `0`（`x509_crt.c:1964-1967`），**必须**额外校验 `(leaf.ext_types & MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) != 0` 后再调用该函数检查 `MBEDTLS_OID_SERVER_AUTH`；
    * 从 `pend_key` 提取公钥并与叶证书公钥逐字节比对（必须为 `SECP_R1` 256 位一致公钥）。
 
 ---
 
 ## 6. 6 大核心子模块内部数据结构与边界设计
 
+### 6.0 核心子模块结构体骨架
+
+```c
+typedef struct {
+    bool is_strict_int;         /* No decimal point, no exponent */
+    bool fits_int32;            /* Valid within [INT32_MIN, INT32_MAX] */
+    int32_t i32_val;            /* Parsed via strtoll() on raw JSON slice */
+} cockpit_num_meta_t;
+
+typedef struct {
+    bool active;
+    bool is_ws;
+    bool ws_closing;            /* True after Close 4401/1012 queued; drops inbound frames */
+    int fd;
+    uint64_t conn_gen;          /* Monotonic generation preventing LwIP fd-reuse leaks */
+    uint8_t session_id[32];
+    uint16_t pending_close_code;/* 0 = none, else 4401 / 1012 / 1009 */
+    bool pending_ping;
+    int64_t last_pong_us;
+    uint8_t *ws_reasm_buf;      /* PSRAM-preferred reassembly buffer */
+    size_t ws_reasm_len;
+    size_t pending_notify_bytes;
+} cockpit_conn_t;
+
+typedef struct {
+    bool is_ws;
+    int fd;
+    uint64_t conn_gen;
+    void *httpd_req;            /* Non-NULL for HTTP async response */
+    uint8_t *payload;           /* PSRAM-preferred serialized JSON */
+    size_t payload_len;
+    uint16_t http_status;
+    bool close_after_send;
+    bool trigger_tls_reload;    /* Set on READY cert.import response; fallback fires on error/stop */
+    uint32_t sub_slot;          /* For notify accounting refund after releasing L6 */
+} cockpit_outbound_msg_t;
+
+typedef struct {
+    bool is_ws;
+    int fd;
+    uint64_t conn_gen;
+    void *httpd_req;
+    int64_t enqueue_us;
+    uint8_t *param_buf;         /* Compact PSRAM slice; cJSON DOM already freed in Context A */
+    size_t param_len;
+    char req_id[65];
+} cockpit_rpc_job_t;
+
+typedef struct {
+    void *httpd_req;
+    uint64_t expected_cred_gen; /* Re-checked under L2->L3->L7 after PBKDF2 completes */
+    uint8_t caller_session_id[32];
+    uint8_t kind;               /* init / login / password_change */
+    char pw_primary[129];       /* Always zeroized on exit/cancel */
+    char pw_secondary[129];
+} cockpit_kdf_job_t;
+
+typedef struct {
+    bool active;
+    bool provisional;           /* True during FI-01 initial snapshot read */
+    uint32_t conn_slot;
+    uint64_t conn_gen;
+    uint8_t *pending_paths;     /* Per-sub deferred bitmap for rate-limited flushing */
+    int64_t next_send_allowed_us;
+    size_t pending_bytes;
+} cockpit_sub_t;
+
+typedef struct {
+    bool in_use;
+    uint32_t generation;        /* Monotonic non-zero generation preventing ABA/UAF */
+    uint8_t state;              /* queued / running / succeeded / failed */
+    int64_t created_us;
+    int64_t updated_us;
+    uint32_t completed;
+    uint32_t total;
+    uint8_t *result_copy;       /* PSRAM-preferred deep copy */
+    int32_t error_code;
+    char *error_msg;
+} cockpit_op_slot_t;
+
+typedef struct esp_cockpit {
+    /* L2-protected state & httpd handle, embedded ifreq structs, L1 atomic maintenance flag,
+     * L3..L7 mutexes, task handles (B/C/D), Context D cmd_queue, stop_done_sem,
+     * outbound_resp_queue/notify_queue, req_reclaim_queue, active_bundle meta,
+     * cockpit_store_ops_t store, and preallocated Context C scratch buffers. */
+    uint64_t cred_gen;
+    uint64_t next_conn_gen;
+    bool draining;
+    bool tls_reloading;
+    bool https_locked;
+    bool identity_usable;
+} esp_cockpit_t;
+```
+
 ### 6.1 `src/core/` 完整静态校验清单
 
-`esp_cockpit_new()` 在骨架校验基础上，完整实施：`namespace_id`（三段及以上点分小写 ASCII 反向域名、禁 `esp_cockpit` 前缀）、`cluster_id`（`"endpoint/cluster"` 格式、禁重名）、`attribute/command/method` 标识字符集与长度（`<= limits.max_id_bytes`）、各维度数量 `<= limits.max_*`、`enum_values` 非空且与 `enum_labels` 等长、`default_value` 类型及 `min/max` 范围合法性、`initial_cert_pem`/`initial_key_pem` 成对校验、`storage_namespace` `1..15 B` 且非空。
+`esp_cockpit_new()` 严格实施 [02-spec-c-api.md §2.4](./02-spec-c-api.md) 全部静态校验：`namespace_id`、`cluster_id`、`attribute`/`command`/`argument`/`method`/`capability` 词法与唯一性、`device_hostname`（`1..64` B RFC 1123）、回调非空、`enum`/`default`/`range`/`isfinite()`、`schema_version` 与线上整型 `<= INT32_MAX`、`max_concurrent_password_verifications`（`1..2`）、`max_open_sockets + 3 <= CONFIG_LWIP_MAX_SOCKETS`、`initial_cert_pem`/`initial_key_pem` **允许双 `NULL`（`len == 0`），仅拒绝单侧 `NULL` 或长度/NUL 不合规**、`storage_namespace` `1..15` B、`ENABLE_CERT_MGMT || ENABLE_IDENTITY_RECOVERY_AP` 下校验 `ca_bundle_pem != NULL` 及 `max_string_bytes >= 4096` / `max_request_bytes >= 8192`。
 
 ### 6.2 `src/rpc/` 严格词法预扫描器与 `cJSON` 精确绑定 + `Operation`
 
-1. **防 OOM 上限**：预扫描器强制限制 JSON 最大嵌套深度 **`16`**、最大 token 数 **`512`**（防 `cJSON` DOM 内存放大 OOM）、最大请求字节 `limits.max_request_bytes`。
-2. **预扫描器与 `cJSON` 节点精确绑定**：
-   * 单遍扫描输入 UTF-8 文本，同时完成：(a) 按对象嵌套栈比较**反转义后**的 UTF-8 键名拒绝重复键（拦截 `pass\u0077ord` 绕过）；(b) 显式拒绝字符串内嵌 `\u0000` 及 `< 0x20` 非法控制字节；(c) 遇到每个 JSON 数字 token 时按前序遍历序号记录 1 bit 至 `is_strict_integer` 位图（无 `.`、无 `e`/`E` 且在十进制语法内）；
+1. **防 OOM 上限与 DOM 瞬时生命周期**：预扫描器强制限制 JSON 最大嵌套深度 **`16`**、最大 token 数 **`512`**、最大请求字节 `limits.max_request_bytes`；Context A 解析并校验参数后**立即 `cJSON_Delete()`**，仅将紧凑的 PSRAM 参数切片入 `rpc_queue`（严禁把 `cJSON *` DOM 留存在队列中占用 Internal SRAM）。
+2. **预扫描器与 `cJSON` 节点精确绑定（消除键序错位与 `strtoll` 误用）**：
+   * 单遍扫描输入 UTF-8 原始字节流：(a) 校验合法 UTF-8，拒绝字符串内嵌 `\u0000`、`< 0x20` 控制字节与孤立 UTF-16 代理项（`\uD800..\uDFFF`）；(b) 按对象嵌套栈比较**反转义后**的 UTF-8 键名拒绝重复键；(c) 遇到每个 JSON 数字 token 时**直接在原始文本切片上**判定 `is_strict_int`（无 `.`、无 `e`/`E`）并用 `strtoll()` / `errno` 解析写入定长数组 `cockpit_num_meta_t nums[MAX_TOKENS]`；
    * 调用 `cJSON_ParseWithLengthOpts(buf, len, &parse_end, 0)`，要求 `parse_end` 之后仅剩 JSON 空白（` ` `\t` `\r` `\n`）；
-   * 校验器按相同前序顺序递增 `num_idx` 查 `is_strict_integer` 位图：期望 `integer` 时若位为 `0` 则返 `-32602`（拦截 `42.0`、`1e2`），范围解析使用 `strtoll()` / `errno`（**严禁使用会饱和截断的 `cJSON.valueint`**）；
+   * 执行单遍文档前序遍历，将 `cJSON` 数值节点与 `nums[]` 绑定至平行表 `(const cJSON *node, cockpit_num_meta_t meta)`；后续按 Schema 字段名查找时通过 `node` 指针查询对应 `meta`，期望 `integer` 时若 `!is_strict_int || !fits_int32` 返 `-32602`（拦截 `42.0`、`1e2` 与溢出），期望 `number` 时校验 `isfinite(node->valuedouble)`；
    * 64 位整数与 `bootId` 按十进制字符串编解码；响应序列化调用 `cJSON_PrintPreallocated()` 写入受 `max_response_bytes` 约束的 PSRAM 缓冲。
-3. **`Operation` 槽位机（`L5 op_lock`）**：定长槽位数组 `[max_operations]`，每槽记录 `{in_use, generation(单调递增且永不为0), state(queued/running/succeeded/failed), created_us, updated_us, completed, total, result_copy, error_code, error_msg}`；`operationId` 编码为 `"<slot>-<generation>"`（防止 ABA/UAF）。
-4. **`schema.list` 游标**：游标编码为 `<schemaVersion>:<nextIndex>`（Base64/hex 或 ASCII），校验 `schemaVersion` 不匹配时返 `-32009`（`stale_cursor`）。
+3. **`Operation` 槽位机（`L5 op_lock`）**：定长槽位数组 `[max_operations]`，`operationId` 编码为 `"<slot>-<generation>"`（防止 ABA/UAF）。`operation_begin()` 初始化为 `queued`，首次 `set_progress()` 转入 `running`，超时（`-32011`）转入 `failed` 并保留 `operation_retention_ms` 后回收递增 `generation`。
+4. **`schema.list` 游标**：游标编码为 `<schemaVersion>:<nextIndex>`（ASCII），校验 `schemaVersion` 不匹配时返 `-32009`（`stale_cursor`），格式非法返 `-32602`。
 5. **Context C 预分配输出缓冲**：实例创建时按 `max_string_bytes + 1`、`max_value_version_bytes + 1`、`max_error_message_bytes + 1` 在 PSRAM 预分配并复用 `read_result`/`write_result`/`callback_error` 的 scratch 缓冲。
 
-### 6.3 `src/sub/` 无分配脏标位图、三级背压账本与 `FI-01..FI-03`
+### 6.3 `src/sub/` 无分配脏标位图、三级背压账本、延迟唤醒与 `FI-01..FI-03`
 
-1. **静态脏标位图（零堆分配）**：在 `new()` 期按总可订阅属性数分配定长 `uint8_t dirty_bits[]` 与轮转游标 `refresh_cursor`；`esp_cockpit_attribute_changed()` 仅在 `L4 sub_lock` 下置位并唤醒 Context C（若唤醒信号投递失败或触发 `FI-03`，置 `refresh_fault` 并返 `ESP_FAIL`）。
-2. **三级背压字节账本**：维护 `sub->pending_bytes`、`conn->pending_bytes` 与 `inst->pending_bytes`；每条待发通知在**入队 `outbound_queue` 前**原子预扣预算（若任意一级超限：正式订阅发送 `subscription.terminated` 并撤销订阅；临时订阅按 `FI-02` 撤销且不发 `terminated`，返 `-32005` 或断连），在 Context A 发送完成/丢弃后精确归还。
-3. **1:1 公平交替调度与速率合并**：Context C 每次处理 `1` 条 FIFO RPC 后检查 `dirty_bits` 处理 `1` 个属性路径；若某订阅距上次推送不足 `1000 / max_updates_per_second_per_subscription` ms，仅更新路径最新快照标记等待下个推送窗口合并发出。
+1. **静态脏标位图（零堆分配）与 `FI-03`**：在 `new()` 期按总可订阅属性数分配定长 `uint8_t dirty_bits[]`、属性单调序号 `uint64_t change_seq[]`（初始快照 `"0"`，每次有效变更递增，合并发送允许跳号）与轮转游标 `refresh_cursor`；`esp_cockpit_attribute_changed()` 仅在 `L4 sub_lock` 下置位并递增 `change_seq`、唤醒 Context C；若唤醒信号投递失败或触发 `FI-03`，置 `refresh_fault`、向 Context D 投递故障事件（派发 `ESP_COCKPIT_EVENT_REFRESH_FAULT` 并关闭受影响 WSS）并返 `ESP_FAIL`。
+2. **三级背压字节账本**：维护 `sub->pending_bytes`、`conn->pending_bytes` 与 `inst->pending_bytes`；每条待发通知在**入队 `outbound_notify_queue` 前**按 `L4 -> L6` 原子预扣预算（若任意一级超限：正式订阅置位 `subscription.terminated` 撤销订阅；临时订阅按 `FI-02` 撤销且不发 `terminated`，返 `-32005` 或断连）；Context A 弹出通知后**先释放 `L6` 再拿 `L4`** 精确归还。
+3. **1:1 公平交替调度、per-sub 位图与定时器唤醒**：每个 `cockpit_sub_t` 维护独立 `pending_paths` 位图与 `next_send_allowed_us`。Context C 每次读取脏属性后将其最新快照标入所有受影响订阅的 `pending_paths`：未超限频的订阅立即发送，被限频的订阅保留 `pending_paths` 置位；Context C 采用有界 `xTaskNotifyWait(timeout)`（计算所有非空 `pending_paths` 中最早 `next_send_allowed_us` 的剩余时间），确保突发变更结束后**末次值必在窗口到期时发出**，不会无限滞留。
 4. **快照竞态微状态机（`FI-01`）**：`subscribe` 先登记“临时订阅”并清零临时脏标 → 释放锁执行初始快照 `read`（若在此期间触发 `attribute_changed()` 则保留脏标并触发 `FI-01` 屏障）→ 快照成功后转为正式订阅并立即将响应入队；若存在脏标，在成功响应**之后**立即再排入一条最新 `subscription.report`，确保零状态丢失。
 
 ### 6.4 `src/webui/` 流式校验与防 TOCTOU
 
-1. **引用计数保护 `GET /` 与 `frontend_install_commit()`**：活动前端元数据记录 `{source(fs/embedded), active_readers, pending_swap, bundle_version, etag, csp_hdr, path}`；`GET /` 在 `L2 state_lock` 下检查 `pending_swap`（为 `true` 时临时回退内嵌包或返 `503` 防持续读饥饿）并打开文件成功（失败则立即回退至内嵌包再发响应头）后 `active_readers++`，分 4 KiB 流式发送完毕后 `active_readers--`（归零时通知等待方）；`frontend_install_commit()` 写入 `.tmp` 并完成 `FEXTRA` 验签/防回滚检查后，在 `L2` 下置 `pending_swap = true` 并**立即释放 `L2`**，通过信号量/任务通知等待 `active_readers == 0`（严禁持 `L2` 阻塞等待），再执行 `rename()` 并刷新元数据、清零 `pending_swap`。
+1. **引用计数保护 `GET /` 与 `frontend_install_commit()`**：活动前端元数据记录 `{source(fs/embedded), active_readers, pending_swap, bundle_version, etag, csp_hdr, path}`；`GET /` 在 `L2 state_lock` 下检查 `pending_swap`（为 `true` 时临时回退内嵌包并**使用内嵌包自身的 `ETag`/`CSP`**，绝不混用 Flash 元数据）并打开文件成功（失败则同样回退内嵌包）后 `active_readers++`，分 4 KiB 流式发送完毕后（**含 `httpd_resp_send_chunk()` 出错路径**）必须 `active_readers--` 并通知等待方；`frontend_install_commit()` 写入 `.tmp` 并完成 `FEXTRA` 验签与防回滚（`min_bundle_version = max(embedded_ver, active_fs_ver)`，且拒绝 `bundle_version == 0`）检查后，在 `L2` 下置 `pending_swap = true` 并**立即释放 `L2`**，等待 `active_readers == 0`，再执行 `rename()` 并刷新元数据、清零 `pending_swap`。启动加载时若 `fs_ver < embedded_ver` 自动回退内嵌包。
 2. **掉电残留清理与 `If-None-Match`**：`start()` 自动删除 `fs_bundle_path + ".tmp"` 残留；`If-None-Match` 支持 `*`、逗号分隔列表及弱 ETag（`W/"..."`）剥离前缀后的精确比较。
 
 ---
 
 ## 7. 完整 SRAM / PSRAM 内存预算与 `cJSON` 碎片化策略
 
-基于 `ESP32-S31NRV16`（16 MB Flash / 16 MB Octal PSRAM，`BLOCK_KEY3` HMAC Encrypted NVS）`2026-12-25` 归档冒烟基准（含 `--lru-stress 10`，`Config-B` Case 6 `internal_min=243,552 B`、`Config-A` `internal_min=216,492 B`，见 `docs/evidence/bsp-smoke-2026-12-25/`），完整组件预算规划如下：
+基于 `ESP32-S31NRV16`（16 MB Flash / 16 MB Octal PSRAM，`BLOCK_KEY3` HMAC Encrypted NVS）`2026-12-25` 归档冒烟基准（含 `--lru-stress 10`，`Config-B` Case 6 `internal_min=243,552 B`、`Config-A` `internal_min=216,492 B`；注：Case 6 结束后观察到 `-1,420 B` PSRAM 净减少，列入 Gate 2 排查）：
 
 | 模块 / 缓冲 / 任务 | 内存池 | 预算估算 | 说明与分配策略 |
 | :--- | :--- | :---: | :--- |
@@ -367,15 +504,16 @@ if (inst->has_bind_if) {
 | **Context B (2× KDF Worker)** | Internal SRAM + PSRAM | 栈 `2 × 12 KiB = 24 KiB` | 中间工作区优先 PSRAM，用后零化 |
 | **Context C (回调 Worker)** | Internal SRAM | 栈 `8 KiB` | 压测期以 `uxTaskGetStackHighWaterMark()` 校核 |
 | **Context D (生命周期/定时)** | Internal SRAM | 栈 `6 KiB` | 承载 `event_handler`、重连/重载与 `async_complete` |
-| **任务栈合计新增（相对裸冒烟）** | Internal SRAM | **约 `38 KiB`（含余量）** | `48 KiB` 总任务栈减去冒烟已有 `10 KiB` `httpd` 栈 = `38 KiB`；`Config-A` 最坏峰值预计仍保留 `~178+ KiB` 内部 SRAM 供 Wi-Fi DMA/宿主使用 |
-| **TLS 缓冲（5 路）+ KDF（2 路）** | PSRAM | `~414 KiB` | 冒烟实测 `internal=-1,740 B`, `psram=-413,980 B` |
-| **RPC 请求/响应/参数队列/回调缓冲** | PSRAM | `~90 KiB` | 统一 `cockpit_alloc_psram_preferred()`（`>= 256 B`） |
-| **通知背压预算 + 出站队列 + Operation** | PSRAM | `~96 KiB` | 受 `limits.max_pending_notification_bytes_per_instance`（默认 `64 KiB`）等约束 |
+| **瞬时 `cJSON` DOM 峰值（解析/序列化）** | Internal SRAM | `~40–60 KiB` | 默认 `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384`，`cJSON` 小节点走 Internal SRAM；因 Context A 解析完立即 `cJSON_Delete()`，同时最多存在 2 个受 `<=512` token 约束的 DOM |
+| **新增 Internal SRAM 合计（相对裸冒烟）** | Internal SRAM | **约 `78–98 KiB`** | `38 KiB` 新增任务栈 + `40–60 KiB` 瞬时 `cJSON` 峰值；`Config-A` 峰值余量预计约 `113–133 KiB`（`211.4 KiB - 78~98 KiB`） |
+| **TLS 缓冲（5+5 = 10 路并发会话）+ KDF（2 路）** | PSRAM | **`~680–810 KiB`** | 按 5 WSS + 5 HTTPS 实际 10 路并发核算（`max_open_sockets = 12` 峰值另留余量） |
+| **RPC 参数切片队列 / 回调预分配缓冲** | PSRAM | `~90 KiB` | 统一 `cockpit_alloc_psram_preferred()`（`>= 256 B`） |
+| **出站双队列 + 通知背压 + WS 重组 + Op** | PSRAM | **`~350–500 KiB`** | 含 `5×16 KiB` HTTP 响应 + `16×16 KiB` 排队 WS 响应 + `64 KiB` 通知 + `16×4 KiB` Op 结果 + `5×8 KiB` WS 重组 |
 | **WebUI `FEXTRA` 解压/流缓冲** | PSRAM | `~40 KiB` | `zlib` 自定义 `zalloc`/`zfree` + 4 KiB 发送分块 |
 | **`ECWP` v1 弱密码表** | Flash XIP `.rodata` | `80,016 B` | `0 B` SRAM / `0 B` PSRAM |
 | **本地极简恢复单页 HTML** | Flash XIP `.rodata` | `< 4 KiB` | `0 B` SRAM / `0 B` PSRAM |
 
-* **`cJSON` 碎片化防护**：不贸然调用全局 `cJSON_InitHooks()` 篡改宿主应用行为；通过第 6.2 节硬性限制最大嵌套深度 `16`、最大 token 数 `512` 与 `max_request_bytes` 约束单次 DOM 节点总量；实机 5+5 长稳压测期间监控内部堆最大连续块（`heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`），必要时引入组件私有 arena 或评估 `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL` 阈值。
+* **`cJSON` 碎片化防护**：不调用全局 `cJSON_InitHooks()` 篡改宿主行为；通过 `max_depth=16`、`max_tokens=512` 与 Context A 立即 `cJSON_Delete()` 严控 Internal SRAM 峰值；实机 5+5 压测监控 `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`。
 * 最终 34 项 `limits` 生产默认值仍以 [06-qa-and-support-matrix.md §2](./06-qa-and-support-matrix.md) 正式压测回填为准。
 
 ---
@@ -383,5 +521,8 @@ if (inst->has_bind_if) {
 ## 8. 修订与复审记录
 
 * **2026-12-24**：初版定稿（`ODI-05`/`ODI-06` 关闭）。
-* **2026-12-25（Phase 0 评审整改修订）**：因阶段评审识别出 8 项 P0 与 4 项 P1 架构/安全缺口，撤回冻结标志并全面扩充：补齐 Context A/B/C/D 四上下文、无死锁出站合并唤醒队列与非 `httpd` 线程 `httpd_req_async_handler_complete()` 回收、L0~L7 锁全序、`stop()` 排空防 UAF、`cert.import` 热重载、`httpd_ssl_config_t` ECDHE+AEAD 套件白名单与 `max_resp_headers=16`、WS 预握手 `401`/`403`、LRU 防误杀 WSS、NVS A/B 双槽掉电原子协议、Mbed TLS 4.1.1 PSA PKI 调用链、`ECWP` v1 小端 `uint64_t` 字节序与参考测试向量、6 大子模块核心数据结构与完整 SRAM/PSRAM 内存预算。
-* **2026-12-25（快速复审通过并重新冻结）**：完成全部 3 项新增 P0（`CMD_RELOAD_TLS` 异步排空防 UAF、`stop()` `outbound_queue` 残留 HTTP `req*` 回收顺序、`L1 maintenance_lock` 禁用 FreeRTOS Mutex 改用原子占用标志）、4 项 P1 澄清（`req_reclaim_queue >= max_open_sockets`、`esp_http_server` 首匹配头 API 边界、`frontend_install_commit()` 释放 `L2` 等待、`open_fn` 返回值忽略）与 `2026-12-25` 归档实测数据/原生 SAN API 同步，正式重新冻结为 **Phase 1~5 核心模块编码基线**。
+* **2026-12-25（Phase 0 评审整改修订）**：完成四上下文、无死锁出站队列、L0~L7 锁全序、TLS 套件白名单、`max_resp_headers=16`、NVS A/B 双槽与 `ECWP` v1 规范。
+* **2026-12-25（快速复审）**：补充 `CMD_RELOAD_TLS` 异步排空、`stop()` `outbound_queue` 残留回收、`L1` 非 Mutex 原子标志与 4 项 P1 澄清。
+* **2026-12-25（Phase 0.5 Gate 1 深度闭环并重新冻结）**：
+  * **修复 5 项 Blocker**：Context D 唯一生命周期执行者与主动泵排空循环消除 `CMD_RELOAD_TLS` 自死锁（B-1）和 `stop()` 竞态/UAF（B-2）；补齐端口 80 延迟关窗与任务同步 Join；引入 `(fd, conn_gen)` 防 LwIP FD 复用串包（B-3）；引入 `cred_gen` 与 KDF 后 `L2->L3->L7` 二次原子复核防 TOCTOU（B-4）；新增 §2.1 平台抽象与分层测试接缝、补齐 `FI-04` 埋点与 FI 线程安全（B-5）。
+  * **修复 7 项 Major 及 6 项 Minor**：拆分 `outbound_resp_queue`/`notify_queue` + 每连接控制位、将 `outbound_drain_scheduled` 纳入 `L6`、`L6` 弹出后释放再拿 `L4` 归还背压字节、发 `4401`/`1012` 后真关 socket、`send_wait_timeout=2` 与 `L1` 保底释放；`cJSON` 原始切片 `strtoll()` 预扫绑定表、`isfinite()` 与孤立代理项校验；`aud_meta` 加 `magic/version/crc32` 与断电自愈、`factory_reset()` `rst_pend`；按 10 路 TLS 与 `cJSON` Internal SRAM 修正 §7 内存预算；同步 `initial_cert_pem`/`initial_key_pem` 双 `NULL`；补齐订阅 per-sub `pending_paths` 延迟唤醒、`change_seq`、`ext_types` EKU 检查、`memcpy()` 防未对齐读取、`12,629 ms` 笔误及 §6.0 6 大子模块核心结构体骨架。

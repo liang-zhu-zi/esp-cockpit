@@ -48,7 +48,7 @@
      * `Config-B（Ethernet）`：`boot` `internal free=401,303 B`、`case6_ready` `332,459 B (min=271,816)`；5× 并发 TLS `[200×5]`（`1,442.3 ms`）；5× 常驻 WSS（30 s）收帧 `{2:37, 4:36, 0:37, 3:36, 1:36}`（`ws_sent=182, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS `ok=50, fail=0`（`avg=1,077.2 ms, max=1,422.9 ms`）；`--lru-stress 10`（总并发 `5+10=15 > max_open_sockets(12)`）`ok=9, fail=1`（1 路读超时），**5 路常驻 WSS 零驱逐、零断连**；结束后 `internal_free=332,919 B (min=243,552)`, `psram_free=16,748,476 B`, `eth_disc=0`。
      * `Config-A（Wi-Fi STA）`：`boot` `internal free=402,775 B` → `post_encrypted_nvs` `400,271 B`、`case6_ready` 统计 `319,147 B (min=281,416)`；Ping 20/20 `0% loss`（`avg=63.038 ms`）；5× 并发 TLS `[200×5]`（`1,698.4 ms`）；5× 常驻 WSS（30 s）收帧 `{2:42, 1:42, 0:41, 4:41, 3:41}`（`ws_sent=207, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS `ok=50, fail=0`（`avg=1,534.2 ms, max=1,849.0 ms`）；`--lru-stress 10` `ok=9, fail=1`（1 路读超时），**5 路常驻 WSS 零驱逐、零断连**；结束后 `internal_free=319,335 B (min=216,492)`, `psram_free=16,748,368 B`。
 4. **ESP-IDF v6.1.1 实核 Kconfig 符号清单**：
-   * `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`、`CONFIG_MBEDTLS_HARDWARE_SHA=y`、`CONFIG_MBEDTLS_PK_WRITE_C=y`、`CONFIG_MBEDTLS_MD_C=y`、`CONFIG_MBEDTLS_X509_CREATE_C=y`（默认 `n`，已由组件 `Kconfig` `select` 自动开启）、`CONFIG_MBEDTLS_X509_CSR_WRITE_C=y`；
+   * `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`、`CONFIG_MBEDTLS_HARDWARE_SHA=y`、`CONFIG_MBEDTLS_PK_WRITE_C=y`、`CONFIG_MBEDTLS_PEM_WRITE_C=y`、`CONFIG_MBEDTLS_MD_C=y`、`CONFIG_MBEDTLS_X509_CREATE_C=y`（默认 `n`，已由组件 `Kconfig` 在 `ENABLE_CERT_MGMT` 与 `ENABLE_IDENTITY_RECOVERY_AP` 均 `select` 自动开启）、`CONFIG_MBEDTLS_X509_CSR_WRITE_C=y`；
    * `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`（避开 `CONFIG_SPIRAM_SPEED_200M` 占用的 400 MHz MPLL）；
    * `CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y`、`CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y`（v6.1.1 `httpd_uri.c` 握手不再调用 `uri->handler`）；
    * 隔离 SoftAP **必须保留 `ESP_NETIF_FLAG_AUTOUP`**（`2026-12-25` 实机验证清除该标志会导致 `esp_netif_lwip.c:1271` 跳过 `netif_set_up()` 与 `dhcps_start()`）。
@@ -103,11 +103,17 @@
 
 ## 5. 测试架构与白盒故障注入桩（Fault Injection Hooks）
 
-### 5.1 测试分层工具链
+### 5.1 测试分层工具链与阶段退出标准（L1 / L2 / L3）
 
-* **单元测试（Linux Host）**：使用 **Unity / CMock** 在 Linux Host（因 `esp32s31` 暂无 QEMU 仿真支持，CI 强制以 Host 为主，目标板相关项由实机 `pytest-embedded` 覆盖）验证 JSON-RPC 解析器（含 `integer` 词法严格边界、反转义重复键、`\u0000` 拒绝、空/重复多路径拒绝）、Schema 约束校验、版本冲突映射（`CONFLICT` $\rightarrow$ `-32003`）、密码规范化/拒绝列表、环形审计日志升序读取与覆盖、以及 `FEXTRA` Gzip（含外层 `XLEN` 偏移）流式签名/防炸弹、`bundle_version` 防回滚解析、全零摘要 `'none'` CSP 与 `pack_webui.py` HTML 标签/CRLF 归一化边界。
-* **实机系统与并发测试**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行 5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试及冷启动/掉电恢复验证。
-* **浏览器端到端自动化测试**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
+* **L1 单元测试（Linux Host，Phase 1 退出门槛）**：使用 **Unity / Host Mock 接缝**（因 `esp32s31` 暂无 QEMU 仿真支持，CI 强制以 Host + `ASan/UBSan` 为主），要求零编译告警（`-Wall -Wextra -Wpedantic -Werror`）、零 ASan/UBSan 报告且 100% 用例通过，必测矩阵覆盖：
+  1. `src/core/`：`esp_cockpit_new()` 全部正反静态校验（含 `initial_cert_pem`/`initial_key_pem` 双 `NULL` 允许与单 `NULL` 拒绝、标识符词法、`device_hostname`、`limits` 单调性与 `INT32_MAX` 边界、回调完整性、状态迁移矩阵）；
+  2. `src/rpc/`：JSON-RPC 严格词法预扫描（深度 `> 16`、token `> 512`、`integer` 拒绝 `42.0`/`1e2`、反转义重复键、`\u0000`/孤立代理项、`isfinite()`、`cJSON` 任意键序绑定）、`POST /rpc` Step 1~6 顺序（未认证通道绑定必返 `401`）、`schema.list`/`capabilities.get` 确定性输出、`Operation` 槽位机与代际防 ABA、`FI-04` 只写拦截；
+  3. `src/security/`：密码归一化与 `ECWP` v1 二分查表（5/5 参考向量）、Host 模拟 KV/NVS 事务下的 `aud_meta` CRC 与 `FI-05` 掉电自愈；
+  4. `src/webui/`：`FEXTRA`（含多子字段 `XLEN`、`bundle_version == 0` 拒绝）流式校验、Zip-Bomb 防护、全零摘要 `'none'` CSP、`pack_webui.py` 与 `gen_weak_passwords.py` 边界。
+* **L2 实机系统与并发测试（Phase 2/3 启动前先闭环 Gate 2 BSP 补测，Phase 3/5 退出门槛）**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行：
+  * **Gate 2 前置补测**：从干净提交补跑并归档 Case 2（真实断电冷启 + 原始 Flash 扫描 + `espefuse`）与 Case 5 原生表（或清理无证据表格）、修正 `ctrl socket queue full` 归因并用真实 Keep-Alive 验证 LRU 不误杀 WSS 与 `async_fail == 0`、查明 `-1,420 B` PSRAM 差值、以及真射频 SoftAP/DHCP + Case 4 并发以太网 + TLS 1.3/固化套件/`ws_pre_handshake_cb` 401/403/CSR/`mdns` 冒烟；
+  * **系统验收**：5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试、冷启动/掉电恢复及 `FI-01..FI-05` 实机验证。
+* **L3 浏览器端到端自动化测试（Phase 4/5 退出门槛）**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录（`>= 25 s` 超时）/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 
 ### 5.2 必需的白盒故障注入桩清单
 

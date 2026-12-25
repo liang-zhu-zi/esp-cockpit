@@ -61,6 +61,9 @@ jobs:
       - name: Build basic_external_network (${{ matrix.name }})
         shell: bash
         run: |
+          # GitHub Actions container: overrides Dockerfile ENTRYPOINT, so source export.sh explicitly.
+          set +u
+          . "${IDF_PATH}/export.sh"
           set -euo pipefail
           cd examples/basic_external_network
           if [ -n "${{ matrix.sdkconfig_extra }}" ]; then

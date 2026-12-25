@@ -24,8 +24,11 @@ esp_cockpit_prepare_embedded_webui("${REPO_ROOT}" "${REPO_ROOT}" "${OUT_GZ}")
 ]=])
 
 # Copy default gz to generate mutated fixtures using Python stdlib
+if(NOT DEFINED PYTHON3_EXECUTABLE OR "${PYTHON3_EXECUTABLE}" STREQUAL "")
+    set(PYTHON3_EXECUTABLE "python3")
+endif()
 execute_process(
-    COMMAND python3 -c [=[
+    COMMAND "${PYTHON3_EXECUTABLE}" -c [=[
 from pathlib import Path
 import struct, sys
 work = Path(sys.argv[1])

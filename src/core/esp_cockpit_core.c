@@ -69,13 +69,33 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
         return false;
     }
 
-#if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT
+#if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT || CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
     if (lim->max_string_bytes < 4096u || lim->max_request_bytes < 8192u) {
         return false;
     }
 #endif
 
     return true;
+}
+
+static bool tls_initial_identity_valid(const esp_cockpit_tls_config_t *tls)
+{
+    const bool has_cert = (tls->initial_cert_pem != NULL);
+    const bool has_key = (tls->initial_key_pem != NULL);
+
+    /* Both NULL with zero lengths is valid (NVS rotated reuse or https_locked recovery boot). */
+    if (!has_cert && !has_key) {
+        return (tls->initial_cert_pem_len == 0u && tls->initial_key_pem_len == 0u);
+    }
+    /* Exactly one side NULL is always invalid. */
+    if (has_cert != has_key) {
+        return false;
+    }
+    if (tls->initial_cert_pem_len < 2u || tls->initial_key_pem_len < 2u) {
+        return false;
+    }
+    return (tls->initial_cert_pem[tls->initial_cert_pem_len - 1u] == '\0' &&
+            tls->initial_key_pem[tls->initial_key_pem_len - 1u] == '\0');
 }
 
 static bool app_descriptor_valid(const esp_cockpit_app_descriptor_t *app)
@@ -140,6 +160,9 @@ esp_err_t esp_cockpit_new(
 #endif
     }
     if (!limits_valid(&config->limits)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!tls_initial_identity_valid(&config->tls)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (!app_descriptor_valid(app)) {

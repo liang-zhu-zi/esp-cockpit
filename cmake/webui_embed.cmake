@@ -54,8 +54,8 @@ function(_esp_cockpit_validate_fextra_gz FILE_PATH)
     endif()
 
     math(EXPR _min_size_for_xlen "12 + ${_xlen} + 8")
-    if(_min_size_for_xlen GREATER _file_size)
-        message(FATAL_ERROR "ESP-Cockpit WebUI bundle FEXTRA XLEN (${_xlen}) exceeds file size (${_file_size}): ${FILE_PATH}")
+    if(_min_size_for_xlen GREATER_EQUAL _file_size)
+        message(FATAL_ERROR "ESP-Cockpit WebUI bundle has no deflate payload after FEXTRA XLEN (${_xlen}): ${FILE_PATH}")
     endif()
 
     set(_pos 12)

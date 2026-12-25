@@ -727,7 +727,8 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         result = ESP_ERR_INVALID_VERSION;
         goto cleanup;
     }
-    if (min_bundle_version > 0u && meta.bundle_version < min_bundle_version) {
+    if (meta.bundle_version == 0u ||
+        (min_bundle_version > 0u && meta.bundle_version < min_bundle_version)) {
         result = ESP_ERR_INVALID_VERSION;
         goto cleanup;
     }
