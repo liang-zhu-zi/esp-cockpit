@@ -1,0 +1,496 @@
+#include <stdio.h>
+#include <string.h>
+#include "cJSON.h"
+#include "unity.h"
+#include "esp_cockpit_internal.h"
+#include "esp_cockpit_test_fi.h"
+#include "mock_store.h"
+#include "rpc/esp_cockpit_rpc_dispatch.h"
+#include "sub/esp_cockpit_sub.h"
+
+static const uint8_t k_ca_pem[] = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
+static const char k_csrf[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+static int32_t s_temp = 20;
+static const char *s_temp_ver = "v1";
+static uint32_t s_fault_events = 0u;
+static esp_cockpit_refresh_fault_info_t s_last_fault;
+
+typedef struct {
+    int count;
+    char last_json[1024];
+    bool last_terminated;
+} emit_capture_t;
+
+static bool capture_emit(
+    void *ctx,
+    uint32_t sub_slot,
+    uint64_t sub_gen,
+    uint32_t conn_slot,
+    uint64_t conn_gen,
+    const char *json_payload,
+    size_t json_len,
+    bool is_terminated)
+{
+    (void)sub_slot;
+    (void)sub_gen;
+    (void)conn_slot;
+    (void)conn_gen;
+    emit_capture_t *cap = (emit_capture_t *)ctx;
+    cap->count++;
+    cap->last_terminated = is_terminated;
+    const size_t n = (json_len < sizeof(cap->last_json) - 1u) ? json_len : (sizeof(cap->last_json) - 1u);
+    memcpy(cap->last_json, json_payload, n);
+    cap->last_json[n] = '\0';
+    return true;
+}
+
+static esp_cockpit_callback_status_t env_read(
+    const char *attr_id,
+    bool version_only,
+    esp_cockpit_read_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx)
+{
+    (void)version_only;
+    (void)error;
+    (void)user_ctx;
+    if (strcmp(attr_id, "temp") == 0) {
+        out->has_value = true;
+        out->value.type = ESP_COCKPIT_VALUE_INT32;
+        out->value.as.int32 = s_temp;
+        out->version.data = s_temp_ver;
+        out->version.length = strlen(s_temp_ver);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attr_id, "pin") == 0) {
+        out->has_value = false;
+        out->version.data = "p1";
+        out->version.length = 2u;
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    return ESP_COCKPIT_CALLBACK_ERROR;
+}
+
+static esp_cockpit_callback_status_t env_write(
+    const char *attr_id,
+    const esp_cockpit_value_t *value,
+    esp_cockpit_text_t expected_version,
+    esp_cockpit_write_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx)
+{
+    (void)attr_id;
+    (void)value;
+    (void)expected_version;
+    (void)error;
+    (void)user_ctx;
+    out->version.data = "p2";
+    out->version.length = 2u;
+    return ESP_COCKPIT_CALLBACK_OK;
+}
+
+static const esp_cockpit_attribute_descriptor_t k_env_attrs[] = {
+    ESP_COCKPIT_ATTR_INT32("temp", ESP_COCKPIT_ACCESS_READ, -40, 125, "C", "Temperature"),
+    ESP_COCKPIT_ATTR_INT32("pin", ESP_COCKPIT_ACCESS_WRITE, 0, 9999, "", "Write-only PIN"),
+};
+
+static const esp_cockpit_cluster_descriptor_t k_env_clusters[] = {
+    {
+        .id = "0/env",
+        .schema_version = 1u,
+        .attributes = k_env_attrs,
+        .attribute_count = 2u,
+        .commands = NULL,
+        .command_count = 0u,
+        .read = env_read,
+        .write = env_write,
+        .user_ctx = NULL,
+    },
+};
+
+static const esp_cockpit_app_descriptor_t k_env_app = {
+    .namespace_id = "com.acme.subtest",
+    .clusters = k_env_clusters,
+    .cluster_count = 1u,
+    .methods = NULL,
+    .method_count = 0u,
+    .capabilities = NULL,
+    .capability_count = 0u,
+    .app_error_first = 0,
+    .app_error_last = 0,
+};
+
+static void on_event(
+    esp_cockpit_handle_t handle,
+    const esp_cockpit_event_data_t *evt,
+    void *user_ctx)
+{
+    (void)handle;
+    (void)user_ctx;
+    if (evt->event_id == ESP_COCKPIT_EVENT_REFRESH_FAULT) {
+        s_fault_events++;
+        s_last_fault = evt->data.refresh_fault;
+    }
+}
+
+static void test_fault_hook(void *ctx, const esp_cockpit_refresh_fault_info_t *fault)
+{
+    esp_cockpit_handle_t inst = (esp_cockpit_handle_t)ctx;
+    esp_cockpit_event_data_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.event_id = ESP_COCKPIT_EVENT_REFRESH_FAULT;
+    ev.data.refresh_fault = *fault;
+    cockpit_transport_dispatch_event(inst, &ev);
+}
+
+static esp_cockpit_handle_t make_running_instance(mock_store_t *ms)
+{
+    mock_store_init(ms);
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "cockpit-sub.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_ca_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_ca_pem);
+    cfg.limits.max_updates_per_second_per_subscription = 2u; /* 500 ms interval */
+    cfg.limits.max_pending_notification_bytes_per_subscription = 128u;
+    cfg.limits.max_pending_notification_bytes_per_connection = 256u;
+    cfg.limits.max_pending_notification_bytes_per_instance = 512u;
+
+    esp_cockpit_handle_t inst = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &k_env_app, &inst));
+    inst->store = mock_store_ops(ms);
+    inst->has_store = true;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_register_event_handler(inst, on_event, NULL));
+    cockpit_sub_set_hooks(inst, NULL, test_fault_hook, inst);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_READY));
+    return inst;
+}
+
+static esp_err_t send_ws_rpc(
+    esp_cockpit_handle_t inst,
+    uint32_t conn_slot,
+    uint64_t conn_gen,
+    const char *body,
+    cockpit_rpc_resp_t *resp,
+    char *buf,
+    size_t buf_cap)
+{
+    memset(resp, 0, sizeof(*resp));
+    resp->json_body = buf;
+    resp->json_body_cap = buf_cap;
+    cockpit_rpc_req_ctx_t req = {
+        .is_ws = true,
+        .conn_slot = conn_slot,
+        .conn_gen = conn_gen,
+        .has_valid_session = true,
+        .session_csrf_token = k_csrf,
+        .body = body,
+        .body_len = strlen(body),
+    };
+    return cockpit_rpc_process_request(inst, &req, resp);
+}
+
+static void fi01_mutate_cb(esp_cockpit_fi_hook_t hook, int sub_op, void *ctx, void *user_ctx)
+{
+    (void)hook;
+    (void)sub_op;
+    (void)user_ctx;
+    esp_cockpit_handle_t inst = (esp_cockpit_handle_t)ctx;
+    s_temp = 77;
+    s_temp_ver = "v2";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+}
+
+void setUp(void)
+{
+    esp_cockpit_test_fi_reset();
+    cockpit_osal_host_set_mock_time_us(false, 0);
+    s_temp = 20;
+    s_temp_ver = "v1";
+    s_fault_events = 0u;
+    memset(&s_last_fault, 0, sizeof(s_last_fault));
+}
+
+void tearDown(void)
+{
+    esp_cockpit_test_fi_reset();
+    cockpit_osal_host_set_mock_time_us(false, 0);
+}
+
+static void test_attribute_changed_validation_and_fi03_fault(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, esp_cockpit_attribute_changed(inst, "0/env", 5u, "missing", 7u));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_attribute_changed(inst, "0/env", 5u, "pin", 3u));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+
+    /* FI-03: wakeup failure latches refresh fault and blocks new subscriptions with -32010. */
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_REFRESH_SIGNAL_FAILED, true);
+    TEST_ASSERT_EQUAL(ESP_FAIL, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    TEST_ASSERT_TRUE(inst->refresh_fault.faulted);
+    TEST_ASSERT_EQUAL_UINT32(1u, s_fault_events);
+
+    char out[1024];
+    cockpit_rpc_resp_t resp;
+    const char *sub_req =
+        "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}}]}}";
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, sub_req, &resp, out, sizeof(out)));
+    cJSON *root = cJSON_Parse(out);
+    TEST_ASSERT_NOT_NULL(root);
+    cJSON *err = cJSON_GetObjectItem(root, "error");
+    TEST_ASSERT_NOT_NULL(err);
+    TEST_ASSERT_EQUAL_INT(-32010, cJSON_GetObjectItem(err, "code")->valueint);
+    cJSON_Delete(root);
+    cockpit_free(resp.followup_json);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+static void test_subscribe_unsubscribe_errors_and_happy_path(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    char out[1024];
+    cockpit_rpc_resp_t resp;
+
+    /* Unknown path -> -32004. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
+        "{\"jsonrpc\":\"2.0\",\"id\":\"e1\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"nope\"}}]}}",
+        &resp, out, sizeof(out)));
+    cJSON *root = cJSON_Parse(out);
+    TEST_ASSERT_EQUAL_INT(-32004, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "error"), "code")->valueint);
+    cJSON_Delete(root);
+
+    /* Write-only path -> -32002. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
+        "{\"jsonrpc\":\"2.0\",\"id\":\"e2\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"pin\"}}]}}",
+        &resp, out, sizeof(out)));
+    root = cJSON_Parse(out);
+    TEST_ASSERT_EQUAL_INT(-32002, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "error"), "code")->valueint);
+    cJSON_Delete(root);
+
+    /* Duplicate path -> -32602. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
+        "{\"jsonrpc\":\"2.0\",\"id\":\"e3\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}},"
+        "{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}}]}}",
+        &resp, out, sizeof(out)));
+    root = cJSON_Parse(out);
+    TEST_ASSERT_EQUAL_INT(-32602, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "error"), "code")->valueint);
+    cJSON_Delete(root);
+
+    /* Happy path subscribe. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
+        "{\"jsonrpc\":\"2.0\",\"id\":\"ok1\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}}]}}",
+        &resp, out, sizeof(out)));
+    TEST_ASSERT_NULL(resp.followup_json);
+    root = cJSON_Parse(out);
+    cJSON *res = cJSON_GetObjectItem(root, "result");
+    TEST_ASSERT_NOT_NULL(res);
+    const char *sub_id = cJSON_GetObjectItem(res, "subscriptionId")->valuestring;
+    TEST_ASSERT_NOT_NULL(sub_id);
+    cJSON *item0 = cJSON_GetArrayItem(cJSON_GetObjectItem(res, "items"), 0);
+    TEST_ASSERT_EQUAL_STRING("0", cJSON_GetObjectItem(item0, "sequence")->valuestring);
+    TEST_ASSERT_EQUAL_INT(20, cJSON_GetObjectItem(item0, "value")->valueint);
+
+    char unsub[256];
+    (void)snprintf(unsub, sizeof(unsub),
+        "{\"jsonrpc\":\"2.0\",\"id\":\"u1\",\"method\":\"esp_cockpit.unsubscribe\","
+        "\"params\":{\"subscriptionId\":\"%s\"}}", sub_id);
+    cJSON_Delete(root);
+
+    /* First unsubscribe removes, second is idempotent false. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, unsub, &resp, out, sizeof(out)));
+    root = cJSON_Parse(out);
+    TEST_ASSERT_TRUE(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(root, "result"), "removed")));
+    cJSON_Delete(root);
+
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, unsub, &resp, out, sizeof(out)));
+    root = cJSON_Parse(out);
+    TEST_ASSERT_TRUE(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetObjectItem(root, "result"), "removed")));
+    cJSON_Delete(root);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+static void test_fi01_snapshot_race_barrier_preserves_other_subscriber(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    char out[1024];
+    cockpit_rpc_resp_t resp;
+
+    const char *sub_req =
+        "{\"jsonrpc\":\"2.0\",\"id\":\"s\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}}]}}";
+
+    /* Pre-existing subscriber on conn 0. */
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, sub_req, &resp, out, sizeof(out)));
+    TEST_ASSERT_NULL(resp.followup_json);
+
+    /* Arm FI-01 so conn 1's subscribe sees a concurrent attribute_changed(). */
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_SUB_SNAPSHOT_RACE, true);
+    esp_cockpit_test_fi_set_callback(ESP_COCKPIT_FI_SUB_SNAPSHOT_RACE, fi01_mutate_cb, NULL);
+
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 1u, 2u, sub_req, &resp, out, sizeof(out)));
+    cJSON *root = cJSON_Parse(out);
+    cJSON *item0 = cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetObjectItem(root, "result"), "items"), 0);
+    TEST_ASSERT_EQUAL_STRING("0", cJSON_GetObjectItem(item0, "sequence")->valuestring);
+    cJSON_Delete(root);
+
+    /* Follow-up report MUST contain latest value 77 with incremented sequence. */
+    TEST_ASSERT_NOT_NULL(resp.followup_json);
+    cJSON *froot = cJSON_Parse(resp.followup_json);
+    TEST_ASSERT_NOT_NULL(froot);
+    TEST_ASSERT_EQUAL_STRING("esp_cockpit.subscription.report",
+                             cJSON_GetObjectItem(froot, "method")->valuestring);
+    cJSON *u0 = cJSON_GetArrayItem(
+        cJSON_GetObjectItem(cJSON_GetObjectItem(froot, "params"), "updates"), 0);
+    TEST_ASSERT_EQUAL_INT(77, cJSON_GetObjectItem(u0, "value")->valueint);
+    TEST_ASSERT_EQUAL_STRING("1", cJSON_GetObjectItem(u0, "sequence")->valuestring);
+    cJSON_Delete(froot);
+    cockpit_free(resp.followup_json);
+
+    /* Global dirty bit must NOT have been cleared: conn 0 still gets refreshed! */
+    emit_capture_t cap;
+    memset(&cap, 0, sizeof(cap));
+    uint32_t wait_ms = 0u;
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(1, cap.count);
+    TEST_ASSERT_FALSE(cap.last_terminated);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, "\"value\":77"));
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+static void test_fi02_provisional_budget_and_p01_sub_gen_accounting(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    char out[1024];
+    cockpit_rpc_resp_t resp;
+    const char *sub_req =
+        "{\"jsonrpc\":\"2.0\",\"id\":\"b\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/env\",\"attributeId\":\"temp\"}}]}}";
+
+    /* FI-02 on provisional subscribe returns -32005 and leaves zero active subs. */
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED, true);
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, sub_req, &resp, out, sizeof(out)));
+    cJSON *root = cJSON_Parse(out);
+    TEST_ASSERT_EQUAL_INT(-32005, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "error"), "code")->valueint);
+    cJSON_Delete(root);
+    TEST_ASSERT_NULL(resp.followup_json);
+    TEST_ASSERT_EQUAL_UINT32(0u, inst->sub_ctx.active_sub_count);
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED, false);
+
+    /* P0-1 sub_gen anti-underflow across unsubscribe + slot reuse. */
+    char *rjson = NULL;
+    size_t rlen = 0u;
+    uint32_t slot_a = 99u, slot_b = 99u;
+    uint64_t gen_a = 0u, gen_b = 0u;
+    const char *cids[1] = { "0/env" };
+    const char *aids[1] = { "temp" };
+
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r1", cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot_a, &gen_a));
+    cockpit_free(rjson);
+
+    bool terminated = false;
+    TEST_ASSERT_TRUE(cockpit_sub_charge_notify(inst, slot_a, gen_a, 0u, 1u, 100u, &terminated));
+    TEST_ASSERT_FALSE(terminated);
+
+    /* Unsubscribe A, reuse slot for B. */
+    char sub_id_a[48];
+    (void)snprintf(sub_id_a, sizeof(sub_id_a), "%u-%llu", (unsigned)slot_a, (unsigned long long)gen_a);
+    bool removed = false;
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_unsubscribe(inst, 0u, 1u, sub_id_a, strlen(sub_id_a), &removed));
+    TEST_ASSERT_TRUE(removed);
+
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r2", cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot_b, &gen_b));
+    cockpit_free(rjson);
+    TEST_ASSERT_EQUAL_UINT32(slot_a, slot_b);
+    TEST_ASSERT_NOT_EQUAL(gen_a, gen_b);
+
+    TEST_ASSERT_TRUE(cockpit_sub_charge_notify(inst, slot_b, gen_b, 0u, 1u, 50u, &terminated));
+    /* Stale refund with old gen_a MUST NOT decrement B's pending_bytes. */
+    cockpit_sub_refund_notify(inst, slot_a, gen_a, 0u, 1u, 100u);
+    TEST_ASSERT_EQUAL_size_t(50u, inst->sub_ctx.subs[slot_b].pending_bytes);
+    TEST_ASSERT_EQUAL_size_t(50u, inst->sub_ctx.conns[0].pending_bytes);
+    TEST_ASSERT_EQUAL_size_t(50u, inst->sub_ctx.inst_pending_bytes);
+
+    /* Active subscription exceeding per-sub budget (128 B) terminates cleanly. */
+    TEST_ASSERT_FALSE(cockpit_sub_charge_notify(inst, slot_b, gen_b, 0u, 1u, 100u, &terminated));
+    TEST_ASSERT_TRUE(terminated);
+    TEST_ASSERT_EQUAL_UINT32(0u, inst->sub_ctx.active_sub_count);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+static void test_rate_limited_burst_trailing_flush(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    char *rjson = NULL;
+    size_t rlen = 0u;
+    const char *cids[1] = { "0/env" };
+    const char *aids[1] = { "temp" };
+
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r1", cids, aids, 1u, &rjson, &rlen, NULL, NULL, NULL, NULL));
+    cockpit_free(rjson);
+
+    emit_capture_t cap;
+    memset(&cap, 0, sizeof(cap));
+    uint32_t wait_ms = 0u;
+
+    /* First change at t=1.0 s emits immediately. */
+    s_temp = 21;
+    s_temp_ver = "v2";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(1, cap.count);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, "\"value\":21"));
+
+    /* Burst at t=1.1 s is rate-limited (2 Hz => 500 ms gap). */
+    s_temp = 22;
+    s_temp_ver = "v3";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    s_temp = 30;
+    s_temp_ver = "v4";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    (void)cockpit_sub_step_refresh(inst, 1100000, capture_emit, &cap, &wait_ms);
+    TEST_ASSERT_EQUAL_INT(1, cap.count);
+    TEST_ASSERT_GREATER_THAN_UINT32(0u, wait_ms);
+
+    /* Advancing past 1.5 s flushes the coalesced trailing value 30. */
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1500000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(2, cap.count);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, "\"value\":30"));
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+int main(void)
+{
+    UNITY_BEGIN();
+    RUN_TEST(test_attribute_changed_validation_and_fi03_fault);
+    RUN_TEST(test_subscribe_unsubscribe_errors_and_happy_path);
+    RUN_TEST(test_fi01_snapshot_race_barrier_preserves_other_subscriber);
+    RUN_TEST(test_fi02_provisional_budget_and_p01_sub_gen_accounting);
+    RUN_TEST(test_rate_limited_burst_trailing_flush);
+    return UNITY_END();
+}

@@ -1,8 +1,19 @@
 set(ESP_COCKPIT_SRCS
     "src/core/esp_cockpit_core.c"
+    "src/core/esp_cockpit_osal.c"
     "src/transport/esp_cockpit_transport.c"
+    "src/rpc/esp_cockpit_json_scan.c"
     "src/rpc/esp_cockpit_rpc.c"
+    "src/rpc/esp_cockpit_rpc_dispatch.c"
+    "src/security/esp_cockpit_crypto.c"
+    "src/security/esp_cockpit_kdf.c"
+    "src/security/esp_cockpit_pki.c"
+    "src/security/esp_cockpit_store_nvs.c"
+    "src/security/esp_cockpit_ecwp.c"
+    "src/security/esp_cockpit_audit.c"
+    "src/security/esp_cockpit_session.c"
     "src/security/esp_cockpit_security.c"
+    "src/webui/esp_cockpit_fextra.c"
     "src/webui/esp_cockpit_webui.c"
     "src/sub/esp_cockpit_sub.c"
 )
@@ -16,6 +27,10 @@ set(ESP_COCKPIT_PRIV_REQUIRES
     mbedtls
     esp_timer
     freertos
+    esp_hw_support
+    heap
+    espressif__cjson
+    espressif__zlib
 )
 
 idf_component_register(

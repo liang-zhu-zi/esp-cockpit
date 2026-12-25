@@ -1,6 +1,22 @@
 #include "esp_cockpit_internal.h"
 
+#include <limits.h>
+#include <math.h>
 #include <string.h>
+
+/* Process-wide quota lock (L0). */
+static cockpit_mutex_t s_quota_lock;
+static bool s_quota_lock_inited = false;
+static bool s_managed_wifi_reserved = false;
+
+static void ensure_quota_lock(void)
+{
+    if (!s_quota_lock_inited) {
+        if (cockpit_mutex_init(&s_quota_lock) == ESP_OK) {
+            s_quota_lock_inited = true;
+        }
+    }
+}
 
 static bool has_reserved_prefix(const char *str)
 {
@@ -13,9 +29,183 @@ static bool has_reserved_prefix(const char *str)
     if (strncmp(str, k_prefix, prefix_len) != 0) {
         return false;
     }
-    /* Reject exact "esp_cockpit" or dot/slash/underscore-delimited reserved identifiers. */
     const char next = str[prefix_len];
     return (next == '\0' || next == '.' || next == '/' || next == '_' || next == '-');
+}
+
+static bool is_lower_alnum_dash_under(unsigned char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+static bool is_alnum_dash_under(unsigned char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+static bool is_namespace_valid(const char *ns, size_t max_id_bytes)
+{
+    if (ns == NULL || ns[0] == '\0' || has_reserved_prefix(ns)) {
+        return false;
+    }
+    const size_t len = strlen(ns);
+    if (len > max_id_bytes) {
+        return false;
+    }
+
+    size_t segments = 0u;
+    size_t pos = 0u;
+    while (pos < len) {
+        /* Segment must start with lowercase ASCII letter [a-z]. */
+        const unsigned char first = (unsigned char)ns[pos];
+        if (first < 'a' || first > 'z') {
+            return false;
+        }
+        pos++;
+        while (pos < len && ns[pos] != '.') {
+            if (!is_lower_alnum_dash_under((unsigned char)ns[pos])) {
+                return false;
+            }
+            pos++;
+        }
+        segments++;
+        if (pos < len && ns[pos] == '.') {
+            pos++;
+            if (pos == len) {
+                /* Trailing dot forbidden. */
+                return false;
+            }
+        }
+    }
+    return (segments >= 3u);
+}
+
+static bool is_cluster_id_valid(const char *cid, size_t max_id_bytes)
+{
+    if (cid == NULL || cid[0] == '\0' || has_reserved_prefix(cid)) {
+        return false;
+    }
+    const size_t len = strlen(cid);
+    if (len > max_id_bytes) {
+        return false;
+    }
+
+    const char *slash = strchr(cid, '/');
+    if (slash == NULL || slash == cid || slash[1] == '\0') {
+        return false;
+    }
+    if (strchr(slash + 1, '/') != NULL) {
+        return false;
+    }
+    if (has_reserved_prefix(slash + 1)) {
+        return false;
+    }
+    for (size_t i = 0u; i < len; i++) {
+        if (cid[i] == '/') {
+            continue;
+        }
+        if (!is_lower_alnum_dash_under((unsigned char)cid[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool is_local_id_valid(const char *id, size_t max_id_bytes)
+{
+    if (id == NULL || id[0] == '\0') {
+        return false;
+    }
+    const size_t len = strlen(id);
+    if (len > max_id_bytes) {
+        return false;
+    }
+    for (size_t i = 0u; i < len; i++) {
+        if (!is_alnum_dash_under((unsigned char)id[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool is_method_name_valid(const char *method, const char *ns, size_t max_id_bytes)
+{
+    if (method == NULL || method[0] == '\0' || has_reserved_prefix(method)) {
+        return false;
+    }
+    const size_t mlen = strlen(method);
+    const size_t nslen = strlen(ns);
+    if (mlen > max_id_bytes || mlen <= nslen + 1u) {
+        return false;
+    }
+    if (strncmp(method, ns, nslen) != 0 || method[nslen] != '.') {
+        return false;
+    }
+
+    const char *suffix = method + nslen + 1u;
+    const size_t slen = strlen(suffix);
+    if (slen == 0u || suffix[0] == '.' || suffix[slen - 1u] == '.') {
+        return false;
+    }
+    for (size_t i = 0u; i < slen; i++) {
+        const unsigned char c = (unsigned char)suffix[i];
+        if (c == '.') {
+            if (i > 0u && suffix[i - 1u] == '.') {
+                return false;
+            }
+            continue;
+        }
+        if (!is_alnum_dash_under(c)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool is_rfc1123_hostname_valid(const char *host)
+{
+    if (host == NULL) {
+        return false;
+    }
+    const size_t len = strlen(host);
+    if (len == 0u || len > 64u) {
+        return false;
+    }
+    if (host[0] == '.' || host[0] == '-' || host[len - 1u] == '.' || host[len - 1u] == '-') {
+        return false;
+    }
+    for (size_t i = 0u; i < len; i++) {
+        const unsigned char c = (unsigned char)host[i];
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                        (c >= '0' && c <= '9') || c == '.' || c == '-';
+        if (!ok) {
+            return false;
+        }
+        if (c == '.' && i > 0u && host[i - 1u] == '.') {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool is_pem_pair_valid(
+    const uint8_t *pem,
+    size_t len,
+    bool required)
+{
+    if (pem == NULL) {
+        return (!required && len == 0u);
+    }
+    if (len < 2u || pem[len - 1u] != '\0') {
+        return false;
+    }
+    return true;
+}
+
+static bool is_bytes_pair_valid(const uint8_t *ptr, size_t len)
+{
+    return (ptr == NULL) == (len == 0u);
 }
 
 static bool limits_valid(const esp_cockpit_limits_config_t *lim)
@@ -57,6 +247,45 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
         return false;
     }
 
+    /* Wire integer fields must fit in signed int32_t. */
+    const uint64_t i32_max = (uint64_t)INT32_MAX;
+    if ((uint64_t)lim->max_http_connections > i32_max ||
+        (uint64_t)lim->max_websocket_connections > i32_max ||
+        (uint64_t)lim->max_request_bytes > i32_max ||
+        (uint64_t)lim->max_response_bytes > i32_max ||
+        (uint64_t)lim->max_queued_parameter_bytes > i32_max ||
+        (uint64_t)lim->max_id_bytes > i32_max ||
+        (uint64_t)lim->max_string_bytes > i32_max ||
+        (uint64_t)lim->max_error_message_bytes > i32_max ||
+        (uint64_t)lim->max_value_version_bytes > i32_max ||
+        (uint64_t)lim->max_schema_page_items > i32_max ||
+        (uint64_t)lim->max_multi_path_items > i32_max ||
+        (uint64_t)lim->max_queued_requests > i32_max ||
+        (uint64_t)lim->max_queue_wait_ms > i32_max ||
+        (uint64_t)lim->max_subscriptions_per_connection > i32_max ||
+        (uint64_t)lim->max_subscriptions_per_instance > i32_max ||
+        (uint64_t)lim->max_subscription_paths > i32_max ||
+        (uint64_t)lim->max_updates_per_second_per_subscription > i32_max ||
+        (uint64_t)lim->max_pending_notification_bytes_per_subscription > i32_max ||
+        (uint64_t)lim->max_pending_notification_bytes_per_connection > i32_max ||
+        (uint64_t)lim->max_pending_notification_bytes_per_instance > i32_max ||
+        (uint64_t)lim->max_operations > i32_max ||
+        (uint64_t)lim->operation_retention_ms > i32_max ||
+        (uint64_t)lim->max_operation_duration_ms > i32_max ||
+        (uint64_t)lim->max_concurrent_password_verifications > 2u ||
+        (uint64_t)lim->max_queued_password_verifications > i32_max ||
+        (uint64_t)lim->max_login_attempts_per_minute > i32_max ||
+        (uint64_t)lim->login_failure_window_ms > i32_max ||
+        (uint64_t)lim->max_login_delay_ms > i32_max ||
+        (uint64_t)lim->max_sessions > i32_max ||
+        (uint64_t)lim->max_clusters > i32_max ||
+        (uint64_t)lim->max_attributes_per_cluster > i32_max ||
+        (uint64_t)lim->max_commands_per_cluster > i32_max ||
+        (uint64_t)lim->max_application_methods > i32_max ||
+        (uint64_t)lim->max_capabilities > i32_max) {
+        return false;
+    }
+
     if (lim->max_subscriptions_per_connection > lim->max_subscriptions_per_instance) {
         return false;
     }
@@ -75,6 +304,15 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
     }
 #endif
 
+#ifdef ESP_PLATFORM
+#ifdef CONFIG_LWIP_MAX_SOCKETS
+    if ((uint64_t)lim->max_http_connections +
+        (uint64_t)lim->max_websocket_connections + 5u > (uint64_t)CONFIG_LWIP_MAX_SOCKETS) {
+        return false;
+    }
+#endif
+#endif
+
     return true;
 }
 
@@ -83,61 +321,503 @@ static bool tls_initial_identity_valid(const esp_cockpit_tls_config_t *tls)
     const bool has_cert = (tls->initial_cert_pem != NULL);
     const bool has_key = (tls->initial_key_pem != NULL);
 
-    /* Both NULL with zero lengths is valid (NVS rotated reuse or https_locked recovery boot). */
     if (!has_cert && !has_key) {
         return (tls->initial_cert_pem_len == 0u && tls->initial_key_pem_len == 0u);
     }
-    /* Exactly one side NULL is always invalid. */
     if (has_cert != has_key) {
         return false;
     }
-    if (tls->initial_cert_pem_len < 2u || tls->initial_key_pem_len < 2u) {
-        return false;
-    }
-    return (tls->initial_cert_pem[tls->initial_cert_pem_len - 1u] == '\0' &&
-            tls->initial_key_pem[tls->initial_key_pem_len - 1u] == '\0');
+    return is_pem_pair_valid(tls->initial_cert_pem, tls->initial_cert_pem_len, true) &&
+           is_pem_pair_valid(tls->initial_key_pem, tls->initial_key_pem_len, true);
 }
 
-static bool app_descriptor_valid(const esp_cockpit_app_descriptor_t *app)
+bool cockpit_validate_value_for_desc(
+    const esp_cockpit_parameter_descriptor_t *desc,
+    const esp_cockpit_value_t *val,
+    size_t max_string_bytes)
 {
-    if (app == NULL || app->namespace_id == NULL || app->namespace_id[0] == '\0') {
+    if (desc == NULL || val == NULL) {
         return false;
     }
-    if (has_reserved_prefix(app->namespace_id)) {
-        return false;
+    if (val->type == ESP_COCKPIT_VALUE_NULL) {
+        return desc->nullable;
     }
-
-    if ((app->app_error_first != 0 || app->app_error_last != 0) &&
-        (app->app_error_first < 1 || app->app_error_first > app->app_error_last)) {
-        return false;
-    }
-
-    if ((app->clusters == NULL && app->cluster_count > 0u) ||
-        (app->methods == NULL && app->method_count > 0u) ||
-        (app->capabilities == NULL && app->capability_count > 0u)) {
+    if (val->type != desc->type) {
         return false;
     }
 
-    for (size_t i = 0; i < app->cluster_count; i++) {
-        const char *cid = app->clusters[i].id;
-        if (cid == NULL || cid[0] == '\0' || has_reserved_prefix(cid)) {
+    switch (desc->type) {
+    case ESP_COCKPIT_VALUE_BOOL:
+        return true;
+    case ESP_COCKPIT_VALUE_INT32:
+        if (desc->has_minimum && val->as.int32 < desc->int32_min) {
+            return false;
+        }
+        if (desc->has_maximum && val->as.int32 > desc->int32_max) {
+            return false;
+        }
+        return true;
+    case ESP_COCKPIT_VALUE_DOUBLE:
+        if (!isfinite(val->as.number)) {
+            return false;
+        }
+        if (desc->has_minimum && val->as.number < desc->number_min) {
+            return false;
+        }
+        if (desc->has_maximum && val->as.number > desc->number_max) {
+            return false;
+        }
+        return true;
+    case ESP_COCKPIT_VALUE_STRING: {
+        const char *s = val->as.string.data;
+        const size_t slen = val->as.string.length;
+        if (s == NULL && slen > 0u) {
+            return false;
+        }
+        const size_t eff_max = (desc->max_bytes > 0u) ? desc->max_bytes : max_string_bytes;
+        if (slen > eff_max) {
+            return false;
+        }
+        if (desc->enum_values != NULL && desc->enum_value_count > 0u) {
+            for (size_t i = 0u; i < desc->enum_value_count; i++) {
+                const char *ev = desc->enum_values[i];
+                if (strlen(ev) == slen && (slen == 0u || memcmp(ev, s, slen) == 0)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return true;
+    }
+    default:
+        return false;
+    }
+}
+
+typedef enum {
+    DESC_KIND_ATTR = 0,
+    DESC_KIND_ARG = 1,
+    DESC_KIND_RESULT = 2,
+} desc_kind_t;
+
+static bool param_desc_valid(
+    const esp_cockpit_parameter_descriptor_t *d,
+    desc_kind_t kind,
+    const esp_cockpit_limits_config_t *lim)
+{
+    if (d == NULL) {
+        return false;
+    }
+
+    if (kind == DESC_KIND_ATTR) {
+        if (!is_local_id_valid(d->id, lim->max_id_bytes)) {
+            return false;
+        }
+        if (d->access == 0u ||
+            (d->access & ~(ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE)) != 0u) {
+            return false;
+        }
+        if (!d->required || d->type == ESP_COCKPIT_VALUE_NULL) {
+            return false;
+        }
+    } else if (kind == DESC_KIND_ARG) {
+        if (!is_local_id_valid(d->id, lim->max_id_bytes)) {
+            return false;
+        }
+        if (d->access != 0u || d->type == ESP_COCKPIT_VALUE_NULL) {
+            return false;
+        }
+    } else {
+        if (d->access != 0u || !d->required) {
+            return false;
+        }
+        if (d->type == ESP_COCKPIT_VALUE_NULL) {
+            if (!d->nullable || d->has_default || d->has_minimum || d->has_maximum ||
+                d->max_bytes != 0u || d->enum_values != NULL || d->enum_value_count != 0u ||
+                d->enum_labels != NULL || d->enum_label_count != 0u) {
+                return false;
+            }
+            return true;
+        }
+    }
+
+    if (d->type != ESP_COCKPIT_VALUE_BOOL &&
+        d->type != ESP_COCKPIT_VALUE_INT32 &&
+        d->type != ESP_COCKPIT_VALUE_DOUBLE &&
+        d->type != ESP_COCKPIT_VALUE_STRING) {
+        return false;
+    }
+
+    if (d->has_minimum || d->has_maximum) {
+        if (d->type == ESP_COCKPIT_VALUE_INT32) {
+            if (d->has_minimum && d->has_maximum && d->int32_min > d->int32_max) {
+                return false;
+            }
+        } else if (d->type == ESP_COCKPIT_VALUE_DOUBLE) {
+            if (d->has_minimum && !isfinite(d->number_min)) {
+                return false;
+            }
+            if (d->has_maximum && !isfinite(d->number_max)) {
+                return false;
+            }
+            if (d->has_minimum && d->has_maximum && d->number_min > d->number_max) {
+                return false;
+            }
+        } else {
             return false;
         }
     }
-    for (size_t i = 0; i < app->method_count; i++) {
-        const char *mname = app->methods[i].method;
-        if (mname == NULL || mname[0] == '\0' || has_reserved_prefix(mname)) {
+
+    if (d->enum_values != NULL || d->enum_value_count != 0u ||
+        d->enum_labels != NULL || d->enum_label_count != 0u) {
+        if (d->type != ESP_COCKPIT_VALUE_STRING) {
+            return false;
+        }
+        if (d->enum_values == NULL || d->enum_value_count == 0u) {
+            return false;
+        }
+        if (d->max_bytes != 0u) {
+            return false;
+        }
+        if (d->enum_labels == NULL && d->enum_label_count != 0u) {
+            return false;
+        }
+        if (d->enum_labels != NULL && d->enum_label_count != d->enum_value_count) {
+            return false;
+        }
+        for (size_t i = 0u; i < d->enum_value_count; i++) {
+            const char *ev = d->enum_values[i];
+            if (ev == NULL || ev[0] == '\0' || strlen(ev) > lim->max_string_bytes) {
+                return false;
+            }
+            for (size_t j = 0u; j < i; j++) {
+                if (strcmp(ev, d->enum_values[j]) == 0) {
+                    return false;
+                }
+            }
+            if (d->enum_labels != NULL) {
+                if (d->enum_labels[i] == NULL || d->enum_labels[i][0] == '\0') {
+                    return false;
+                }
+            }
+        }
+    } else if (d->max_bytes != 0u) {
+        if (d->type != ESP_COCKPIT_VALUE_STRING || d->max_bytes > lim->max_string_bytes) {
             return false;
         }
     }
-    for (size_t i = 0; i < app->capability_count; i++) {
-        const char *cap = app->capabilities[i];
-        if (cap == NULL || cap[0] == '\0' || has_reserved_prefix(cap)) {
+
+    if (d->has_default) {
+        if (!cockpit_validate_value_for_desc(d, &d->default_value, lim->max_string_bytes)) {
             return false;
         }
     }
 
     return true;
+}
+
+const esp_cockpit_cluster_descriptor_t *cockpit_find_cluster(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *id,
+    size_t len)
+{
+    if (app == NULL || id == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0u; i < app->cluster_count; i++) {
+        const char *cid = app->clusters[i].id;
+        if (strlen(cid) == len && memcmp(cid, id, len) == 0) {
+            return &app->clusters[i];
+        }
+    }
+    return NULL;
+}
+
+const esp_cockpit_attribute_descriptor_t *cockpit_find_attribute(
+    const esp_cockpit_cluster_descriptor_t *cluster,
+    const char *id,
+    size_t len)
+{
+    if (cluster == NULL || id == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0u; i < cluster->attribute_count; i++) {
+        const char *aid = cluster->attributes[i].id;
+        if (strlen(aid) == len && memcmp(aid, id, len) == 0) {
+            return &cluster->attributes[i];
+        }
+    }
+    return NULL;
+}
+
+const esp_cockpit_command_descriptor_t *cockpit_find_command(
+    const esp_cockpit_cluster_descriptor_t *cluster,
+    const char *id,
+    size_t len)
+{
+    if (cluster == NULL || id == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0u; i < cluster->command_count; i++) {
+        const char *cid = cluster->commands[i].id;
+        if (strlen(cid) == len && memcmp(cid, id, len) == 0) {
+            return &cluster->commands[i];
+        }
+    }
+    return NULL;
+}
+
+const esp_cockpit_method_descriptor_t *cockpit_find_method(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *name,
+    size_t len)
+{
+    if (app == NULL || name == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0u; i < app->method_count; i++) {
+        const char *m = app->methods[i].method;
+        if (strlen(m) == len && memcmp(m, name, len) == 0) {
+            return &app->methods[i];
+        }
+    }
+    return NULL;
+}
+
+static bool args_array_valid(
+    const esp_cockpit_parameter_descriptor_t *args,
+    size_t arg_count,
+    const esp_cockpit_limits_config_t *lim)
+{
+    if (args == NULL && arg_count > 0u) {
+        return false;
+    }
+    for (size_t i = 0u; i < arg_count; i++) {
+        if (!param_desc_valid(&args[i], DESC_KIND_ARG, lim)) {
+            return false;
+        }
+        for (size_t j = 0u; j < i; j++) {
+            if (strcmp(args[i].id, args[j].id) == 0) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+static bool app_descriptor_valid(
+    const esp_cockpit_app_descriptor_t *app,
+    const esp_cockpit_limits_config_t *lim)
+{
+    if (app == NULL || !is_namespace_valid(app->namespace_id, lim->max_id_bytes)) {
+        return false;
+    }
+    if ((app->app_error_first != 0 || app->app_error_last != 0) &&
+        (app->app_error_first < 1 || app->app_error_first > app->app_error_last)) {
+        return false;
+    }
+    if ((app->clusters == NULL && app->cluster_count > 0u) ||
+        (app->methods == NULL && app->method_count > 0u) ||
+        (app->capabilities == NULL && app->capability_count > 0u)) {
+        return false;
+    }
+    if (app->cluster_count > lim->max_clusters ||
+        app->method_count > lim->max_application_methods ||
+        app->capability_count > lim->max_capabilities) {
+        return false;
+    }
+
+    for (size_t i = 0u; i < app->cluster_count; i++) {
+        const esp_cockpit_cluster_descriptor_t *cl = &app->clusters[i];
+        if (!is_cluster_id_valid(cl->id, lim->max_id_bytes)) {
+            return false;
+        }
+        if ((uint64_t)cl->schema_version > (uint64_t)INT32_MAX) {
+            return false;
+        }
+        for (size_t j = 0u; j < i; j++) {
+            if (strcmp(cl->id, app->clusters[j].id) == 0) {
+                return false;
+            }
+        }
+        if ((cl->attributes == NULL && cl->attribute_count > 0u) ||
+            (cl->commands == NULL && cl->command_count > 0u)) {
+            return false;
+        }
+        if (cl->attribute_count > lim->max_attributes_per_cluster ||
+            cl->command_count > lim->max_commands_per_cluster) {
+            return false;
+        }
+        if (cl->attribute_count > 0u && cl->read == NULL) {
+            return false;
+        }
+
+        bool any_writable = false;
+        for (size_t a = 0u; a < cl->attribute_count; a++) {
+            const esp_cockpit_attribute_descriptor_t *ad = &cl->attributes[a];
+            if (!param_desc_valid(ad, DESC_KIND_ATTR, lim)) {
+                return false;
+            }
+            for (size_t b = 0u; b < a; b++) {
+                if (strcmp(ad->id, cl->attributes[b].id) == 0) {
+                    return false;
+                }
+            }
+            if ((ad->access & ESP_COCKPIT_ACCESS_WRITE) != 0u) {
+                any_writable = true;
+            }
+        }
+        if (any_writable && cl->write == NULL) {
+            return false;
+        }
+
+        for (size_t c = 0u; c < cl->command_count; c++) {
+            const esp_cockpit_command_descriptor_t *cmd = &cl->commands[c];
+            if (!is_local_id_valid(cmd->id, lim->max_id_bytes) || cmd->invoke == NULL) {
+                return false;
+            }
+            for (size_t d = 0u; d < c; d++) {
+                if (strcmp(cmd->id, cl->commands[d].id) == 0) {
+                    return false;
+                }
+            }
+            if (!args_array_valid(cmd->arguments, cmd->argument_count, lim)) {
+                return false;
+            }
+            if (!param_desc_valid(&cmd->result, DESC_KIND_RESULT, lim)) {
+                return false;
+            }
+        }
+    }
+
+    for (size_t i = 0u; i < app->method_count; i++) {
+        const esp_cockpit_method_descriptor_t *m = &app->methods[i];
+        if (!is_method_name_valid(m->method, app->namespace_id, lim->max_id_bytes) ||
+            m->invoke == NULL || m->cluster_id == NULL) {
+            return false;
+        }
+        if (cockpit_find_cluster(app, m->cluster_id, strlen(m->cluster_id)) == NULL) {
+            return false;
+        }
+        for (size_t j = 0u; j < i; j++) {
+            if (strcmp(m->method, app->methods[j].method) == 0) {
+                return false;
+            }
+        }
+        if (!args_array_valid(m->arguments, m->argument_count, lim)) {
+            return false;
+        }
+        if (!param_desc_valid(&m->result, DESC_KIND_RESULT, lim)) {
+            return false;
+        }
+    }
+
+    for (size_t i = 0u; i < app->capability_count; i++) {
+        const char *cap = app->capabilities[i];
+        if (cap == NULL || cap[0] == '\0' || strlen(cap) > lim->max_id_bytes ||
+            has_reserved_prefix(cap)) {
+            return false;
+        }
+        for (size_t j = 0u; j < i; j++) {
+            if (strcmp(cap, app->capabilities[j]) == 0) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+static bool config_fields_valid(const esp_cockpit_config_t *config)
+{
+    if (config->http.https_port == 0u ||
+        config->http.ws_ping_interval_ms == 0u ||
+        config->http.ws_pong_timeout_ms == 0u) {
+        return false;
+    }
+    if (config->frontend.max_uncompressed_bytes == 0u) {
+        return false;
+    }
+    if (!is_bytes_pair_valid(config->frontend.app_embedded_gz, config->frontend.app_embedded_gz_len)) {
+        return false;
+    }
+    if (!is_pem_pair_valid(
+            config->frontend.bundle_pubkey_pem,
+            config->frontend.bundle_pubkey_pem_len,
+            false)) {
+        return false;
+    }
+    if (!is_rfc1123_hostname_valid(config->tls.device_hostname)) {
+        return false;
+    }
+    if (config->tls.storage_namespace == NULL) {
+        return false;
+    }
+    const size_t ns_len = strlen(config->tls.storage_namespace);
+    if (ns_len == 0u || ns_len > 15u) {
+        return false;
+    }
+    if (config->tls.storage_partition != NULL) {
+        const size_t part_len = strlen(config->tls.storage_partition);
+        if (part_len == 0u || part_len > 16u) {
+            return false;
+        }
+    }
+    if (!tls_initial_identity_valid(&config->tls)) {
+        return false;
+    }
+#if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT || CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
+    if (!is_pem_pair_valid(config->tls.ca_bundle_pem, config->tls.ca_bundle_pem_len, true)) {
+        return false;
+    }
+#else
+    if (!is_pem_pair_valid(config->tls.ca_bundle_pem, config->tls.ca_bundle_pem_len, false)) {
+        return false;
+    }
+#endif
+    return true;
+}
+
+static void destroy_instance(esp_cockpit_handle_t inst)
+{
+    if (inst == NULL) {
+        return;
+    }
+    cockpit_op_stop_reset_all(inst);
+    cockpit_sub_deinit(inst);
+    cockpit_free(inst->ops);
+    cockpit_session_mgr_deinit(&inst->session_mgr);
+
+    cockpit_free(inst->json_scan);
+    cockpit_free(inst->read_str_buf);
+    cockpit_free(inst->ver_buf);
+    cockpit_free(inst->err_buf);
+
+    if (inst->owned_initial_key != NULL) {
+        cockpit_zeroize(inst->owned_initial_key, inst->cfg.tls.initial_key_pem_len);
+    }
+    if (inst->owned_softap_password != NULL) {
+        cockpit_zeroize(inst->owned_softap_password, strlen(inst->owned_softap_password));
+    }
+    cockpit_free(inst->owned_softap_prefix);
+    cockpit_free(inst->owned_softap_password);
+    cockpit_free(inst->owned_bind_if_key);
+    cockpit_free(inst->owned_hostname);
+    cockpit_free(inst->owned_initial_cert);
+    cockpit_free(inst->owned_initial_key);
+    cockpit_free(inst->owned_ca_bundle);
+    cockpit_free(inst->owned_storage_partition);
+    cockpit_free(inst->owned_storage_namespace);
+    cockpit_free(inst->owned_fs_bundle_path);
+    cockpit_free(inst->owned_bundle_pubkey);
+
+    cockpit_mutex_destroy(&inst->nvs_audit_lock);
+    cockpit_mutex_destroy(&inst->rpc_queue_lock);
+    cockpit_mutex_destroy(&inst->op_lock);
+    cockpit_mutex_destroy(&inst->sub_lock);
+    cockpit_mutex_destroy(&inst->session_lock);
+    cockpit_mutex_destroy(&inst->state_lock);
+    cockpit_free(inst);
 }
 
 esp_err_t esp_cockpit_new(
@@ -162,14 +842,163 @@ esp_err_t esp_cockpit_new(
     if (!limits_valid(&config->limits)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!tls_initial_identity_valid(&config->tls)) {
+    if (!config_fields_valid(config)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!app_descriptor_valid(app)) {
+    if (!app_descriptor_valid(app, &config->limits)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    return ESP_ERR_NOT_SUPPORTED;
+    ensure_quota_lock();
+    if (!s_quota_lock_inited) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    bool reserved_wifi = false;
+    if (config->mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI) {
+        cockpit_mutex_lock(&s_quota_lock);
+        if (s_managed_wifi_reserved) {
+            cockpit_mutex_unlock(&s_quota_lock);
+            return ESP_ERR_INVALID_STATE;
+        }
+        s_managed_wifi_reserved = true;
+        reserved_wifi = true;
+        cockpit_mutex_unlock(&s_quota_lock);
+    }
+
+    esp_cockpit_handle_t inst = (esp_cockpit_handle_t)cockpit_calloc_psram_preferred(1u, sizeof(*inst));
+    if (inst == NULL) {
+        goto oom;
+    }
+
+    if (cockpit_mutex_init(&inst->state_lock) != ESP_OK ||
+        cockpit_mutex_init(&inst->session_lock) != ESP_OK ||
+        cockpit_mutex_init(&inst->sub_lock) != ESP_OK ||
+        cockpit_mutex_init(&inst->op_lock) != ESP_OK ||
+        cockpit_mutex_init(&inst->rpc_queue_lock) != ESP_OK ||
+        cockpit_mutex_init(&inst->nvs_audit_lock) != ESP_OK) {
+        goto oom;
+    }
+
+    inst->cfg = *config;
+    inst->app = app;
+    inst->state = ESP_COCKPIT_STATE_CREATED;
+    inst->cred_gen = 1u;
+    inst->next_conn_gen = 1u;
+    inst->next_op_gen = 1u;
+
+    /* Deep-copy nested config strings/buffers (app_embedded_gz remains borrowed zero-copy). */
+    if (config->mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI) {
+        if (config->network.managed_wifi.softap_ssid_prefix != NULL) {
+            inst->owned_softap_prefix = cockpit_strdup(config->network.managed_wifi.softap_ssid_prefix);
+            if (inst->owned_softap_prefix == NULL) {
+                goto oom;
+            }
+            inst->cfg.network.managed_wifi.softap_ssid_prefix = inst->owned_softap_prefix;
+        }
+        if (config->network.managed_wifi.softap_password != NULL) {
+            inst->owned_softap_password = cockpit_strdup(config->network.managed_wifi.softap_password);
+            if (inst->owned_softap_password == NULL) {
+                goto oom;
+            }
+            inst->cfg.network.managed_wifi.softap_password = inst->owned_softap_password;
+        }
+    } else if (config->network.external.bind_if_key != NULL) {
+        inst->owned_bind_if_key = cockpit_strdup(config->network.external.bind_if_key);
+        if (inst->owned_bind_if_key == NULL) {
+            goto oom;
+        }
+        inst->cfg.network.external.bind_if_key = inst->owned_bind_if_key;
+    }
+
+    inst->owned_hostname = cockpit_strdup(config->tls.device_hostname);
+    inst->owned_storage_namespace = cockpit_strdup(config->tls.storage_namespace);
+    if (inst->owned_hostname == NULL || inst->owned_storage_namespace == NULL) {
+        goto oom;
+    }
+    inst->cfg.tls.device_hostname = inst->owned_hostname;
+    inst->cfg.tls.storage_namespace = inst->owned_storage_namespace;
+
+    if (config->tls.storage_partition != NULL) {
+        inst->owned_storage_partition = cockpit_strdup(config->tls.storage_partition);
+        if (inst->owned_storage_partition == NULL) {
+            goto oom;
+        }
+        inst->cfg.tls.storage_partition = inst->owned_storage_partition;
+    }
+    if (config->tls.initial_cert_pem != NULL) {
+        inst->owned_initial_cert = cockpit_memdup(config->tls.initial_cert_pem, config->tls.initial_cert_pem_len);
+        inst->owned_initial_key = cockpit_memdup(config->tls.initial_key_pem, config->tls.initial_key_pem_len);
+        if (inst->owned_initial_cert == NULL || inst->owned_initial_key == NULL) {
+            goto oom;
+        }
+        inst->cfg.tls.initial_cert_pem = inst->owned_initial_cert;
+        inst->cfg.tls.initial_key_pem = inst->owned_initial_key;
+        inst->identity_usable = true;
+    } else {
+        inst->identity_usable = false;
+        inst->https_locked = true;
+    }
+    if (config->tls.ca_bundle_pem != NULL) {
+        inst->owned_ca_bundle = cockpit_memdup(config->tls.ca_bundle_pem, config->tls.ca_bundle_pem_len);
+        if (inst->owned_ca_bundle == NULL) {
+            goto oom;
+        }
+        inst->cfg.tls.ca_bundle_pem = inst->owned_ca_bundle;
+    }
+    if (config->frontend.fs_bundle_path != NULL) {
+        inst->owned_fs_bundle_path = cockpit_strdup(config->frontend.fs_bundle_path);
+        if (inst->owned_fs_bundle_path == NULL) {
+            goto oom;
+        }
+        inst->cfg.frontend.fs_bundle_path = inst->owned_fs_bundle_path;
+    }
+    if (config->frontend.bundle_pubkey_pem != NULL) {
+        inst->owned_bundle_pubkey = cockpit_memdup(config->frontend.bundle_pubkey_pem, config->frontend.bundle_pubkey_pem_len);
+        if (inst->owned_bundle_pubkey == NULL) {
+            goto oom;
+        }
+        inst->cfg.frontend.bundle_pubkey_pem = inst->owned_bundle_pubkey;
+    }
+
+    inst->ops = (cockpit_op_slot_t *)cockpit_calloc_psram_preferred(
+        config->limits.max_operations, sizeof(cockpit_op_slot_t));
+    inst->json_scan = (cockpit_json_scan_ctx_t *)cockpit_calloc_psram_preferred(
+        1u, sizeof(cockpit_json_scan_ctx_t));
+    inst->read_str_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_string_bytes + 1u, 1u);
+    inst->ver_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_value_version_bytes + 1u, 1u);
+    inst->err_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_error_message_bytes + 1u, 1u);
+    if (inst->ops == NULL || inst->json_scan == NULL ||
+        inst->read_str_buf == NULL || inst->ver_buf == NULL || inst->err_buf == NULL) {
+        goto oom;
+    }
+
+    if (cockpit_sub_init(inst) != ESP_OK) {
+        goto oom;
+    }
+
+    if (cockpit_session_mgr_init(
+            &inst->session_mgr,
+            config->limits.max_sessions,
+            config->limits.max_login_attempts_per_minute,
+            config->limits.login_failure_window_ms,
+            config->limits.max_login_delay_ms) != ESP_OK) {
+        goto oom;
+    }
+
+    cockpit_webui_refresh_embedded_meta(inst);
+
+    *out_handle = inst;
+    return ESP_OK;
+
+oom:
+    destroy_instance(inst);
+    if (reserved_wifi) {
+        cockpit_mutex_lock(&s_quota_lock);
+        s_managed_wifi_reserved = false;
+        cockpit_mutex_unlock(&s_quota_lock);
+    }
+    return ESP_ERR_NO_MEM;
 }
 
 esp_err_t esp_cockpit_start(esp_cockpit_handle_t handle)
@@ -177,7 +1006,7 @@ esp_err_t esp_cockpit_start(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    return cockpit_transport_start(handle);
 }
 
 esp_err_t esp_cockpit_stop(esp_cockpit_handle_t handle)
@@ -185,7 +1014,7 @@ esp_err_t esp_cockpit_stop(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    return cockpit_transport_stop(handle);
 }
 
 esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle)
@@ -193,7 +1022,22 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    const esp_cockpit_state_t st = handle->state;
+    const bool release_wifi = (handle->cfg.mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI);
+    cockpit_mutex_unlock(&handle->state_lock);
+
+    if (st != ESP_COCKPIT_STATE_CREATED && st != ESP_COCKPIT_STATE_STOPPED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    destroy_instance(handle);
+    if (release_wifi) {
+        cockpit_mutex_lock(&s_quota_lock);
+        s_managed_wifi_reserved = false;
+        cockpit_mutex_unlock(&s_quota_lock);
+    }
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_register_event_handler(
@@ -201,11 +1045,32 @@ esp_err_t esp_cockpit_register_event_handler(
     esp_cockpit_event_handler_t handler,
     void *user_ctx)
 {
-    (void)user_ctx;
     if (handle == NULL || handler == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    int free_idx = -1;
+    for (size_t i = 0u; i < COCKPIT_MAX_EVENT_HANDLERS; i++) {
+        if (handle->event_handlers[i].handler == handler) {
+            cockpit_mutex_unlock(&handle->state_lock);
+            return ESP_ERR_INVALID_STATE;
+        }
+        if (handle->event_handlers[i].handler == NULL && free_idx < 0) {
+            free_idx = (int)i;
+        }
+    }
+    if (free_idx < 0) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_NO_MEM;
+    }
+    handle->event_handlers[free_idx].handler = handler;
+    handle->event_handlers[free_idx].user_ctx = user_ctx;
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_unregister_event_handler(
@@ -215,18 +1080,40 @@ esp_err_t esp_cockpit_unregister_event_handler(
     if (handle == NULL || handler == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    for (size_t i = 0u; i < COCKPIT_MAX_EVENT_HANDLERS; i++) {
+        if (handle->event_handlers[i].handler == handler) {
+            handle->event_handlers[i].handler = NULL;
+            handle->event_handlers[i].user_ctx = NULL;
+            cockpit_mutex_unlock(&handle->state_lock);
+            return ESP_OK;
+        }
+    }
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_ERR_NOT_FOUND;
 }
 
 esp_err_t esp_cockpit_set_external_network_ready(
     esp_cockpit_handle_t handle,
     bool ready)
 {
-    (void)ready;
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->cfg.mode != ESP_COCKPIT_NETWORK_MODE_EXTERNAL ||
+        handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    handle->network_ready = ready;
+    cockpit_mutex_unlock(&handle->state_lock);
+    cockpit_transport_notify_network_ready(handle, ready);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_get_state(
@@ -236,7 +1123,10 @@ esp_err_t esp_cockpit_get_state(
     if (handle == NULL || out_state == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    *out_state = handle->state;
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_get_refresh_fault(
@@ -246,7 +1136,10 @@ esp_err_t esp_cockpit_get_refresh_fault(
     if (handle == NULL || out_fault == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->sub_lock);
+    *out_fault = handle->refresh_fault;
+    cockpit_mutex_unlock(&handle->sub_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_get_security_status(
@@ -256,7 +1149,44 @@ esp_err_t esp_cockpit_get_security_status(
     if (handle == NULL || out_status == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    out_status->admin_initialized = handle->admin_initialized;
+    out_status->init_window_open = handle->init_window_open;
+    out_status->recovery_window_open = handle->recovery_window_open;
+    out_status->https_locked = handle->https_locked;
+    out_status->identity_usable = handle->identity_usable;
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
+}
+
+esp_err_t cockpit_maint_acquire_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner)
+{
+    if (inst == NULL || owner == COCKPIT_MAINT_OWNER_NONE) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&inst->state_lock);
+    if (inst->state == ESP_COCKPIT_STATE_STOPPING || inst->maint_owner != COCKPIT_MAINT_OWNER_NONE) {
+        cockpit_mutex_unlock(&inst->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    inst->maint_owner = owner;
+    cockpit_mutex_unlock(&inst->state_lock);
+    return ESP_OK;
+}
+
+esp_err_t cockpit_maint_release_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner)
+{
+    if (inst == NULL || owner == COCKPIT_MAINT_OWNER_NONE) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&inst->state_lock);
+    if (inst->maint_owner != owner) {
+        cockpit_mutex_unlock(&inst->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    inst->maint_owner = COCKPIT_MAINT_OWNER_NONE;
+    cockpit_mutex_unlock(&inst->state_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_maintenance_lock_acquire(esp_cockpit_handle_t handle)
@@ -264,7 +1194,7 @@ esp_err_t esp_cockpit_maintenance_lock_acquire(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    return cockpit_maint_acquire_internal(handle, COCKPIT_MAINT_OWNER_HOST);
 }
 
 esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle)
@@ -272,5 +1202,54 @@ esp_err_t esp_cockpit_maintenance_lock_release(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    return cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_HOST);
 }
+
+#ifndef ESP_PLATFORM
+esp_err_t esp_cockpit_host_set_store_ops(esp_cockpit_handle_t handle, const cockpit_store_ops_t *ops)
+{
+    if (handle == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&handle->nvs_audit_lock);
+    if (ops == NULL) {
+        memset(&handle->store, 0, sizeof(handle->store));
+        handle->has_store = false;
+    } else {
+        handle->store = *ops;
+        handle->has_store = true;
+    }
+    cockpit_mutex_unlock(&handle->nvs_audit_lock);
+    return ESP_OK;
+}
+
+esp_err_t esp_cockpit_host_set_state(esp_cockpit_handle_t handle, esp_cockpit_state_t state)
+{
+    if (handle == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&handle->state_lock);
+    handle->state = state;
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
+}
+
+esp_err_t esp_cockpit_host_set_security_flags(
+    esp_cockpit_handle_t handle,
+    bool admin_initialized,
+    bool init_window_open,
+    bool identity_usable,
+    bool https_locked)
+{
+    if (handle == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&handle->state_lock);
+    handle->admin_initialized = admin_initialized;
+    handle->init_window_open = init_window_open;
+    handle->identity_usable = identity_usable;
+    handle->https_locked = https_locked;
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
+}
+#endif

@@ -1,0 +1,53 @@
+#pragma once
+
+/* Minimal self-contained local identity recovery page (strict CSP, zero inline event/style attrs).
+ * SHA-256 hashes precomputed for the single <style> and single <script> tags below. */
+static const char k_cockpit_recovery_csp[] =
+    "default-src 'none'; "
+    "script-src 'sha256-YWLy9g0ng+Jm0SKCF8Lp8N4okQMWPxNRd0xuK0mfYWI='; "
+    "style-src 'sha256-PzOgzcF1BieG6j0LAkYCF/d+p+BgmREqwYI6hCFyt9E='; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+static const char k_cockpit_recovery_html[] =
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+    "<title>Device Identity Recovery</title>"
+    "<style>body{font-family:system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;color:#111}"
+    "h1{font-size:1.3rem}button,input[type=submit]{padding:.5rem .9rem;margin:.3rem 0}"
+    "textarea{width:100%;height:10rem;font-family:monospace}pre{background:#f4f4f5;padding:.75rem;overflow:auto}"
+    ".err{color:#b91c1c}.ok{color:#15803d}</style></head><body>"
+    "<h1>Device Identity Recovery</h1>"
+    "<pre id=\"st\">Loading status...</pre>"
+    "<p><button id=\"csr\" type=\"button\">Export CSR (device.csr)</button></p>"
+    "<form id=\"imp\"><label for=\"pem\">Signed Certificate Chain (PEM):</label>"
+    "<textarea id=\"pem\" required></textarea>"
+    "<input type=\"submit\" value=\"Import Certificate\"></form>"
+    "<p><button id=\"can\" type=\"button\">Cancel &amp; Close Recovery</button></p>"
+    "<p id=\"msg\"></p>"
+    "<script>(function(){\n"
+    "var st=document.getElementById('st'),pem=document.getElementById('pem'),msg=document.getElementById('msg');\n"
+    "function show(t,c){msg.textContent=t;msg.className=c||'';}\n"
+    "fetch('/recovery/status').then(function(r){return r.json()}).then(function(d){\n"
+    "st.textContent='Host: '+d.deviceHostname+' | Pending CSR: '+(d.hasPendingCsr?'yes':'no')+' | Remaining: '+d.remainingSeconds+'s';\n"
+    "}).catch(function(){show('Status unavailable','err');});\n"
+    "document.getElementById('csr').addEventListener('click',function(){\n"
+    "fetch('/recovery/csr',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){\n"
+    "if(!r.ok)throw new Error('HTTP '+r.status);return r.text();\n"
+    "}).then(function(t){\n"
+    "var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'application/x-pem-file'}));\n"
+    "a.download='device.csr';a.click();show('CSR generated and downloaded.','ok');\n"
+    "}).catch(function(e){show('CSR failed: '+e.message,'err');});\n"
+    "});\n"
+    "document.getElementById('imp').addEventListener('submit',function(ev){\n"
+    "ev.preventDefault();\n"
+    "fetch('/recovery/cert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({certPem:pem.value})}).then(function(r){\n"
+    "if(!r.ok)return r.text().then(function(x){throw new Error('HTTP '+r.status+': '+x);});\n"
+    "show('Certificate imported. Recovery AP closing...','ok');\n"
+    "}).catch(function(e){show('Import failed: '+e.message,'err');});\n"
+    "});\n"
+    "document.getElementById('can').addEventListener('click',function(){\n"
+    "fetch('/recovery/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(){\n"
+    "show('Recovery window closed.','ok');\n"
+    "}).catch(function(e){show('Cancel failed: '+e.message,'err');});\n"
+    "});\n"
+    "})();</script></body></html>";

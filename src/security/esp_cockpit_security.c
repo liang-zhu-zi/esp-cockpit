@@ -1,5 +1,8 @@
 #include "esp_cockpit_internal.h"
 
+#include <string.h>
+#include "security/esp_cockpit_pki.h"
+
 #ifdef ESP_PLATFORM
 /* Fixed linker symbols emitted by target_add_binary_data() for ECWP v1 table. */
 extern const uint8_t weak_passwords_ecwp_bin_start[] asm("_binary_weak_passwords_ecwp_bin_start");
@@ -41,7 +44,18 @@ esp_err_t esp_cockpit_open_init_window(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state != ESP_COCKPIT_STATE_READY ||
+        handle->admin_initialized ||
+        !handle->identity_usable ||
+        handle->https_locked) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    handle->init_window_open = true;
+    handle->init_window_deadline_us = cockpit_time_us() + (10LL * 60LL * 1000000LL);
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_open_identity_recovery_window(
@@ -54,7 +68,22 @@ esp_err_t esp_cockpit_open_identity_recovery_window(
 #if !CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    return ESP_ERR_NOT_SUPPORTED;
+    if (config->recovery_ap_ssid == NULL || config->recovery_ap_password == NULL ||
+        config->window_duration_ms == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const size_t ssid_len = strlen(config->recovery_ap_ssid);
+    const size_t pass_len = strlen(config->recovery_ap_password);
+    if (ssid_len == 0u || ssid_len > 32u || pass_len < 8u || pass_len > 63u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t i = 0u; i < pass_len; i++) {
+        const unsigned char c = (unsigned char)config->recovery_ap_password[i];
+        if (c < 0x20u || c > 0x7Eu) {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    return cockpit_transport_enter_recovery(handle, config);
 #endif
 }
 
@@ -63,7 +92,37 @@ esp_err_t esp_cockpit_factory_reset(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    esp_err_t err = cockpit_maint_acquire_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    /* Strict lock order after L1: L2 -> L3 -> L7. */
+    cockpit_mutex_lock(&handle->state_lock);
+    handle->cred_gen++;
+    handle->admin_initialized = false;
+    handle->init_window_open = false;
+    handle->init_window_deadline_us = 0;
+    const bool time_trusted = handle->time_trusted;
+
+    cockpit_mutex_lock(&handle->session_lock);
+    (void)cockpit_session_revoke_all(&handle->session_mgr);
+
+    cockpit_mutex_lock(&handle->nvs_audit_lock);
+    if (handle->has_store && handle->audit_ctx.initialized) {
+        err = cockpit_audit_factory_reset_wipe(
+            &handle->audit_ctx,
+            time_trusted,
+            time_trusted ? cockpit_time_utc_sec() : 0,
+            cockpit_time_us());
+    }
+    cockpit_mutex_unlock(&handle->nvs_audit_lock);
+    cockpit_mutex_unlock(&handle->session_lock);
+    cockpit_mutex_unlock(&handle->state_lock);
+
+    (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    cockpit_transport_notify_factory_reset(handle);
+    return err;
 }
 
 esp_err_t esp_cockpit_generate_csr(
@@ -78,7 +137,21 @@ esp_err_t esp_cockpit_generate_csr(
 #if !CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    const esp_cockpit_state_t st = handle->state;
+    cockpit_mutex_unlock(&handle->state_lock);
+    if (st == ESP_COCKPIT_STATE_STOPPING || st == ESP_COCKPIT_STATE_STARTING_WEB ||
+        st == ESP_COCKPIT_STATE_ERROR) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t err = cockpit_maint_acquire_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = cockpit_pki_generate_csr(handle, false, out_csr_pem, csr_capacity, out_csr_len);
+    (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    return err;
 #endif
 }
 
@@ -93,7 +166,27 @@ esp_err_t esp_cockpit_import_certificate(
 #if !CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    const esp_cockpit_state_t st = handle->state;
+    cockpit_mutex_unlock(&handle->state_lock);
+    if (st != ESP_COCKPIT_STATE_CREATED &&
+        st != ESP_COCKPIT_STATE_WAITING_FOR_NETWORK &&
+        st != ESP_COCKPIT_STATE_READY &&
+        st != ESP_COCKPIT_STATE_PROVISIONING &&
+        st != ESP_COCKPIT_STATE_STOPPED) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_err_t err = cockpit_maint_acquire_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = cockpit_pki_import_certificate(handle, cert_pem, cert_pem_len);
+    (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+    if (err == ESP_OK && st == ESP_COCKPIT_STATE_READY) {
+        cockpit_transport_notify_reload_tls(handle);
+    }
+    return err;
 #endif
 }
 
@@ -104,18 +197,44 @@ esp_err_t esp_cockpit_get_certificate_info(
     if (handle == NULL || out_info == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!handle->identity_usable) {
+        memset(out_info, 0, sizeof(*out_info));
+        out_info->time_trusted = handle->time_trusted;
+        out_info->has_pending_csr = handle->has_pending_csr;
+    } else {
+        *out_info = handle->cert_info;
+        out_info->time_trusted = handle->time_trusted;
+        out_info->has_pending_csr = handle->has_pending_csr;
+        if (!handle->time_trusted) {
+            out_info->is_expired = false;
+            out_info->expiry_warning = false;
+        }
+    }
+    cockpit_mutex_unlock(&handle->state_lock);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_set_time_trusted(
     esp_cockpit_handle_t handle,
     bool trusted_utc)
 {
-    (void)trusted_utc;
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    handle->time_trusted = trusted_utc;
+    cockpit_mutex_unlock(&handle->state_lock);
+    cockpit_transport_notify_time_trusted(handle, trusted_utc);
+    return ESP_OK;
 }
 
 esp_err_t esp_cockpit_audit_read(
@@ -126,14 +245,32 @@ esp_err_t esp_cockpit_audit_read(
     size_t *out_count,
     uint64_t *out_dropped)
 {
-    (void)start_seq;
     if (handle == NULL || out_entries == NULL || max_entries == 0u ||
         out_count == NULL || out_dropped == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 #if !CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+    (void)start_seq;
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    return ESP_ERR_NOT_SUPPORTED;
+    cockpit_mutex_lock(&handle->state_lock);
+    if (handle->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&handle->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    cockpit_mutex_lock(&handle->nvs_audit_lock);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (handle->audit_ctx.initialized) {
+        err = cockpit_audit_read_entries(
+            &handle->audit_ctx,
+            start_seq,
+            out_entries,
+            max_entries,
+            out_count,
+            out_dropped);
+    }
+    cockpit_mutex_unlock(&handle->nvs_audit_lock);
+    cockpit_mutex_unlock(&handle->state_lock);
+    return err;
 #endif
 }

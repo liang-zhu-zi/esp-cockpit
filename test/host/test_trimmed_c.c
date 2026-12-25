@@ -12,6 +12,8 @@ static void test_trimmed_allows_smaller_cert_limits(void)
      * and proceed to the skeleton stub returning ESP_ERR_NOT_SUPPORTED. */
     cfg.limits.max_string_bytes = 512u;
     cfg.limits.max_request_bytes = 2048u;
+    cfg.tls.device_hostname = "esp-trimmed.local";
+    cfg.tls.storage_namespace = "cockpit";
 
     const esp_cockpit_app_descriptor_t app = {
         .namespace_id = "com.example.trimmed",
@@ -25,7 +27,9 @@ static void test_trimmed_allows_smaller_cert_limits(void)
         .app_error_last = 0,
     };
     esp_cockpit_handle_t handle = NULL;
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_new(&cfg, &app, &handle));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &handle));
+    TEST_ASSERT_NOT_NULL(handle);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(handle));
 }
 
 int main(void)

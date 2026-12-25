@@ -31,8 +31,15 @@ int main()
     esp_cockpit_handle_t handle = nullptr;
     assert(esp_cockpit_new(&cfg, &app, &handle) == ESP_ERR_INVALID_ARG);
 
+    static const uint8_t k_dummy_ca[] = "DUMMY-CA-PEM";
     cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
-    assert(esp_cockpit_new(&cfg, &app, &handle) == ESP_ERR_NOT_SUPPORTED);
+    cfg.tls.device_hostname = "esp-cpp.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_ca;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_ca);
+    assert(esp_cockpit_new(&cfg, &app, &handle) == ESP_OK);
+    assert(handle != nullptr);
+    assert(esp_cockpit_del(handle) == ESP_OK);
 
     std::printf("test_api_cpp: PASS\n");
     return 0;

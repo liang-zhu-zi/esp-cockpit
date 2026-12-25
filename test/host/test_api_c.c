@@ -187,8 +187,18 @@ int main(void)
     bad_app.namespace_id = "esp_cockpit.fake";
     assert(esp_cockpit_new(&cfg, &bad_app, &handle) == ESP_ERR_INVALID_ARG);
 
-    /* Valid configuration passes validation and hits skeleton stub. */
-    assert(esp_cockpit_new(&cfg, &valid_app, &handle) == ESP_ERR_NOT_SUPPORTED);
+    /* Valid configuration creates an instance cleanly and is freed via esp_cockpit_del(). */
+    static const uint8_t k_dummy_ca[] = "DUMMY-CA-PEM";
+    cfg.tls.device_hostname = "esp-test.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_ca;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_ca);
+    assert(esp_cockpit_new(&cfg, &valid_app, &handle) == ESP_OK);
+    assert(handle != NULL);
+    esp_cockpit_state_t st = ESP_COCKPIT_STATE_ERROR;
+    assert(esp_cockpit_get_state(handle, &st) == ESP_OK);
+    assert(st == ESP_COCKPIT_STATE_CREATED);
+    assert(esp_cockpit_del(handle) == ESP_OK);
     assert(esp_cockpit_register_event_handler(NULL, dummy_event_handler, NULL) == ESP_ERR_INVALID_ARG);
 
     printf("test_api_c: PASS (30 symbols linked, macros & validation OK)\n");

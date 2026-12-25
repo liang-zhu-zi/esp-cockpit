@@ -272,10 +272,21 @@ static void test_new_tls_initial_identity_pairing(void)
     static const uint8_t k_dummy_pem[] = "DUMMY";
     static const uint8_t k_non_nul_pem[] = { 'A', 'B' };
 
-    /* Both NULL with 0 lengths is valid (proceeds to skeleton stub ESP_ERR_NOT_SUPPORTED). */
+    /* Both NULL with 0 lengths is valid (https_locked recovery boot). */
     esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
     cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_new(&cfg, &app, &handle));
+    cfg.tls.device_hostname = "esp-tls.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_pem);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &handle));
+    TEST_ASSERT_NOT_NULL(handle);
+    esp_cockpit_security_status_t sec;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_security_status(handle, &sec));
+    TEST_ASSERT_FALSE(sec.identity_usable);
+    TEST_ASSERT_TRUE(sec.https_locked);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(handle));
+    handle = NULL;
 
     /* Both NULL with non-zero length must fail. */
     cfg.tls.initial_cert_pem_len = 1u;
@@ -284,6 +295,10 @@ static void test_new_tls_initial_identity_pairing(void)
     /* Only cert provided must fail. */
     cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
     cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "esp-tls.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_pem);
     cfg.tls.initial_cert_pem = k_dummy_pem;
     cfg.tls.initial_cert_pem_len = sizeof(k_dummy_pem);
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
@@ -291,6 +306,10 @@ static void test_new_tls_initial_identity_pairing(void)
     /* Only key provided must fail. */
     cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
     cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "esp-tls.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_pem);
     cfg.tls.initial_key_pem = k_dummy_pem;
     cfg.tls.initial_key_pem_len = sizeof(k_dummy_pem);
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
@@ -298,16 +317,25 @@ static void test_new_tls_initial_identity_pairing(void)
     /* Missing trailing NUL must fail. */
     cfg = (esp_cockpit_config_t)ESP_COCKPIT_CONFIG_DEFAULT();
     cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "esp-tls.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_dummy_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_dummy_pem);
     cfg.tls.initial_cert_pem = k_non_nul_pem;
     cfg.tls.initial_cert_pem_len = sizeof(k_non_nul_pem);
     cfg.tls.initial_key_pem = k_dummy_pem;
     cfg.tls.initial_key_pem_len = sizeof(k_dummy_pem);
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_new(&cfg, &app, &handle));
 
-    /* Both valid NUL-terminated PEMs pass pairing check. */
+    /* Both valid NUL-terminated PEMs succeed and mark identity_usable = true. */
     cfg.tls.initial_cert_pem = k_dummy_pem;
     cfg.tls.initial_cert_pem_len = sizeof(k_dummy_pem);
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, esp_cockpit_new(&cfg, &app, &handle));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &handle));
+    TEST_ASSERT_NOT_NULL(handle);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_security_status(handle, &sec));
+    TEST_ASSERT_TRUE(sec.identity_usable);
+    TEST_ASSERT_FALSE(sec.https_locked);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(handle));
 }
 
 static void test_host_ecwp_and_webui_injection_seams(void)

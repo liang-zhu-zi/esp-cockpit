@@ -4,6 +4,13 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_cockpit.h"
+#include "core/esp_cockpit_osal.h"
+#include "rpc/esp_cockpit_json_scan.h"
+#include "security/esp_cockpit_audit.h"
+#include "security/esp_cockpit_session.h"
+#include "security/esp_cockpit_store.h"
+#include "sub/esp_cockpit_sub.h"
+#include "webui/esp_cockpit_fextra.h"
 
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
@@ -84,19 +91,211 @@
 #define ESP_COCKPIT_FI_SUB_NVS_AUDIT_WRITE     2
 #define ESP_COCKPIT_FI_SUB_NVS_FACTORY_RESET   3
 
+#define COCKPIT_MAX_EVENT_HANDLERS             8u
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Internal module lifecycle hooks implemented across src subdirectories. */
+typedef enum {
+    COCKPIT_MAINT_OWNER_NONE = 0,
+    COCKPIT_MAINT_OWNER_HOST = 1,
+    COCKPIT_MAINT_OWNER_INTERNAL_SYNC = 2,
+    COCKPIT_MAINT_OWNER_FRONTEND_INSTALL = 3,
+    COCKPIT_MAINT_OWNER_TLS_RELOAD = 4,
+} cockpit_maint_owner_t;
+
+typedef enum {
+    COCKPIT_OP_QUEUED = 0,
+    COCKPIT_OP_RUNNING = 1,
+    COCKPIT_OP_SUCCEEDED = 2,
+    COCKPIT_OP_FAILED = 3,
+} cockpit_op_state_t;
+
+typedef struct {
+    bool in_use;
+    uint32_t generation;
+    cockpit_op_state_t state;
+    int64_t created_us;
+    int64_t updated_us;
+    bool has_progress;
+    uint32_t completed;
+    uint32_t total;
+    const esp_cockpit_parameter_descriptor_t *expected_result_desc;
+    esp_cockpit_value_type_t result_type;
+    bool result_bool;
+    int32_t result_i32;
+    double result_double;
+    char *result_str;
+    size_t result_len;
+    int32_t error_code;
+    char *error_msg;
+} cockpit_op_slot_t;
+
+typedef struct {
+    esp_cockpit_event_handler_t handler;
+    void *user_ctx;
+} cockpit_event_slot_t;
+
+typedef struct {
+    bool active;
+    bool is_fs_bundle;
+    bool pending_swap;
+    uint32_t active_readers;
+    uint32_t embedded_version;
+    uint32_t fs_version;
+    cockpit_bundle_meta_t active_meta;
+    char active_etag[67];
+    char active_csp[256];
+    bool has_embedded_meta;
+    cockpit_bundle_meta_t embedded_meta;
+    char embedded_etag[67];
+    char embedded_csp[256];
+} cockpit_webui_ctx_t;
+
+struct esp_cockpit {
+    /* Deep-copied root config (frontend.app_embedded_gz is borrowed zero-copy). */
+    esp_cockpit_config_t cfg;
+    char *owned_softap_prefix;
+    char *owned_softap_password;
+    char *owned_bind_if_key;
+    char *owned_hostname;
+    uint8_t *owned_initial_cert;
+    uint8_t *owned_initial_key;
+    uint8_t *owned_ca_bundle;
+    char *owned_storage_partition;
+    char *owned_storage_namespace;
+    char *owned_fs_bundle_path;
+    uint8_t *owned_bundle_pubkey;
+
+    /* Borrowed read-only application descriptor (immutable until del()). */
+    const esp_cockpit_app_descriptor_t *app;
+
+    /* Strict lock hierarchy: L2 < L3 < L4 < L5 < L6 < L7. */
+    cockpit_mutex_t state_lock;      /* L2 */
+    cockpit_mutex_t session_lock;    /* L3 */
+    cockpit_mutex_t sub_lock;        /* L4 */
+    cockpit_mutex_t op_lock;         /* L5 */
+    cockpit_mutex_t rpc_queue_lock;  /* L6 */
+    cockpit_mutex_t nvs_audit_lock;  /* L7 */
+
+    /* L1 maintenance lock owner tag (protected by L2 state_lock; never a FreeRTOS Mutex). */
+    cockpit_maint_owner_t maint_owner;
+
+    /* Lifecycle and security state (protected by L2). */
+    esp_cockpit_state_t state;
+    bool network_ready;
+    bool time_trusted;
+    bool admin_initialized;
+    bool init_window_open;
+    int64_t init_window_deadline_us;
+    bool recovery_window_open;
+    bool https_locked;
+    bool identity_usable;
+    bool has_pending_csr;
+    uint64_t cred_gen;
+    uint64_t next_conn_gen;
+    esp_cockpit_refresh_fault_info_t refresh_fault;
+    esp_cockpit_cert_info_t cert_info;
+
+    /* Registered event handlers (protected by L2). */
+    cockpit_event_slot_t event_handlers[COCKPIT_MAX_EVENT_HANDLERS];
+
+    /* Async operation pool (protected by L5). */
+    cockpit_op_slot_t *ops;
+    uint32_t next_op_gen;
+    bool in_invoke_callback;
+    const esp_cockpit_parameter_descriptor_t *active_invoke_result_desc;
+
+    /* Preallocated PSRAM-preferred scratch buffers for Context A/C. */
+    cockpit_json_scan_ctx_t *json_scan;
+    char *read_str_buf;
+    char *ver_buf;
+    char *err_buf;
+
+    /* Submodules. */
+    cockpit_session_mgr_t session_mgr;
+    cockpit_audit_ctx_t audit_ctx;
+    cockpit_webui_ctx_t webui_ctx;
+    cockpit_sub_ctx_t sub_ctx;
+    cockpit_store_ops_t store;
+    bool has_store;
+
+    /* Target runtime transport state (allocated by src/transport/esp_cockpit_transport.c). */
+    void *transport;
+    volatile bool kdf_cancel;
+};
+
+/* Core maintenance lock & value validation helpers. */
+esp_err_t cockpit_maint_acquire_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner);
+esp_err_t cockpit_maint_release_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner);
+bool cockpit_validate_value_for_desc(
+    const esp_cockpit_parameter_descriptor_t *desc,
+    const esp_cockpit_value_t *val,
+    size_t max_string_bytes);
+const esp_cockpit_cluster_descriptor_t *cockpit_find_cluster(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *id,
+    size_t len);
+const esp_cockpit_attribute_descriptor_t *cockpit_find_attribute(
+    const esp_cockpit_cluster_descriptor_t *cluster,
+    const char *id,
+    size_t len);
+const esp_cockpit_command_descriptor_t *cockpit_find_command(
+    const esp_cockpit_cluster_descriptor_t *cluster,
+    const char *id,
+    size_t len);
+const esp_cockpit_method_descriptor_t *cockpit_find_method(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *name,
+    size_t len);
+
+/* Internal operation pool lifecycle helpers (src/rpc/esp_cockpit_rpc.c). */
+void cockpit_op_reap_and_check_timeouts(esp_cockpit_handle_t inst, int64_t now_us);
+bool cockpit_op_find_by_id(
+    esp_cockpit_handle_t inst,
+    const char *op_id,
+    size_t op_id_len,
+    uint32_t *out_slot,
+    uint32_t *out_gen);
+void cockpit_op_stop_reset_all(esp_cockpit_handle_t inst);
+
+/* Internal transport runtime hooks (src/transport/esp_cockpit_transport.c). */
 esp_err_t esp_cockpit_transport_init_stub(void);
+esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst);
+esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst);
+void cockpit_transport_notify_network_ready(esp_cockpit_handle_t inst, bool ready);
+void cockpit_transport_notify_reload_tls(esp_cockpit_handle_t inst);
+esp_err_t cockpit_transport_enter_recovery(
+    esp_cockpit_handle_t inst,
+    const esp_cockpit_recovery_window_config_t *config);
+void cockpit_transport_notify_factory_reset(esp_cockpit_handle_t inst);
+void cockpit_transport_notify_time_trusted(esp_cockpit_handle_t inst, bool trusted_utc);
+void cockpit_transport_dispatch_event(esp_cockpit_handle_t inst, const esp_cockpit_event_data_t *ev);
 esp_err_t esp_cockpit_webui_get_embedded_bundle(const uint8_t **out_data, size_t *out_len);
 esp_err_t esp_cockpit_security_get_weak_password_table(const uint8_t **out_data, size_t *out_len);
 
+/* WebUI reader/swap helpers (src/webui/esp_cockpit_webui.c). */
+void cockpit_webui_refresh_embedded_meta(esp_cockpit_handle_t inst);
+esp_err_t cockpit_webui_acquire_reader(
+    esp_cockpit_handle_t inst,
+    bool *out_is_fs,
+    const char **out_etag,
+    const char **out_csp);
+void cockpit_webui_release_reader(esp_cockpit_handle_t inst, bool is_fs);
+
 #ifndef ESP_PLATFORM
-/* Host test injection seams for embedded ECWP v1 table and WebUI bundle. */
+/* Host test injection seams for embedded ECWP v1 table, WebUI bundle, store, and state. */
 void esp_cockpit_webui_set_host_embedded_bundle(const uint8_t *data, size_t len);
 void esp_cockpit_security_set_host_weak_password_table(const uint8_t *data, size_t len);
+esp_err_t esp_cockpit_host_set_store_ops(esp_cockpit_handle_t handle, const cockpit_store_ops_t *ops);
+esp_err_t esp_cockpit_host_set_state(esp_cockpit_handle_t handle, esp_cockpit_state_t state);
+esp_err_t esp_cockpit_host_set_security_flags(
+    esp_cockpit_handle_t handle,
+    bool admin_initialized,
+    bool init_window_open,
+    bool identity_usable,
+    bool https_locked);
 #endif
 
 #if CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION
