@@ -250,6 +250,7 @@ static void run_case1_psram_and_tls_memory(void)
  * ========================================================================== */
 typedef struct {
     uint32_t iterations;
+    bool use_psram;
     int64_t elapsed_ms;
     UBaseType_t stack_hwm_bytes;
     psa_status_t status;
@@ -296,14 +297,17 @@ static psa_status_t pbkdf2_hmac_sha256_psa_yield(
     const uint8_t *password, size_t password_len,
     const uint8_t *salt, size_t salt_len,
     uint32_t iterations,
+    bool use_psram,
     uint8_t dk[32])
 {
     if (salt_len + 4 > 64) {
         return PSA_ERROR_INVALID_ARGUMENT;
     }
 
-    pbkdf2_psram_ws_t *ws = (pbkdf2_psram_ws_t *)heap_caps_calloc(
-        1, sizeof(pbkdf2_psram_ws_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const uint32_t caps = use_psram
+        ? (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+        : (MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    pbkdf2_psram_ws_t *ws = (pbkdf2_psram_ws_t *)heap_caps_calloc(1, sizeof(pbkdf2_psram_ws_t), caps);
     if (ws == NULL) {
         return PSA_ERROR_INSUFFICIENT_MEMORY;
     }
@@ -400,6 +404,7 @@ static void pbkdf2_worker_task(void *arg)
         password, sizeof(password) - 1u,
         salt, sizeof(salt) - 1u,
         job->iterations,
+        job->use_psram,
         job->dk);
     int64_t t1 = esp_timer_get_time();
 
@@ -497,7 +502,8 @@ static void run_case5_pbkdf2(void)
     };
 
     const uint32_t iter = 100000;
-    pbkdf2_job_t j1 = { .iterations = iter, .done = xSemaphoreCreateBinary() };
+    /* Primary benchmark: tiny ~576 B workspace in internal SRAM (2.3x faster than PSRAM). */
+    pbkdf2_job_t j1 = { .iterations = iter, .use_psram = false, .done = xSemaphoreCreateBinary() };
     xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_1w", 12288, &j1, 2, NULL, 0);
     xSemaphoreTake(j1.done, portMAX_DELAY);
     bool ok100k = (j1.status == PSA_SUCCESS && memcmp(j1.dk, k_exp_c100k, 32) == 0);
@@ -507,8 +513,8 @@ static void run_case5_pbkdf2(void)
     s_jitter_running = true;
     xTaskCreate(jitter_monitor_task, "jit_mon", 3072, NULL, 6, NULL);
 
-    pbkdf2_job_t c1 = { .iterations = iter, .done = xSemaphoreCreateBinary() };
-    pbkdf2_job_t c2 = { .iterations = iter, .done = xSemaphoreCreateBinary() };
+    pbkdf2_job_t c1 = { .iterations = iter, .use_psram = false, .done = xSemaphoreCreateBinary() };
+    pbkdf2_job_t c2 = { .iterations = iter, .use_psram = false, .done = xSemaphoreCreateBinary() };
     int64_t wall0 = esp_timer_get_time();
     xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_core0", 12288, &c1, 2, NULL, 0);
     xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_core1", 12288, &c2, 2, NULL, 1);
@@ -522,11 +528,20 @@ static void run_case5_pbkdf2(void)
     vSemaphoreDelete(c1.done);
     vSemaphoreDelete(c2.done);
 
-    ESP_LOGI(TAG, "[CASE5] PSA-yielded (PSRAM ws) iter=%" PRIu32 " vec100k=%s vec2w=%s | 1-way=%" PRId64 " ms (st=%d hwm=%u B) | "
+    ESP_LOGI(TAG, "[CASE5] PSA-yielded (SRAM ws) iter=%" PRIu32 " vec100k=%s vec2w=%s | 1-way=%" PRId64 " ms (st=%d hwm=%u B) | "
              "2-way dual-core wall=%" PRId64 " ms (core0=%" PRId64 " core1=%" PRId64 " max_jitter=%" PRId64 " ms)",
              iter, ok100k ? "PASS" : "FAIL", ok2w ? "PASS" : "FAIL",
              j1.elapsed_ms, (int)j1.status, (unsigned)j1.stack_hwm_bytes,
              wall_ms, c1.elapsed_ms, c2.elapsed_ms, s_max_jitter_ms);
+
+    /* Compare 1-way with workspace placed in PSRAM to quantify cache-miss penalty. */
+    pbkdf2_job_t jp = { .iterations = iter, .use_psram = true, .done = xSemaphoreCreateBinary() };
+    xTaskCreatePinnedToCore(pbkdf2_worker_task, "pbkdf2_psram", 12288, &jp, 2, NULL, 0);
+    xSemaphoreTake(jp.done, portMAX_DELAY);
+    bool okp = (jp.status == PSA_SUCCESS && memcmp(jp.dk, k_exp_c100k, 32) == 0);
+    vSemaphoreDelete(jp.done);
+    ESP_LOGI(TAG, "[CASE5] PSA-yielded (PSRAM ws) iter=%" PRIu32 " vec100k=%s | 1-way=%" PRId64 " ms (st=%d hwm=%u B)",
+             iter, okp ? "PASS" : "FAIL", jp.elapsed_ms, (int)jp.status, (unsigned)jp.stack_hwm_bytes);
 
     pbkdf2_job_t nat = { .iterations = iter, .done = xSemaphoreCreateBinary() };
     xTaskCreatePinnedToCore(pbkdf2_native_worker_task, "pbkdf2_nat", 12288, &nat, 2, NULL, 0);
@@ -568,8 +583,18 @@ static void run_case7_pki_mbedtls4(void)
     mbedtls_x509_csr_init(&csr);
     mbedtls_x509_crt_init(&crt);
 
-    unsigned char key_pem[1024] = {0};
-    unsigned char csr_pem[2048] = {0};
+    unsigned char *key_pem = (unsigned char *)calloc(1, 1024);
+    unsigned char *csr_pem = (unsigned char *)calloc(1, 2048);
+    if (key_pem == NULL || csr_pem == NULL) {
+        free(key_pem);
+        free(csr_pem);
+        mbedtls_x509_crt_free(&crt);
+        mbedtls_x509_csr_free(&csr);
+        mbedtls_x509write_csr_free(&req);
+        mbedtls_pk_free(&pk);
+        ESP_LOGE(TAG, "[CASE7-PKI] FAIL: OOM allocating PEM buffers");
+        return;
+    }
     bool ok_key = false, ok_csr_write = false, ok_csr_parse = false, ok_san = false;
     bool ok_crt_parse = false, eku_ext_present = true, ok_ct = false;
     int eku_rc = -1;
@@ -577,7 +602,7 @@ static void run_case7_pki_mbedtls4(void)
     pst = psa_generate_key(&attr, &key_id);
     if (pst == PSA_SUCCESS &&
         mbedtls_pk_copy_from_psa(key_id, &pk) == 0 &&
-        mbedtls_pk_write_key_pem(&pk, key_pem, sizeof(key_pem)) == 0) {
+        mbedtls_pk_write_key_pem(&pk, key_pem, 1024) == 0) {
         ok_key = true;
     }
 
@@ -594,7 +619,7 @@ static void run_case7_pki_mbedtls4(void)
         mbedtls_x509write_csr_set_key(&req, &pk);
         if (mbedtls_x509write_csr_set_subject_name(&req, "CN=esp-smoke-test.local") == 0 &&
             mbedtls_x509write_csr_set_subject_alternative_name(&req, &san_entry) == 0 &&
-            mbedtls_x509write_csr_pem(&req, csr_pem, sizeof(csr_pem)) == 0) {
+            mbedtls_x509write_csr_pem(&req, csr_pem, 2048) == 0) {
             ok_csr_write = true;
         }
     }
@@ -631,8 +656,10 @@ static void run_case7_pki_mbedtls4(void)
     ok_ct = (mbedtls_ct_memcmp(k_a, k_a, sizeof(k_a)) == 0 &&
              mbedtls_ct_memcmp(k_a, k_b, sizeof(k_a)) != 0);
 
-    mbedtls_platform_zeroize(key_pem, sizeof(key_pem));
-    mbedtls_platform_zeroize(csr_pem, sizeof(csr_pem));
+    mbedtls_platform_zeroize(key_pem, 1024);
+    mbedtls_platform_zeroize(csr_pem, 2048);
+    free(key_pem);
+    free(csr_pem);
     mbedtls_x509_crt_free(&crt);
     mbedtls_x509_csr_free(&csr);
     mbedtls_x509write_csr_free(&req);
@@ -656,6 +683,22 @@ static void run_case7_pki_mbedtls4(void)
              ok_ct ? "PASS" : "FAIL",
              (int)((int64_t)int_after - (int64_t)int_before),
              (int)((int64_t)psram_after - (int64_t)psram_before));
+}
+
+static void case7_pki_task(void *arg)
+{
+    SemaphoreHandle_t done = (SemaphoreHandle_t)arg;
+    run_case7_pki_mbedtls4();
+    xSemaphoreGive(done);
+    vTaskDelete(NULL);
+}
+
+static void run_case7_pki_on_task(void)
+{
+    SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    xTaskCreate(case7_pki_task, "case7_pki", 8192, done, 4, NULL);
+    xSemaphoreTake(done, portMAX_DELAY);
+    vSemaphoreDelete(done);
 }
 
 static void start_case7_mdns(void)
@@ -1990,7 +2033,7 @@ void app_main(void)
 #else
     run_case1_psram_and_tls_memory();
     run_case5_pbkdf2();
-    run_case7_pki_mbedtls4();
+    run_case7_pki_on_task();
 
     esp_err_t nvs_err = nvs_flash_init();
     if (nvs_err == ESP_ERR_NVS_NO_FREE_PAGES || nvs_err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
