@@ -1,0 +1,7 @@
+[v3_leaf]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:esp-cockpit-e2e.local
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer

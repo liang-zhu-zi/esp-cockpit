@@ -1,0 +1,3 @@
+# Never commit generated test CA private keys
+ca_key.pem
+*.csr

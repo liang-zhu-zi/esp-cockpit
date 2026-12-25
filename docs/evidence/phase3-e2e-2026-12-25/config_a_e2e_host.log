@@ -1,0 +1,24 @@
+[E2E] Waiting for device READY via serial PING...
+[E2E] Device READY: I (228) esp_image: segment 3: paddr=001401b0 vaddr=2f000190 sizeI (11749) cockpit_e2e: [E2E-CMD] PONG ip=<WIFI_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=256639 free_psram=16744436
+[FLOW 1] GET / gzip + ETag + CSP + 304 + mDNS
+  mDNS resolved esp-cockpit-e2e.local -> <WIFI_IP>
+  PASS (cert serial=1, gzip_len=551, html_len=714, etag="cef331dfd609768badf550fc0d83c5ec338fe050b3e416f67cbdfaad8bcec34d")
+[FLOW 2] Origin 403, unauth POST /rpc 401, unauth /rpc/ws
+  PASS (bad_orig=403, unauth_rpc=401, unauth_ws=401)
+[FLOW 3] auth.status -> INIT_OPEN -> weak pw -32602 -> admin init
+  PASS (PBKDF2 init took 6001.9 ms)
+[FLOW 4] capabilities/schema/read/write/invoke/op/custom/audit
+  PASS (sync=42, async=154, custom=pong, audit_seqs=[1])
+[FLOW 5] WSS subscribe + ATTR_BUMP -> subscription.report
+  PASS (sub_seq=1, val=56, ver=s3)
+[FLOW 6] cert.csr.generate + cert.import reload (1012) + session preserved
+  PASS (ws_close=1012, cert_serial 1->2, session preserved)
+[FLOW 7] auth.password.change + WSS 4401 + login + logout
+  PASS (ws_close=4401, login+logout ok)
+[FLOW 8] FACTORY_RESET -> WSS 4401, uninitialized, cert serial #2 preserved
+  PASS (ws_close=4401, cert_serial=2)
+[FLOW 9] RECOVERY_OPEN -> ETH isolation -> RECOVERY_PROBE -> HTTPS resumes
+  I (80429) cockpit_e2e: [E2E-REC-PROBE] if=ap2 root200_csp=1(HTTP/1.1 200 OK) badhost403=1(HTTP/1.1 403 Forbidden) status200=1(HTTP/1.1 200 OK) rpc404=1(HTTP/1.1 404 Not Found) csr_noorig403=1(HTTP/1.1 403 Forbidden) csr200=1(HTTP/1.1 200 OK) cancel200=1(HTTP/1.1 200 OK) ALL=PASS
+  PASS (primary isolated, recovery probes passed, HTTPS resumed ip=<WIFI_IP> serial=2)
+
+=== ALL 9 E2E FLOWS PASSED ===

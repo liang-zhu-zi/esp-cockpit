@@ -1,0 +1,22 @@
+menu "ESP-Cockpit E2E Test"
+    choice E2E_NETWORK_MODE
+        prompt "Primary network mode"
+        default E2E_MODE_CONFIG_B_ETH
+
+        config E2E_MODE_CONFIG_B_ETH
+            bool "Config-B: RGMII Ethernet (YT8531)"
+
+        config E2E_MODE_CONFIG_A_WIFI
+            bool "Config-A: Managed Wi-Fi STA"
+    endchoice
+
+    config E2E_WIFI_SSID
+        string "Wi-Fi STA SSID (Config-A only)"
+        depends on E2E_MODE_CONFIG_A_WIFI
+        default ""
+
+    config E2E_WIFI_PASSWORD
+        string "Wi-Fi STA Password (Config-A only)"
+        depends on E2E_MODE_CONFIG_A_WIFI
+        default ""
+endmenu

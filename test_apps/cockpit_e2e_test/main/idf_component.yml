@@ -1,0 +1,4 @@
+dependencies:
+  esp-cockpit:
+    override_path: "../../../"
+  espressif/mdns: "^1.16.1"
