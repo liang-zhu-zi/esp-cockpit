@@ -781,7 +781,8 @@ esp_err_t esp_cockpit_generate_csr(
 
 /**
  * @brief Validate and atomically switch to a newly signed device certificate chain.
- * @note Callable in READY, PROVISIONING (recovery window), or STOPPED (factory provisioning) states.
+ * @note Callable in CREATED, WAITING_FOR_NETWORK, READY, PROVISIONING (recovery window), or STOPPED states.
+ *       Returns ESP_ERR_NOT_SUPPORTED if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT is disabled.
  *       Internally acquires and releases maintenance_lock (returns ESP_ERR_INVALID_STATE if busy or state invalid).
  *       cert_pem must be a NUL-terminated PEM chain and cert_pem_len must include the trailing NUL byte.
  *       Requires an unconsumed pending_key in Encrypted NVS (returns ESP_ERR_NOT_FOUND, mapped to -32013 / HTTP 422
@@ -958,15 +959,19 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * `tls.device_hostname`：非空，长度 `1..64` 字节（满足 RFC 5280 `ub-common-name` 与 `esp_cockpit_cert_info_t.subject_cn[65]`），仅允许 RFC 1123 域名字符 `[a-zA-Z0-9.-]`，首尾不得为 `.` 或 `-`，严禁 `,`、`=`、空白与控制字符（防止 X.509 RDN 注入）。
   * `http.https_port != 0`、`http.ws_ping_interval_ms > 0`、`http.ws_pong_timeout_ms > 0`、`frontend.max_uncompressed_bytes > 0`、`tls.storage_namespace` 非空且长度 `1..15` 字节。
   * 当 `CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=y` 或 `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=y` 时，`tls.ca_bundle_pem` 必须非 `NULL`、NUL 结尾且 `ca_bundle_pem_len >= 2`，同时 `limits.max_string_bytes >= 4096`、`limits.max_request_bytes >= 8192`。
-  * `esp_cockpit_recovery_window_config_t`：`ssid`（非 `NULL` 时）长度 `1..32` 字节；`password` 长度 `8..63` 字节可打印 ASCII（`0x20..0x7E`，符合 WPA2-PSK）；`window_duration_ms > 0`。
+  * `esp_cockpit_recovery_window_config_t`：`recovery_ap_ssid` 必须非 `NULL` 且长度 `1..32` 字节；`recovery_ap_password` 长度 `8..63` 字节可打印 ASCII（`0x20..0x7E`，符合 WPA2-PSK）；`window_duration_ms > 0`。
+* **配置指针成对与 `limits` 约束**：
+  * `frontend.app_embedded_gz` 与 `frontend.bundle_pubkey_pem`：`(ptr == NULL) != (len == 0)` 视为非法；非 `NULL` 的 `bundle_pubkey_pem` 须 `len >= 2` 且末尾为 `'\0'`。
+  * `1 <= limits.max_concurrent_password_verifications <= 2`；在 `ESP_PLATFORM` 目标端构建下须满足 `(uint64_t)limits.max_http_connections + (uint64_t)limits.max_websocket_connections + 5 <= CONFIG_LWIP_MAX_SOCKETS`（预留 `2` 路连接缓冲与 `httpd` 内部 `3` 个 socket）。
 * **描述符结构与回调完整性**：
   * `attribute_count > 0` 时 `cluster.read != NULL`；若存在任一含 `ESP_COCKPIT_ACCESS_WRITE` 权限的属性则 `cluster.write != NULL`；所有 `command` 与 `method` 的 `invoke != NULL`。
-  * `attribute.access != 0`；属性与参数 `type` 不得为 `ESP_COCKPIT_VALUE_NULL`（仅 `command`/`method` 的 `result.type` 允许 `ESP_COCKPIT_VALUE_NULL` 表示 Void 返回值）。
-  * `has_range == true` 时须满足 `min <= max`（且 `DOUBLE` 类型须满足 `isfinite()`）；`enum_values` 仅用于 `STRING` 类型枚举、非空且各项非空唯一，若 `enum_labels != NULL` 则各项非空；`has_default == true` 时默认值类型/范围/枚举合法。
+  * `attribute.access != 0` 且禁含未知高位 bit（`(access & ~(ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE)) == 0`）；`argument.access == 0`、`attribute.required == true`、`result.required == true`；属性与参数 `type` 不得为 `ESP_COCKPIT_VALUE_NULL`（仅 `command`/`method` 的 `result.type` 允许 `ESP_COCKPIT_VALUE_NULL` 表示 Void 返回值）。
+  * `has_minimum` / `has_maximum` 仅适用于 `INT32` / `DOUBLE`（其他类型置 `true` 拒绝）；`DOUBLE` 任意启用侧须满足 `isfinite()`；双侧同时启用须满足 `min <= max`。`max_bytes > 0` 仅限非枚举 `STRING` 类型且须 `<= limits.max_string_bytes`。
+  * `enum_values` 仅用于 `STRING` 类型（`enum_values != NULL && enum_value_count == 0` 或 `enum_labels == NULL && enum_label_count != 0` 拒绝），各项非空唯一且字节长 `<= limits.max_string_bytes`，若 `enum_labels != NULL` 则计数须等于 `enum_value_count` 且各项非空；`has_default == true` 时默认值类型/范围/枚举/nullable 合法。
   * 各维度数量不得超过 `limits.max_clusters`、`max_attributes_per_cluster`、`max_commands_per_cluster`、`max_application_methods`、`max_capabilities`；且 `schema_version`、`limits.*` 与线上以 `integer` 编码的字段值不得超过 `INT32_MAX`（`2147483647`）。
 * **回调参数、`Operation` 与事件处理器语义**：
   * `esp_cockpit_invoke_fn` 的 `arguments[]` 始终按描述符声明顺序传递，长度恒等于 `descriptor->argument_count`；未传入的可选参数 `present = false` 且 `value.type = ESP_COCKPIT_VALUE_NULL`。
-  * `esp_cockpit_operation_begin()` 返回后槽位处于 `"queued"` 态；首次调用 `esp_cockpit_operation_set_progress()` 时转入 `"running"` 态（或直接调用 `complete()`/`fail()` 进入终态）。`operation_set_progress()` 允许 `total == 0`（表示不定进度，线协议可输出 `progress: null`），当 `total > 0` 时要求 `completed <= total`（否则返回 `ESP_ERR_INVALID_ARG`）。`operation_complete(op, NULL)` 与传入 `ESP_COCKPIT_VALUE_NULL` 等价，用于 Void 结果。超时（`-32011`）进入 `"failed"` 终态后仍保留 `operation_retention_ms` 供轮询查询，到期后递增 `generation` 回收槽位。
+  * `esp_cockpit_operation_begin()` 返回后槽位处于 `"queued"` 态；首次调用 `esp_cockpit_operation_set_progress()` 时转入 `"running"` 态（或直接调用 `complete()`/`fail()` 进入终态）。`operation_set_progress()` 要求 `completed <= INT32_MAX` 且 `total <= INT32_MAX`（否则返回 `ESP_ERR_INVALID_ARG`）；`total == 0` 表示不定进度且线协议**必须**输出 `progress: null`，`total > 0` 时要求 `completed <= total`（否则返回 `ESP_ERR_INVALID_ARG`）。`operation_complete(op, NULL)` 与传入 `ESP_COCKPIT_VALUE_NULL` 等价，用于 Void 结果。超时（`-32011`）进入 `"failed"` 终态后仍保留 `operation_retention_ms` 供轮询查询，到期后递增 `generation` 回收槽位。
   * `esp_cockpit_register_event_handler()` 支持多回调（默认上限 8 个）；重复注册同一 `handler` 函数指针返回 `ESP_ERR_INVALID_STATE`；`esp_cockpit_unregister_event_handler()` 按 `handler` 函数指针精确移除。
 
 ## 3. 生命周期状态机与物理安全窗口
@@ -1032,14 +1037,14 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `register_event_handler` / `unregister_event_handler` | 除 `STOPPING` 外任意状态 | 支持多回调（上限 8）；禁止重复注册同一函数指针 |
 | `set_external_network_ready` | `CREATED`、`WAITING_FOR_NETWORK`、`STARTING_WEB`、`READY`、`PROVISIONING`、`ERROR`、`STOPPED` | 仅 `EXTERNAL` 模式有效；`identity_usable == false` 时仅更新缓存 `network_ready`，保持 `WAITING_FOR_NETWORK` 且不占 Web 配额 |
 | `get_state` / `get_refresh_fault` / `get_security_status` | 任意已存在实例状态 | 无副作用只读快照 |
-| `get_certificate_info` / `set_time_trusted` | 除 `STOPPING` 外任意状态 | `CREATED`/`STOPPED` 允许预配置可信时间状态 |
+| `get_certificate_info` / `set_time_trusted` | 除 `STOPPING` 外任意状态 | `CREATED`/`STOPPED` 允许预配置可信时间状态；`identity_usable == false` 时 `get_certificate_info()` 仍返回 `ESP_OK`（置空 `subject_cn`/`san_dns`、时间戳置 `0`、`is_expired`/`expiry_warning` 置 `false`，保留 `time_trusted` 与 `has_pending_csr`） |
 | `attribute_changed` | `READY`（其他状态返回 `ESP_ERR_INVALID_STATE`） | 刷新故障态返回 `ESP_FAIL`；只写属性返回 `ESP_ERR_NOT_SUPPORTED` |
 | `operation_begin` / `abort` / `set_progress` / `complete` / `fail` | `READY`（`abort`/`complete`/`fail` 跨 `stop()` 后因代际过期安全返回 `ESP_ERR_INVALID_STATE`） | `operation_begin` 仅在 `invoke_fn` 调用窗口内有效 |
-| `open_init_window` | `READY`（且未初始化、`identity_usable == true`） | 其他状态或已初始化返回 `ESP_ERR_INVALID_STATE` |
+| `open_init_window` | `READY`（且未初始化、`identity_usable == true`、`https_locked == false`） | 其他状态、已初始化或 HTTPS 锁定态返回 `ESP_ERR_INVALID_STATE` |
 | `open_identity_recovery_window` | `READY`（含 HTTPS 锁定态）、`WAITING_FOR_NETWORK` | 未编译返回 `ESP_ERR_NOT_SUPPORTED`；`PROVISIONING` 等返回 `ESP_ERR_INVALID_STATE` |
 | `factory_reset` | 除 `STOPPING` 外任意状态 | 自动获取/释放 `maintenance_lock` |
 | `generate_csr` | `CREATED`、`WAITING_FOR_NETWORK`、`READY`、`PROVISIONING`、`STOPPED` | 自动获取/释放 `maintenance_lock`；未编译返回 `ESP_ERR_NOT_SUPPORTED` |
-| `import_certificate` | `CREATED`、`WAITING_FOR_NETWORK`、`READY`、`PROVISIONING`、`STOPPED` | 自动获取/释放 `maintenance_lock`；`READY` 态触发 HTTPS/WSS 热重载并保留 RAM 会话；`CREATED`/`STOPPED` 仅校验并写入 NVS |
+| `import_certificate` | `CREATED`、`WAITING_FOR_NETWORK`、`READY`、`PROVISIONING`、`STOPPED` | 自动获取/释放 `maintenance_lock`；未编译 `ENABLE_CERT_MGMT` 返回 `ESP_ERR_NOT_SUPPORTED`；`READY` 态触发 HTTPS/WSS 热重载并保留 RAM 会话；`CREATED`/`STOPPED` 仅校验并写入 NVS |
 | `audit_read` | 除 `STOPPING` 外任意状态 | `CREATED`/`STOPPED` 可在 NVS 可用时读取历史；未编译返回 `ESP_ERR_NOT_SUPPORTED` |
 | `maintenance_lock_acquire` / `release` | 除 `STOPPING` 外任意状态 | `release` 仅允许释放宿主自身获取的锁 |
 | `frontend_install_begin` / `write` / `commit` / `abort` | 除 `STOPPING` 外任意状态（须配置 `fs_bundle_path` 与 `bundle_pubkey_pem`） | 自动获取/释放 `maintenance_lock`；`write`/`commit`/`abort` 绑定有效安装器句柄 |
@@ -1089,12 +1094,12 @@ esp_err_t esp_cockpit_frontend_install_abort(
 
 | `esp_err_t` 返回值 | 触发条件与语义 |
 | :--- | :--- |
-| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`initial_cert_pem` 与 `initial_key_pem` 仅单侧为 `NULL`、或非 `NULL` 时 `*_len < 2` / 未 NUL 结尾、或 `NULL` 时 `*_len != 0`（两者同时为 `NULL` 且 `*_len == 0` 合法）；`limits` 包含 `0`、超过 `INT32_MAX`（适用于线上整数编码字段），启用证书管理或本地身份恢复 SoftAP 时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192` / `ca_bundle_pem != NULL`，或违反订阅/背压单调一致性约束（`max_subscriptions_per_connection <= max_subscriptions_per_instance` 且 `max_pending_notification_bytes_per_subscription <= max_pending_notification_bytes_per_connection <= max_pending_notification_bytes_per_instance`）；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `cluster_id`（含 `cluster` 段）；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符或 `device_hostname` 不符合 §2.4 词法规则或超长；`operation_set_progress()` 在 `total > 0` 时 `completed > total`；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
+| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`initial_cert_pem` 与 `initial_key_pem` 仅单侧为 `NULL`、或非 `NULL` 时 `*_len < 2` / 未 NUL 结尾、或 `NULL` 时 `*_len != 0`（两者同时为 `NULL` 且 `*_len == 0` 合法）；`limits` 包含 `0`、超过 `INT32_MAX`（适用于线上整数编码字段），`max_concurrent_password_verifications > 2`，目标端 `(uint64_t)max_http_connections + (uint64_t)max_websocket_connections + 5 > CONFIG_LWIP_MAX_SOCKETS`，启用证书管理或本地身份恢复 SoftAP 时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192` / `ca_bundle_pem != NULL`，或违反订阅/背压单调一致性约束（`max_subscriptions_per_connection <= max_subscriptions_per_instance` 且 `max_pending_notification_bytes_per_subscription <= max_pending_notification_bytes_per_connection <= max_pending_notification_bytes_per_instance`）；`frontend.app_embedded_gz` / `bundle_pubkey_pem` 的 `(ptr == NULL) != (len == 0)` 或公钥未 NUL 结尾；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `cluster_id`（含 `cluster` 段）；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符或 `device_hostname` 不符合 §2.4 词法规则或超长；`operation_set_progress()` 参数超过 `INT32_MAX` 或在 `total > 0` 时 `completed > total`；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
 | `ESP_ERR_INVALID_STATE` | 实例未运行或正在停止时调用运行时 API；在 `STOPPING` 状态下调用 `factory_reset()`；在非 `READY` 且非 `WAITING_FOR_NETWORK` 状态下调用 `open_identity_recovery_window()`；`frontend_install_begin()` 未配置 `fs_bundle_path` 或 `bundle_pubkey_pem`；`frontend_install_commit()` 检测到 `FEXTRA` 签名缺失或验签失败；安装器句柄状态非法；重复注册同一事件处理器；重复创建 `MANAGED_WIFI` 实例；在回调内递归调用 `stop()`；已初始化或未运行状态下调用 `open_init_window()`；操作无效/已终结/代际已过期（超时或重启回收）的 `operation` 句柄；维护锁已被占用或宿主误释放非宿主持有锁 |
 | `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI` 或恢复 SoftAP）；对不可订阅属性调用 `attribute_changed()` |
-| `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册；`import_certificate()` 时本地无未消费 `pending_key`（对应 `-32013` / HTTP `422 no_pending_csr`） |
+| `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册；`import_certificate()` 时本地无未消费 `pending_key`（对应 `-32013` / HTTP `422 no_pending_csr`）；`frontend_install_commit()` 中 `FEXTRA` 缺少 `'EC'` 子字段 |
 | `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满；`frontend_install_commit()` 解压字节超出 `max_uncompressed_bytes`（Zip-Bomb 防护） |
-| `ESP_ERR_INVALID_SIZE` | `frontend_install_write()` 累计写入字节超过 `expected_gz_bytes`；`frontend_install_commit()` 实际写入字节小于 `expected_gz_bytes`、或 Gzip / `FEXTRA` 头部截断 |
+| `ESP_ERR_INVALID_SIZE` | `frontend_install_write()` 累计写入字节超过 `expected_gz_bytes`；`frontend_install_commit()` 实际写入字节小于 `expected_gz_bytes`、Gzip / `FEXTRA` 头部截断或 `'EC'` 子字段长度超出 `106..200` 字节 |
 | `ESP_ERR_INVALID_CRC` | `frontend_install_commit()` 检测到 Gzip 尾部 `CRC32`、`ISIZE` 或 `uncompressed_sha256` 校验不匹配 |
 | `ESP_ERR_INVALID_VERSION` | `frontend_install_commit()` 检测到前端包 `protocol_major` 不匹配、`bundle_version == 0` 或 `bundle_version` 低于防回滚基线 |
 | `ESP_FAIL` | 实例处于运行态，但订阅刷新子系统已发生内部故障（需调用 `get_refresh_fault()` 诊断） |

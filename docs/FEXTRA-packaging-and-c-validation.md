@@ -679,10 +679,12 @@ esp_err_t esp_cockpit_bundle_verify_stream(
         pos += (size_t)slen;
     }
 
-    if (ec_payload == NULL || ec_len < MANIFEST_SIGNED_LEN || ec_len > FEXTRA_MAX_EC_LEN) {
-        result = (ec_payload == NULL || ec_len < MANIFEST_SIGNED_LEN)
-            ? ESP_ERR_NOT_FOUND
-            : ESP_ERR_INVALID_SIZE;
+    if (ec_payload == NULL) {
+        result = ESP_ERR_NOT_FOUND;
+        goto cleanup;
+    }
+    if (ec_len < MANIFEST_SIGNED_LEN || ec_len > FEXTRA_MAX_EC_LEN) {
+        result = ESP_ERR_INVALID_SIZE;
         goto cleanup;
     }
 
@@ -862,11 +864,8 @@ esp_err_t esp_cockpit_bundle_verify_stream(
     const uint32_t expected_crc32 = read_le32(&trailer[0]);
     const uint32_t expected_isize = read_le32(&trailer[4]);
 
-    if ((size_t)expected_isize > max_uncompressed_bytes) {
-        result = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    if (total_out != (size_t)expected_isize || (uint32_t)running_crc != expected_crc32) {
+    /* Zip-Bomb limit is enforced during streaming inflate(); compare ISIZE mod 2^32 per RFC 1952. */
+    if ((uint32_t)(total_out & 0xFFFFFFFFu) != expected_isize || (uint32_t)running_crc != expected_crc32) {
         result = ESP_ERR_INVALID_CRC;
         goto cleanup;
     }

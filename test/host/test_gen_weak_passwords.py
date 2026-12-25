@@ -120,6 +120,40 @@ def test_collision_detection() -> None:
         gwp.digest64 = orig_digest64
 
 
+def test_cli_output_c_and_check_word(tmp: Path) -> None:
+    res = subprocess.run(
+        [sys.executable, str(SCRIPT), "--check-word", "  Q1W2E3R4T5Y6  "],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "normalized=q1w2e3r4t5y6" in res.stdout
+    assert "0x14f325ddf4543056" in res.stdout
+
+    src = tmp / "mini.txt"
+    src.write_text("password123456\n", encoding="utf-8")
+    out_c = tmp / "mini_ecwp.c"
+    res = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPT),
+            "--input",
+            str(src),
+            "--output-c",
+            str(out_c),
+            "--c-symbol",
+            "mini_ecwp",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    c_text = out_c.read_text(encoding="utf-8")
+    assert c_text.count("#include <stdalign.h>") == 1, "duplicate stdalign.h include found"
+    assert "#if !defined(__cplusplus)" in c_text
+    assert "alignas(8) const uint8_t mini_ecwp[]" in c_text
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
@@ -127,6 +161,7 @@ def main() -> None:
         test_hash_prefix_preserved_and_case_folding(tmp)
         test_empty_filtered_list_fails(tmp)
         test_collision_detection()
+        test_cli_output_c_and_check_word(tmp)
     print("test_gen_weak_passwords: PASS")
 
 

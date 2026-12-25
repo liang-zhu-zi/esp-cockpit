@@ -1,5 +1,9 @@
 #pragma once
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
 /* Private white-box fault injection header. Never install into public include/. */
 #if !defined(CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION) || !CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION
 #error "esp_cockpit_test_fi.h requires CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y (test builds only)."

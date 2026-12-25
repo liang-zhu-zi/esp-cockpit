@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已完成 Phase 0.5（Gate 1）评审闭环与 L1 测试底座收口（`docs v1.0-rc.5` 基线，`07-internal-design.md` 已于 `2026-12-25` 复审修订重新冻结，Config-A/B BSP 日志归档于 `docs/evidence/bsp-smoke-2026-12-25/`，Gate 2 实机补测须在 Phase 2/3 启动前闭环），就绪进入 Phase 1 纯逻辑核心模块编码与 L1 Host 测试；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`src/*/` 桩实现、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
+- 当前仓库已完成 Phase 0.5（Gate 1）评审闭环与 Gate 2 干净提交 BSP 实机证据归档（`docs v1.0-rc.6` 基线，`07-internal-design.md` 已闭环全部 P0/P1 评审发现，Gate 2 日志归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/`），当前处于 Phase 1 纯逻辑核心模块实现与 L1 Host 测试阶段（`src/core`、`src/rpc`、`src/webui` 校验器与安装器、`src/security` ECWP/审计环/会话状态机）；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh

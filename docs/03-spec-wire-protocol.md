@@ -28,7 +28,7 @@
    * 所有客户端发往设备的方法调用**必须**携带非空字符串 `id`，其 UTF-8 字节长度不得超过 `limits.maxIdBytes`。
    * 同一 WebSocket 连接上所有尚未收到响应的在途请求必须使用互不相同的 `id`；若收到与在途请求重复的 `id`，设备不得执行第二个请求，记录本地诊断并立即关闭该连接。
    * **禁止特性**：首版不接受 JSON-RPC Batch 数组、位置参数数组（`params` 必须为命名对象或规定的可省略对象）以及 `id: null`。
-   * **客户端 Notification 处理**：若客户端发送无 `id` 的消息，服务端将其视为 JSON-RPC Notification 直接丢弃、不执行方法、不返回错误信封（连接保持可用）。
+   * **客户端 Notification 与 WSS 异常帧处理**：仅限 WSS 上若客户端发送无 `id` 的消息，服务端将其视为 JSON-RPC Notification 直接丢弃、不执行方法、不返回错误信封（连接保持可用）；HTTP `POST /rpc` 缺少 `id` 视为非法请求，在 Step 2 返回 HTTP `200` + `-32600`。WSS 收到超 `limits.maxRequestBytes` 的消息时以 Close Code `1009` 关连，收到 Binary 帧（opcode `0x02`）时以 Close Code `1003` 关连。
 3. **严格输入与宽松输出**：服务端严格拒绝未知请求字段、缺少必填字段或类型错误（返回 `-32602`），严禁静默截断字符串或忽略多余字段。除明确允许省略的 `params` 外，`params: null` 不等同于 `{}`。服务端失败位于 `error: {"code": integer, "message": string}`（首版不发送 `error.data`）。客户端必须忽略响应中不认识的新增扩展字段。
 4. **数据类型、词法边界与 64 位大整数约定**：
    * 协议标量类型限于 `boolean`、有符号 32 位 `integer`（`-2147483648..2147483647`）、有限 `number`（拒绝 `NaN`/`Infinity`）、合法 UTF-8 `string`（字节数受 `limits.maxStringBytes` 及字段 `maxBytes` 约束）及 Schema 允许时的 `null`。
@@ -45,7 +45,7 @@
   1. **HTTP 层检查**：方法校验（非 `POST` 返 `405`）→ 精确 `Origin` 校验（缺失/不匹配返 `403`）→ `Content-Type` 校验（接受 `application/json` 与 `application/json; charset=utf-8`，否则返 `415`）→ 请求体长度 `<= limits.maxRequestBytes`（超限返 `413`）。
   2. **JSON 严格词法预检与信封解析**：拒绝嵌套深度 `> 16` 或 token 数 `> 512`、合法 UTF-8 与禁孤立 UTF-16 代理项（`\uD800..\uDFFF`）/ `\u0000` / 反转义重复键；语法或信封错误返 HTTP `200` + `-32700`/`-32600`（不在鉴权前执行通道绑定检查，以免未认证请求泄露通道规则）。
   3. **统一会话门禁**：凡 `method` 不属于公开集合 `{esp_cockpit.auth.status, esp_cockpit.auth.initialize, esp_cockpit.auth.login}`，**无论设备是否已初始化、无论方法是否存在**，一律先校验 `esp_cockpit_session` Cookie；缺失、无效、过期或已被 LRU 淘汰均**直接返回 HTTP `401 Unauthorized`**（不泄露方法清单，并与 WebUI `auth.session.get` 启动探测一致）。
-  4. **CSRF 门禁**：状态变更类已认证 HTTP 方法经恒定时间比对校验 `X-CSRF-Token` → 失败返 HTTP `403`。
+  4. **CSRF 门禁**：免 CSRF 只读方法白名单为 `{esp_cockpit.auth.session.get, esp_cockpit.capabilities.get, esp_cockpit.schema.list, esp_cockpit.read, esp_cockpit.operation.get, esp_cockpit.cert.info.get, esp_cockpit.audit.list}`；其余全部已认证 HTTP 方法（含未知方法与 WSS 专属方法）均 fail-closed 经恒定时间比对校验 `X-CSRF-Token` → 失败返 HTTP `403`。
   5. **方法分发、通道绑定、前置状态与参数校验**：先检查通道绑定（如经 HTTP 调用 `subscribe`/`unsubscribe`，或经已认证 WSS 调用仅限 HTTP 的认证方法 → 返 `-32600`）；未知方法返 `-32601`；`auth.initialize`（已初始化或窗口未开放）与 `auth.login`（`initialized == false`）先检查初始化状态 → 不满足直接返 `-32008`（不消耗 KDF 算力与限速额度）；按 Schema 校验参数结构、类型以及密码长度/可打印 ASCII（`0x20..0x7E`）与（仅新密码）`ECWP` v1 弱密码拒绝列表 → 不合规直接返 `-32602`（不消耗 KDF 算力与限速额度）。
   6. **KDF 限速与 Context B 准入门禁**：仅对已通过步骤 5 且确实需要进入 Context B 执行 PBKDF2 的请求生效——`auth.login` 与 `auth.password.change` 检查全局 `maxLoginAttemptsPerMinute`、渐进冷却窗（`maxLoginDelayMs`）及 Context B 并发/排队槽位（超限直接返 HTTP `429`）；`auth.initialize` **仅**受 Context B 并发/排队槽位保护（超限返 HTTP `429`），不受既有 `login_failure` 冷却窗阻塞（防止未认证登录洪水锁死物理初始化窗口）。通过后投递至 Context B 或 Context C 执行。
 * **密码规范化、KDF 存储与强度规则**：
@@ -87,7 +87,7 @@
 | `esp_cockpit.write` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"items": [{"path": {...}, "value": any, "expectedVersion": string}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.invoke` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
 | `<app_namespace>.<method>` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | 命名参数对象 `{...}`（0 参数时允许省略或 `{}`） | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
-| `esp_cockpit.operation.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}`（非终态 `result: null, error: null`；`"succeeded"` 含 `result` 且 `error: null`；`"failed"` 含 `error` 且 `result: null`；超时 `-32011` 仍保留 `operationRetentionMs` 供查询） |
+| `esp_cockpit.operation.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}`（`total == 0` 必须输出 `progress: null`，非空 `progress` 满足 `0 <= completed <= total <= INT32_MAX` 且 `total > 0`；非终态 `result: null, error: null`；`"succeeded"` 含 `result` 且 `error: null`；`"failed"` 含 `error` 且 `result: null`；超时 `-32011` 仍保留 `operationRetentionMs` 供查询） |
 | `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": "0"}]}` |
 | `esp_cockpit.unsubscribe` | 仅限 WSS 会话 | `{"subscriptionId": string}` | `{"removed": boolean}`（不存在或已终止返回 `removed: false`） |
 
@@ -98,7 +98,7 @@
   * `read`/`write` 通过整条校验后允许部分成功：未知路径（`-32004`）、只读属性写（`-32002`）、单值类型/范围错（`-32602`）、乐观锁版本冲突（`-32003`）及单路径回调错误均归入对应逐项 `items[].error`，其余合法路径继续执行。
   * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；未知 `clusterId` 返回 `-32004`，非法 `cursor` 返回 `-32602`，`cursor` 绑定 `schemaVersion` 过期返回 `-32009`；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 Cluster 的 `method`）；`cursor` 对客户端完全不透明。
   * `esp_cockpit.capabilities.get` 输出的 `methods`、`capabilities` 与 `clusters` 均按 ASCII 字典序确定性排列（内置方法集合包含 §3.1 与 §4 中当前编译启用的全部 `esp_cockpit.*` 方法及已注册 `<app_namespace>.<method>`）。
-* **只写属性读取与订阅未知路径**：具备写权限的客户端调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径整条拒绝返回 `-32002` `not_authorized`；包含未知路径整条拒绝返回 `-32004` `not_found`）。
+* **只写属性读取与订阅未知路径**：已认证管理员调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径整条拒绝返回 `-32002` `not_authorized`；包含未知路径整条拒绝返回 `-32004` `not_found`）。
 * **服务端推送 Notification（无 `id`，仅限 WSS）**：
   * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`esp_cockpit.subscribe` 初始快照响应中每个路径的 `sequence` 固定为 `"0"`；后续变更推送的 `sequence` 从 `"1"` 开始单调递增，跳号表示服务端合并了中间更新，客户端按 `BigInt` 数值比较仅应用 `newSeq > lastSeq` 的最新值）。
   * `esp_cockpit.subscription.terminated`：`params: {"subscriptionId": string, "reason": "resource_limit" | "read_failed"}`。

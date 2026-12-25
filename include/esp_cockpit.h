@@ -765,7 +765,8 @@ esp_err_t esp_cockpit_generate_csr(
 
 /**
  * @brief Validate and atomically switch to a newly signed device certificate chain.
- * @note Callable in READY, PROVISIONING (recovery window), or STOPPED (factory provisioning) states.
+ * @note Callable in CREATED, WAITING_FOR_NETWORK, READY, PROVISIONING (recovery window), or STOPPED states.
+ *       Returns ESP_ERR_NOT_SUPPORTED if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT is disabled.
  *       Internally acquires and releases maintenance_lock (returns ESP_ERR_INVALID_STATE if busy or state invalid).
  *       cert_pem must be a NUL-terminated PEM chain and cert_pem_len must include the trailing NUL byte.
  *       Requires an unconsumed pending_key in Encrypted NVS (returns ESP_ERR_NOT_FOUND, mapped to -32013 / HTTP 422

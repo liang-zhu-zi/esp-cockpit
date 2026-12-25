@@ -35,7 +35,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 | :--- | :--- | :--- |
 | `XLEN` | 2 字节 | RFC 1952 标准外层扩展区总字节数（小端 `uint16_t`，支持多子字段 `XLEN <= 1024`；仅含 `'EC'` 单子字段时等于 `4 + LEN`） |
 | `SI1`, `SI2` | 2 字节 | 固定子字段标识 `'E'` (`0x45`), `'C'` (`0x43`) |
-| `LEN` | 2 字节 | 小端无符号整数（`uint16_t`），表示后续子字段 Manifest 载荷字节数 |
+| `LEN` | 2 字节 | 小端无符号整数（`uint16_t`），表示后续子字段 Manifest 载荷字节数（须满足 `106 <= LEN <= 200`） |
 | `magic` | 4 字节 | 固定魔数 `"ECUI"` |
 | `protocol_major` | 2 字节 | 小端 `uint16_t`，该前端包适配的 JSON-RPC 协议主版本（首版为 `1`） |
 | `bundle_version` | 4 字节 | 小端 `uint32_t`，单调递增的前端资源包构建序号（**必须 `>= 1`，严禁 `0`**；安装时强制执行防回滚校验） |
@@ -109,7 +109,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 * **订阅生命周期与序号合并**：仅对当前正在查看的 Cluster 中具备 `"read"` 权限的属性发起 `esp_cockpit.subscribe`；切换页面时主动调用 `unsubscribe`。收到 `subscription.report` 时将 `sequence` 转为 `BigInt` 比较，仅应用 `newSeq > lastSeq` 的更新；发生跳号直接应用最新值，不触发额外 `read`。
 * **订阅故障降级（`-32010` / `terminated`）**：收到 `subscription.terminated` 或 `-32010` 时，立即移除“实时同步中”绿色指示灯，切换为“实时更新不可用（当前为静态快照）”警告横幅，严禁后台死循环重连（仅提供手动“重新订阅”按钮）。
 * **长操作（`Operation`）轮询**：`invoke` 返回 `{status: "accepted", operationId}` 后，纳入非阻塞任务栏并以 **1000 ms** 固定间隔轮询 `esp_cockpit.operation.get`（后台轮询不重置会话空闲计时）。`progress != null` 时显示确定性进度条，`progress === null` 时显示旋转指示器；首版不渲染取消按钮。若返回 `-32004`（设备重启导致 RAM 记录丢失），提示“任务记录已随设备重启清除，请刷新设备当前状态”。
-* **网络超时安全边界**：`Write` 或 `Invoke` 因超时/断连导致结果未知时，保留草稿并提示刷新状态；**仅当** Schema 明确声明 `retrySafe === true` 时才显示“重试”按钮。认证类 RPC（`esp_cockpit.auth.login`、`auth.initialize`、`auth.password.change`）在硬件 2 路并发 PBKDF2（100k 轮实测 `~12.6 s`）下耗时较长，客户端请求超时**必须设置为 `>= 25 s`**。
+* **网络超时安全边界**：`Write` 或 `Invoke` 因超时/断连导致结果未知时，保留草稿并提示刷新状态；**仅当** Schema 明确声明 `retrySafe === true` 时才显示“重试”按钮。认证类 RPC 在硬件 2 路并发 PBKDF2 下耗时较长（实测基准见 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)），客户端请求超时**必须满足 `auth.login`/`auth.initialize` `>= 45 s`、`auth.password.change`（双次 PBKDF2）`>= 60 s`**。
 * **证书导入即时生效重载**：在 `READY` 态通过 `esp_cockpit.cert.import` 成功导入新证书并收到 `{"imported": true}` 响应后，设备端立即短暂重载 HTTPS/WSS 监听上下文以启用新证书且**保留当前 RAM 管理员会话**；WebUI 容忍该预期内的短暂断连并在重连后直接沿用既有会话 Cookie 与 `csrfToken` 自动调用 `esp_cockpit.cert.info.get` 核对新证书状态（无需重新登录）。
 * **安全审计日志展示**：`esp_cockpit.audit.list` 线协议按 `recordSeq` 升序分页返回；WebUI 拉取后可在本地界面按最新优先（倒序）渲染展示。
 

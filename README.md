@@ -2,7 +2,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: Phase 0 complete (`v1.0-rc.4` specifications, `docs/07-internal-design.md` re-frozen on 2026-12-25, BSP smoke evidence archived under `docs/evidence/bsp-smoke-2026-12-25/`), ready for Phase 1 core implementation. All public API entry points currently compile and link as stubs returning `ESP_ERR_NOT_SUPPORTED` (after basic parameter validation in `esp_cockpit_new()`). No hardware configuration is yet marked as production-supported.
+> **Current Status**: Gate 1 & Gate 2 archived (`v1.0-rc.6` specifications, `docs/07-internal-design.md` updated with P0/P1 review fixes, Gate 2 BSP smoke evidence archived under `docs/evidence/bsp-smoke-2026-12-25-gate2/`). Phase 1 pure-logic core modules (`core`, `rpc`, `webui` validator/installer, `security` ECWP/audit/session) and L1 Linux host tests are implemented. No hardware configuration is yet marked as production-supported.
 
 ## Target Baseline
 
