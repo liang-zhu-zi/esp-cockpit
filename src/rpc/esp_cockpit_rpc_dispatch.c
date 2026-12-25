@@ -1958,8 +1958,12 @@ esp_err_t cockpit_rpc_process_request(
             emit_error(inst, id, -32602, "invalid_params", resp);
         } else {
             const size_t pem_len = strlen(pem_n->valuestring) + 1u;
-            const esp_err_t err = esp_cockpit_import_certificate(
-                inst, (const uint8_t *)pem_n->valuestring, pem_len);
+            esp_err_t err = cockpit_maint_acquire_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+            if (err == ESP_OK) {
+                err = cockpit_pki_import_certificate(
+                    inst, (const uint8_t *)pem_n->valuestring, pem_len);
+                (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+            }
             if (err == ESP_ERR_NOT_FOUND) {
                 emit_error(inst, id, -32013, "no_pending_csr", resp);
             } else if (err == ESP_ERR_INVALID_ARG) {
@@ -1978,6 +1982,7 @@ esp_err_t cockpit_rpc_process_request(
                 cJSON_AddStringToObject(res, "notBeforeUnix", numbuf);
                 (void)snprintf(numbuf, sizeof(numbuf), "%" PRId64, info.not_after_unix);
                 cJSON_AddStringToObject(res, "notAfterUnix", numbuf);
+                /* Defer TLS reload until outbound_drain_cb sends the RPC reply. */
                 resp->trigger_tls_reload = true;
                 emit_result(inst, id, res, resp);
             }

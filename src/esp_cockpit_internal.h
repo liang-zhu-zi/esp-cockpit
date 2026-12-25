@@ -146,11 +146,11 @@ typedef struct {
     uint32_t fs_version;
     cockpit_bundle_meta_t active_meta;
     char active_etag[67];
-    char active_csp[256];
+    char active_csp[384];
     bool has_embedded_meta;
     cockpit_bundle_meta_t embedded_meta;
     char embedded_etag[67];
-    char embedded_csp[256];
+    char embedded_csp[384];
 } cockpit_webui_ctx_t;
 
 struct esp_cockpit {

@@ -953,6 +953,9 @@ static esp_err_t ws_post_handshake_cb(httpd_req_t *req)
             tp->conns[i].last_pong_us = cockpit_time_us();
             memcpy(tp->conns[i].session_id_hex, session_hex, sizeof(session_hex));
             tp->active_ws_conns++;
+            if (tp->active_http_conns > 0u) {
+                tp->active_http_conns--;
+            }
             break;
         }
     }
@@ -1184,6 +1187,7 @@ static void kdf_worker_task(void *arg)
                         inst->cred_gen++;
                         inst->admin_initialized = true;
                         inst->init_window_open = false;
+                        inst->init_window_deadline_us = 0;
                         (void)cockpit_session_create(&inst->session_mgr, cockpit_time_us(), sid, csrf, NULL, NULL);
 #if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
                         if (inst->audit_ctx.initialized) {
@@ -1201,6 +1205,11 @@ static void kdf_worker_task(void *arg)
                 cockpit_mutex_unlock(&inst->state_lock);
                 if (ok) {
                     esp_cockpit_event_data_t ev;
+                    memset(&ev, 0, sizeof(ev));
+                    ev.event_id = ESP_COCKPIT_EVENT_INIT_WINDOW_CLOSED;
+                    ev.data.init_window_closed.completed = true;
+                    cockpit_transport_dispatch_event(inst, &ev);
+
                     memset(&ev, 0, sizeof(ev));
                     ev.event_id = ESP_COCKPIT_EVENT_ADMIN_INITIALIZED;
                     cockpit_transport_dispatch_event(inst, &ev);
@@ -1734,6 +1743,11 @@ static void drain_and_stop_https(esp_cockpit_handle_t inst, uint16_t ws_close_co
     cockpit_mutex_unlock(&inst->state_lock);
 }
 
+static void cockpit_httpd_noop_free_ctx(void *ctx)
+{
+    (void)ctx;
+}
+
 static esp_err_t start_https_server(esp_cockpit_handle_t inst)
 {
     cockpit_transport_t *tp = get_tp(inst);
@@ -1759,6 +1773,8 @@ static esp_err_t start_https_server(esp_cockpit_handle_t inst)
     conf.httpd.recv_wait_timeout = 5u;
     conf.httpd.lru_purge_enable = true;
     conf.httpd.global_user_ctx = inst;
+    /* Prevent httpd_stop() from calling free(inst) on reload, stop, or recovery entry. */
+    conf.httpd.global_user_ctx_free_fn = cockpit_httpd_noop_free_ctx;
     conf.httpd.open_fn = cockpit_https_open_fn;
     conf.httpd.close_fn = cockpit_https_close_fn;
     if (tp->has_bind_if) {
@@ -2000,13 +2016,11 @@ static esp_err_t start_recovery_ap(esp_cockpit_handle_t inst)
     esp_netif_inherent_config_t base = ESP_NETIF_INHERENT_DEFAULT_WIFI_AP();
     base.if_key = REC_AP_IF_KEY;
     base.if_desc = "esp-cockpit recovery ap";
-    /* Keep ESP_NETIF_FLAG_AUTOUP intact per ESP-IDF v6.1.1 BSP finding! */
-    esp_netif_config_t ncfg = { .base = &base, .stack = ESP_NETIF_NETSTACK_DEFAULT_WIFI_AP };
-    tp->rec_ap_netif = esp_netif_new(&ncfg);
+    /* Keep ESP_NETIF_FLAG_AUTOUP intact and match esp_netif_destroy_default_wifi(). */
+    tp->rec_ap_netif = esp_netif_create_wifi(WIFI_IF_AP, &base);
     if (tp->rec_ap_netif == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    (void)esp_netif_attach_wifi_ap(tp->rec_ap_netif);
     (void)esp_wifi_set_default_wifi_ap_handlers();
 
     esp_netif_ip_info_t ip_info;
@@ -2025,9 +2039,13 @@ static esp_err_t start_recovery_ap(esp_cockpit_handle_t inst)
     strncpy((char *)ap_cfg.ap.password, tp->rec_pass_buf, sizeof(ap_cfg.ap.password) - 1u);
     ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
     ap_cfg.ap.max_connection = 2;
+    if (!tp->owns_wifi_driver) {
+        (void)esp_wifi_stop();
+    }
     (void)esp_wifi_set_mode(WIFI_MODE_AP);
     (void)esp_wifi_set_config(WIFI_IF_AP, &ap_cfg);
     (void)esp_wifi_start();
+    vTaskDelay(pdMS_TO_TICKS(100));
 
     memset(&tp->rec_ap_ifr, 0, sizeof(tp->rec_ap_ifr));
     (void)esp_netif_get_netif_impl_name(tp->rec_ap_netif, tp->rec_ap_ifr.ifr_name);
@@ -2036,6 +2054,7 @@ static esp_err_t start_recovery_ap(esp_cockpit_handle_t inst)
     /* P0-3: port-80 recovery handles PSA/X.509 PKI -> never use default 4096 B stack! */
     hcfg.stack_size = 10240u;
     hcfg.server_port = 80u;
+    hcfg.ctrl_port = 32769u;
     hcfg.max_resp_headers = 16u;
     hcfg.max_uri_handlers = 8u;
     hcfg.send_wait_timeout = 2u;
@@ -2161,18 +2180,37 @@ static void lifecycle_task_fn(void *arg)
         const int64_t now_us = cockpit_time_us();
         cockpit_op_reap_and_check_timeouts(inst, now_us);
 
-        if (do_reload && cur_st == ESP_COCKPIT_STATE_READY) {
-            drain_and_stop_https(inst, 1012u);
-            const esp_err_t rerr = start_https_server(inst);
-            if (rerr != ESP_OK) {
-                if (tp->web_quota_held) {
-                    web_quota_release();
-                    tp->web_quota_held = false;
+        bool init_timed_out = false;
+        cockpit_mutex_lock(&inst->state_lock);
+        if (inst->init_window_open && inst->init_window_deadline_us > 0 &&
+            now_us >= inst->init_window_deadline_us) {
+            inst->init_window_open = false;
+            inst->init_window_deadline_us = 0;
+            init_timed_out = true;
+        }
+        cockpit_mutex_unlock(&inst->state_lock);
+        if (init_timed_out) {
+            esp_cockpit_event_data_t ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.event_id = ESP_COCKPIT_EVENT_INIT_WINDOW_CLOSED;
+            ev.data.init_window_closed.completed = false;
+            cockpit_transport_dispatch_event(inst, &ev);
+        }
+
+        if (do_reload) {
+            if (cur_st == ESP_COCKPIT_STATE_READY) {
+                drain_and_stop_https(inst, 1012u);
+                const esp_err_t rerr = start_https_server(inst);
+                if (rerr != ESP_OK) {
+                    if (tp->web_quota_held) {
+                        web_quota_release();
+                        tp->web_quota_held = false;
+                    }
+                    cockpit_mutex_lock(&inst->state_lock);
+                    inst->state = ESP_COCKPIT_STATE_ERROR;
+                    cockpit_mutex_unlock(&inst->state_lock);
+                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, rerr);
                 }
-                cockpit_mutex_lock(&inst->state_lock);
-                inst->state = ESP_COCKPIT_STATE_ERROR;
-                cockpit_mutex_unlock(&inst->state_lock);
-                emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, rerr);
             }
             (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_TLS_RELOAD);
         }
@@ -2199,6 +2237,22 @@ static void lifecycle_task_fn(void *arg)
                 inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
                 cockpit_mutex_unlock(&inst->state_lock);
                 emit_state_change(inst, ESP_COCKPIT_STATE_PROVISIONING, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_FAIL);
+            } else {
+#if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+                cockpit_mutex_lock(&inst->state_lock);
+                const bool trusted = inst->time_trusted;
+                cockpit_mutex_unlock(&inst->state_lock);
+                cockpit_mutex_lock(&inst->nvs_audit_lock);
+                if (inst->audit_ctx.initialized) {
+                    (void)cockpit_audit_record(&inst->audit_ctx, ESP_COCKPIT_AUDIT_RECOVERY_WINDOW,
+                        false, trusted, trusted ? cockpit_time_utc_sec() : 0, now_us);
+                }
+                cockpit_mutex_unlock(&inst->nvs_audit_lock);
+#endif
+                esp_cockpit_event_data_t ev;
+                memset(&ev, 0, sizeof(ev));
+                ev.event_id = ESP_COCKPIT_EVENT_RECOVERY_WINDOW_OPENED;
+                cockpit_transport_dispatch_event(inst, &ev);
             }
         }
         if (do_exit_rec || (cur_st == ESP_COCKPIT_STATE_PROVISIONING && tp->rec_deadline_us > 0 && now_us >= tp->rec_deadline_us)) {
@@ -2213,6 +2267,12 @@ static void lifecycle_task_fn(void *arg)
             tp->cmd_eval_web = true;
             cockpit_mutex_unlock(&inst->state_lock);
             emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
+            {
+                esp_cockpit_event_data_t ev;
+                memset(&ev, 0, sizeof(ev));
+                ev.event_id = ESP_COCKPIT_EVENT_RECOVERY_WINDOW_CLOSED;
+                cockpit_transport_dispatch_event(inst, &ev);
+            }
         }
 #else
         (void)do_enter_rec;
@@ -2361,7 +2421,29 @@ esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst)
 #if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
         (void)cockpit_audit_init(&inst->audit_ctx, &inst->store, CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY);
 #endif
+        uint8_t kdf_probe[COCKPIT_KDF_CRED_BYTES];
+        size_t kdf_len = sizeof(kdf_probe);
+        const bool has_kdf = (inst->store.get_blob(inst->store.ctx, "kdf_cred", kdf_probe, &kdf_len) == ESP_OK &&
+                              kdf_len == COCKPIT_KDF_CRED_BYTES);
+        cockpit_zeroize(kdf_probe, sizeof(kdf_probe));
         cockpit_mutex_unlock(&inst->nvs_audit_lock);
+
+        cockpit_mutex_lock(&inst->state_lock);
+        inst->admin_initialized = has_kdf;
+        cockpit_mutex_unlock(&inst->state_lock);
+
+        /* Hydrate active identity and cert metadata before lifecycle evaluates web startup. */
+        uint8_t *boot_cert = NULL;
+        size_t boot_cert_len = 0u;
+        uint8_t *boot_key = NULL;
+        size_t boot_key_len = 0u;
+        if (cockpit_pki_load_active_identity(inst, &boot_cert, &boot_cert_len, &boot_key, &boot_key_len) == ESP_OK) {
+            cockpit_free(boot_cert);
+            if (boot_key != NULL) {
+                cockpit_zeroize(boot_key, boot_key_len);
+            }
+            cockpit_free(boot_key);
+        }
     }
 
     inst->transport = tp;
@@ -2447,6 +2529,9 @@ void cockpit_transport_notify_reload_tls(esp_cockpit_handle_t inst)
     if (tp == NULL) {
         return;
     }
+    if (cockpit_maint_acquire_internal(inst, COCKPIT_MAINT_OWNER_TLS_RELOAD) != ESP_OK) {
+        return;
+    }
     cockpit_mutex_lock(&inst->state_lock);
     tp->cmd_reload_tls = true;
     cockpit_mutex_unlock(&inst->state_lock);
@@ -2501,7 +2586,13 @@ void cockpit_transport_notify_time_trusted(esp_cockpit_handle_t inst, bool trust
 {
     (void)trusted_utc;
     cockpit_transport_t *tp = get_tp(inst);
-    if (tp != NULL && tp->lifecycle_task != NULL) {
+    if (tp == NULL) {
+        return;
+    }
+    cockpit_mutex_lock(&inst->state_lock);
+    tp->cmd_eval_web = true;
+    cockpit_mutex_unlock(&inst->state_lock);
+    if (tp->lifecycle_task != NULL) {
         xTaskNotifyGive(tp->lifecycle_task);
     }
 }
