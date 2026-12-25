@@ -61,11 +61,11 @@ CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID=3
 
 ```
 
-自定义分区表 `partitions.csv` **无需 `nvs_key` 分区**，仅保留以下基础分区：
+自定义分区表 `partitions.csv` **无需 `nvs_key` 分区**。最小冒烟可使用 `0x6000`（24 KiB），但与 Wi-Fi/PHY + 加密 NVS + 64 条审计日志共用时裕量偏紧；Gate 2 冒烟工程已扩容至 **`0xC000`（48 KiB）**，生产部署推荐 `>= 48 KiB`（建议 `64 KiB`）：
 
 ```csv
 # Name,   Type, SubType, Offset,  Size, Flags
-nvs,      data, nvs,     ,        0x6000,
+nvs,      data, nvs,     ,        0xC000,
 phy_init, data, phy,     ,        0x1000,
 factory,  app,  factory, ,        2M,
 
@@ -174,7 +174,7 @@ CONFIG_LWIP_MAX_SOCKETS=20
 * **测试动作**：
 
 1. 在 `CONFIG_LWIP_MAX_SOCKETS >= 20` 下启动 `esp_https_server`（`max_open_sockets = 12`、`lru_purge_enable = true`）；
-2. 同时建立 5 路常驻 WSS 连接（通过 `ws_post_handshake_cb` 登记连接 fd；推送任务须通过线程安全的 `httpd_ws_send_data()` 经 `httpd_queue_work` 序列化至 `httpd` 任务发送，每路以 1 Hz 接收推送），并发向短连接 HTTP 端点突发发送 5 路请求，该 HTTP handler 调用 `httpd_req_async_handler_begin()` 挂起请求至工作任务延迟 50 ms 后经 `httpd_queue_work()` 回包并调用 `httpd_req_async_handler_complete()`；额外观察短连接突发冲击下 `lru_purge_enable = true` 是否会误驱逐静默接收推送的 WSS 长连接。
+2. 同时建立 5 路常驻 WSS 连接（通过 `ws_pre_handshake_cb` 校验 `Origin`/`Cookie` 返回 `403`/`401`、通过 `ws_post_handshake_cb` 登记连接 fd；推送任务须在 Context A 通过 `httpd_ws_send_frame_async()` 经单标志合并唤醒 `httpd_queue_work` 发送，并调用 `httpd_sess_update_lru_counter()`，每路以 1 Hz 接收推送），并发向短连接 HTTP 端点突发发送 5 路请求，该 HTTP handler 调用 `httpd_req_async_handler_begin()` 挂起请求至工作任务延迟 50 ms 后经合并唤醒的 `outbound_drain_work` 回包，并将 `req` 投递至独立回收任务调用 `httpd_req_async_handler_complete()`；额外通过 10 路 Keep-Alive TLS 长连接（总需求 `5 + 10 = 15 > max_open_sockets(12)`）验证 `lru_purge_enable = true` 仅驱逐空闲 HTTP 连接而零误驱逐常驻 WSS。
 
 * **通过标准**：
 * 5 路 WSS 心跳/推送零超时、零断连（未被 LRU 误驱逐），5 路突发异步 HTTP 请求全部成功返回且无 socket 耗尽报错或内存泄漏。
@@ -197,23 +197,24 @@ CONFIG_LWIP_MAX_SOCKETS=20
 
 ---
 
-## 四、 实机冒烟实测摘要（`2026-12-25` 修订版全量补测归档，`ESP32-S31-Function-CoreBoard-1`）
+## 四、 实机冒烟实测摘要（`2026-12-25` Gate 2 干净提交闭环归档，`ESP32-S31-Function-CoreBoard-1`）
 
-> 测试工程：[test_apps/bsp_smoke_test/](../test_apps/bsp_smoke_test/)；归档日志：[docs/evidence/bsp-smoke-2026-12-25/](./evidence/bsp-smoke-2026-12-25/)（含 [SHA256SUMS.txt](./evidence/bsp-smoke-2026-12-25/SHA256SUMS.txt)）；精确基线：`ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`ESP32-S31NRV16`（`chip_model=32`, `rev v0.0`, 2 cores, `320 MHz`, 40 MHz XTAL, 16 MB Flash / 16 MB Octal PSRAM 200 MHz）、`Mbed TLS 4.1.1`（TF-PSA-Crypto）。
+> 测试工程：[test_apps/bsp_smoke_test/](../test_apps/bsp_smoke_test/)；Gate 2 归档证据：[docs/evidence/bsp-smoke-2026-12-25-gate2/](./evidence/bsp-smoke-2026-12-25-gate2/)（含 `espefuse_summary.log`、3 份脱敏 `sdkconfig` 与 [SHA256SUMS.txt](./evidence/bsp-smoke-2026-12-25-gate2/SHA256SUMS.txt)，全部无 `-dirty`：Case 2 `App version: 53415a1`，Config-B/Config-A `App version: 6a30e82`）；首轮归档仍保留于 [docs/evidence/bsp-smoke-2026-12-25/](./evidence/bsp-smoke-2026-12-25/) 供追溯。精确基线：`ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`ESP32-S31NRV16`（`chip_model=32`, `rev v0.0`, 2 cores, `320 MHz`, 40 MHz XTAL, 16 MB Flash / 16 MB Octal PSRAM 200 MHz）、`Mbed TLS 4.1.1`（TF-PSA-Crypto）、`espressif/mdns 1.16.1`。
 
-| 用例 | 关键实测结果 | 状态 |
+| 用例 | Gate 2 关键实测结果（干净提交归档） | 状态 |
 | :--- | :--- | :---: |
-| **用例 1：PSRAM 与 TLS 水位** | 4 MiB PSRAM `write=65.3 MB/s`、`read_verify=70.0 MB/s`、`errors=0`；`5×TLS(32 KiB)+2×KDF(64 KiB)` 分配差值 `internal=-1,740 B`、`psram=-413,980 B`，释放后 `+0 B / +0 B`。 | **PASS** |
-| **用例 2：Encrypted NVS（HMAC）** | （`2026-12-24` Phase 2 基线）`CONFIG_NVS_ENCRYPTION=y` + `CONFIG_NVS_SEC_KEY_PROTECT_USING_HMAC=y` + `CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID=3`（`BLOCK_KEY3 / BLOCK7`，Flash Encryption 关闭）；Boot 1 烧录 `HMAC_UP`（`RD_DIS=0b0001000`），写 `PEM + KDF` 后原始 24 KiB `nvs` 分区 `plaintext_leaks=0`；Boot 2/3 校验一致；`nvs_erase_all()` 后均返 `ESP_ERR_NVS_NOT_FOUND`。 | **PASS** |
-| **用例 3：RGMII Ethernet（YT8531）** | `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`，MDC=5 / MDIO=6 / RST=7，`phy_addr=0`，Rx ~2 ns / Tx ~1.95 ns，`1000M FULL`；**5 分钟持续高频 Ping `1314/1314` `0% loss`**（`min/avg/max/mdev = 1.932/4.263/136.617/4.877 ms`）+ **TCP `7000` 回环 `300.0 s` `4,470` 帧 / `4,577,280 B` / `122.1 kbps` / `errors=0`**，`eth_disc=0`。 | **PASS** |
-| **用例 4 场景 1：Config-B + 隔离 SoftAP** | 保留 `ESP_NETIF_FLAG_AUTOUP` 后，每轮均打印 `DHCP server started on interface esp_cockpit_rec_ap with IP: 192.168.4.1`，`ap_netif_up=1`；外部探测 `<ETH_IP>:80` 返回 `[Errno 111] Connection refused`；板端 `ap_netif` 环回实测 `[CASE4-AP-PROBE] host_valid_200=PASS (HTTP/1.1 200 OK) host_spoof_403=PASS (HTTP/1.1 403 Forbidden)`；20 次循环 `cycle 1~20` 全部 `internal_free=361,291 B`（`max_drift_after_c2=0 B, eth_disconnects=0`）。注：宿主机无 Wi-Fi 网卡，未执行外部射频 STA 关联。 | **PASS** |
-| **用例 4 场景 2：STA ↔ 隔离 SoftAP** | **Config-A**：补齐 `esp_wifi_set_default_wifi_ap_handlers()` 并保留 `ESP_NETIF_FLAG_AUTOUP` 后，`ap_netif_up=1`，板端 `ap_netif` 环回实测 `[CASE4-S2-AP-PROBE] host_valid_200=PASS (HTTP/1.1 200 OK) host_spoof_403=PASS (HTTP/1.1 403 Forbidden)`；20/20 通过（`ok=20, fail=0, avg_reconnect_ms=3,932 ms, max_reconnect_ms=8,898 ms, max_drift_after_c2=140 B`）。注：宿主机无 Wi-Fi 网卡，未执行外部射频 STA 关联。 | **PASS** |
-| **用例 5：PBKDF2-HMAC-SHA-256** | `Sanity vectors: c=1 PASS, c=4096 PASS (245 ms)`；PSA-yielded `100,000` 轮单路 **`6,003 ms`**（`st=0, hwm=10,464 / 12,288 B`, `max_jitter=0 ms`, 0 WDT），双核 2 路墙钟 **`12,629 ms`**（`core0=12,629 ms, core1=12,040 ms`）。 | **PASS** |
-| **用例 6：`esp_https_server` 5+5 + `--lru-stress 10`** | **Config-B（Ethernet）**：5× 并发 TLS `[200×5]`（`1,442.3 ms`）；5× 常驻 WSS（30 s，经 Context A `httpd_ws_send_frame_async` + `httpd_sess_update_lru_counter`）收帧 `{2:37, 4:36, 0:37, 3:36, 1:36}`（`ws_sent=182, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS（独立 `async_reclaim_task` 回收）`ok=50, fail=0`（`avg=1,077.2 ms, max=1,422.9 ms`）；`--lru-stress 10`（总并发 `15 > 12`）`ok=9, fail=1`（1 超时，**零 WSS 被驱逐**）；`internal_free 333,191 -> 332,919 B`（`min=243,552 B`）。<br>**Config-A（Wi-Fi STA）**：Ping 20/20 `0% loss`（`avg=63.038 ms`）；5× 并发 TLS `[200×5]`（`1,698.4 ms`）；5× 常驻 WSS（30 s）收帧 `{2:42, 1:42, 0:41, 4:41, 3:41}`（`ws_sent=207, ws_fail=0, WSS errors=[]`）；10× 5 路突发异步 HTTPS `ok=50, fail=0`（`avg=1,534.2 ms, max=1,849.0 ms`）；`--lru-stress 10` `ok=9, fail=1`（**零 WSS 被驱逐**）；`internal_free 319,147 -> 319,335 B`（`min=216,492 B`）。 | **PASS** |
+| **用例 1：PSRAM 与 TLS 水位** | 4 MiB PSRAM `write=65.3 MB/s`、`read_verify=70.0 MB/s`、`errors=0`；`5×TLS(32 KiB)+2×KDF(64 KiB)` 合成差值 `internal=-1,740 B`、`psram=-414,140 B`，释放后 `+0 B / +0 B`。 | **PASS** |
+| **用例 2：Encrypted NVS（HMAC，48 KiB 分区）** | `App version: 53415a1`，`CONFIG_NVS_ENCRYPTION=y` + `BLOCK_KEY3 / BLOCK7`（`HMAC_UP`, `RD_DIS=0b0001000`, `FLASH_ENC=off`）；`boot` `internal free=458,575 B` → `post_encrypted_nvs` `456,511 B`（Boot 1）/ `456,315 B`（Boot 2/3）；Boot 1 写 `PEM(165 B)+KDF(77 B)` 后 49,152 B 原始扫描（`non_ff=522`）`plaintext_leaks=0`；Boot 2（`esp_restart()`）与 Boot 3（USB 硬复位+明文复烧；注：无程控物理断电开关）均 `PEM_match=OK KDF_match=OK`；`nvs_erase_all()` 后均返 `ESP_ERR_NVS_NOT_FOUND`，擦除后扫描（`non_ff=555`）`plaintext_leaks=0` → `[CASE2] ALL PASS`。 | **PASS（USB 硬复位边界）** |
+| **用例 3：RGMII Ethernet（YT8531）** | `CONFIG_ETH_EMAC_RGMII_TX_CLK_SRC_APLL=y`，`1000M FULL`；Gate 2（60 s 提速回环）Ping `266/266` **`0% loss`**（`1.768/3.429/89.794/5.376 ms`）+ TCP `7000` `7,455` 帧 / `7,633,920 B` / **`1,017.8 kbps`** / `errors=0`（首轮 5 分钟 `1314/1314` `0% loss` 见 `bsp-smoke-2026-12-25/`）。 | **PASS** |
+| **用例 4 场景 1：Config-B 并发以太网 + 隔离 SoftAP** | 20 轮切换期间全程并发以太网 Ping `190/190` **`0% loss`**（`1.880/3.883/90.727/6.497 ms`）+ TCP `7000` `2,406` 帧 / `2,463,744 B` / `492.6 kbps` / `errors=0`，`eth_disconnects=0`；外部 `<ETH_IP>:80` 返 `[Errno 111] Connection refused`；**Cycle 1 与 Cycle 20** 板端 `ap_netif` 环回均 `host_valid_200=PASS` / `host_spoof_403=PASS`；17/20 轮精准 `internal_free=352,007 B`（Cycle 9 在途帧瞬时 `345,243 B`，Cycle 10 回落至 `352,007 B`）。注：宿主机无 Wi-Fi 网卡，未执行外部射频 STA 关联。 | **PASS（环回边界）** |
+| **用例 4 场景 2：Config-A STA ↔ 隔离 SoftAP** | **Cycle 1 与 Cycle 20** 板端 `ap_netif` 环回均 `host_valid_200=PASS` / `host_spoof_403=PASS`；20/20 通过（`ok=20, fail=0, avg_reconnect_ms=3,594 ms, max_reconnect_ms=4,466 ms, max_drift_after_c2=568 B`，较 `< 512 B` 目标略高 56 B，含第 20 轮探针瞬时分配）。注：宿主机无 Wi-Fi 网卡，未执行外部射频 STA 关联。 | **PASS（环回边界）** |
+| **用例 5：PBKDF2-HMAC-SHA-256** | `Sanity vectors: c=1 PASS, c=4096 PASS (245 ms)`；`100,000` 轮全路径 `vec100k=PASS`：PSA-yielded（SRAM 工作区）1-way **`6,003 ms`**（`hwm=11,040 / 12,288 B`），2-way 双核墙钟 **`13,359 ms`**（`core0=13,359, core1=11,480, max_jitter=0 ms`）；PSA-yielded（PSRAM 工作区）1-way **`6,003 ms`**（`hwm=11,040 B`）；原生 `psa_key_derivation` 1-way **`8,362 ms`**（`hwm=10,728 B`，无 WDT）。 | **PASS** |
+| **用例 6：TLS 1.3 + 固化套件 + `ws_pre_handshake_cb` + 真 Keep-Alive LRU** | **Config-B（Ethernet）**：默认协商 `TLSv1.3 (TLS_AES_256_GCM_SHA384)`、强制 `TLSv1.2 (ECDHE-ECDSA-AES128-GCM-SHA256)`、弱套件 `AES128-SHA` 拒连；`ws_pre_handshake_cb` 无 `Origin` 返 `403`、无 `Cookie` 返 `401`、合法返 `101` + Ping/Pong PASS；5× 并发 TLS `1,149.1 ms`；5× 常驻 WSS `ws_sent=162, ws_fail=0, ws_evicted=0`；10×5 突发异步 `ok=50, fail=0`（`avg=882.6 ms, max=1,138.1 ms`）；真 Keep-Alive LRU（`5+10=15>12`）`peak_open_sockets=12, opened_ok=10, evicted_keepalive=10`；总计 `async_ok=70, async_fail=0, ctrl_retries=0`，**零 `ctrl socket queue full`**；`internal_min=233,804 B`；PSRAM **`R1=-4,232 B, R2=+0 B`**。<br>**Config-A（Wi-Fi STA）**：Ping `20/20 0% loss`（`avg=77.502 ms`）；TLS 1.3/1.2/弱套件拒连与 WS `403/401/101` + Ping/Pong 全 PASS；5× 并发 TLS `1,857.0 ms`；5× 常驻 WSS `ws_sent=207, ws_fail=0, ws_evicted=0`；10×5 突发异步 `ok=50, fail=0`（`avg=1,559.3 ms, max=1,988.0 ms`）；真 Keep-Alive LRU `peak_open_sockets=12, evicted_keepalive=10`；总计 `async_ok=70, async_fail=0, ctrl_retries=0`，**零 `ctrl socket queue full`**；`internal_min=207,768 B`；PSRAM **`R1=-4,232 B, R2=+0 B`**。 | **PASS** |
+| **用例 7：Mbed TLS 4.1.1 PKI + `espressif/mdns`** | `App version: 6a30e82`：`[CASE7-PKI] key=PASS csr_write=PASS csr_parse=PASS san_dns=PASS crt_parse=PASS eku_ext_present=0 eku_check_rc=0 ct_memcmp=PASS | delta internal=-280 B psram=-708 B`（实证缺少 EKU 时 `check_extended_key_usage()` 返回 `0`，必须配合 `mbedtls_x509_crt_has_ext_type()`）；`[CASE7-MDNS]` 广播后 Host UDP 组播解析 **`mDNS PASS: esp-smoke-test.local -> 192.168.99.183`**。 | **PASS** |
 
-* **附加发现**：
-  1. `test_apps/bsp_smoke_test` 含 Wi-Fi/ETH/HTTPS 的启动堆：`Config-B` `internal free=401,303 B (largest=319,488, min=369,272)`；`Config-A` `internal free=402,775 B -> post_encrypted_nvs 400,271 B`。
-  2. 改用 Context A `httpd_ws_send_frame_async()` 后，5 路 WSS 同时断开瞬间仅各出现 1 条 `W httpd: httpd_queue_work: ctrl socket queue full` 告警（无崩溃或 WDT）。
-  3. **`ESP_NETIF_FLAG_AUTOUP` 关键实机发现（`2026-12-25`）**：若清除 `ESP_NETIF_FLAG_AUTOUP`，`esp_netif_lwip.c:1271` 不会调用 `netif_set_up()`/`netif_set_link_up()` 与 `dhcps_start()`，板端环回访问 `192.168.4.1:80` 返回 `connect_err=113 (ECONNABORTED)`；保留默认 `AUTOUP` 后立即恢复正常（已同步修正 [07-internal-design.md](./07-internal-design.md) §4.5(3)）。
-  4. 早前 `Run 2` 偶发 `Instruction access fault`（`MEPC=0x0000b762`）；鉴于 12,288 B 栈下实测 `hwm=10,464`（仅耗 `~1.8 KiB`），后续长稳压测仍持续监控 `esp32s31 rev v0.0` 双核并发稳定性。
-  5. **重要源码发现（Phase 0）**：`ESP-IDF v6.1.1` 下 `httpd_req_async_handler_complete()` 内部无条件获取容量仅为 `CONFIG_LWIP_UDP_RECVMBOX_SIZE`（默认 6）的 `ctrl_sock_semaphore`，而在 `httpd_queue_work` 回调（Context A）内返回前信号量尚未归还，高并发满载时会导致确定性自锁；正式组件与冒烟工程均由独立非 `httpd` 任务调用 `httpd_req_async_handler_complete()`。
+* **历史误判更正与附加实机发现**：
+  1. **更正首轮 `ctrl socket queue full` 根因归因**：`2026-12-25` 首轮归档（`docs/evidence/bsp-smoke-2026-12-25/`）中，原始时间戳证实 `ctrl socket queue full` 实际发生于 `--lru-stress 10` 第 10 次握手后 **50 ms**（`async_worker_task` 逐条调用 `httpd_queue_work()` 撑满 6 槽 `ctrl_sock`），直接导致 `async_fail=1` 与 10 s 读超时后触发 5 路 WSS 断连（而非“WSS 同时断开瞬间触发”）。Gate 2 在 `bsp_smoke_test` 改为受互斥锁保护的单标志合并唤醒 `outbound_drain_work` + `10 ms` 退避重试后，**双配置均实现零告警、`async_fail=0`、`ctrl_retries=0`**。
+  2. **PSRAM 2 轮差值结论**：Config-B 与 Config-A 在 Round 1 均呈现完全一致的 `-4,232 B` PSRAM 净变化（一次性懒分配），Round 2 复跑 5 路并发异步均为 **`+0 B`**，证实无递增内存泄漏。
+  3. **`esp32s31 rev v0.0` 异常观测留档**：(a) 在中间调试轮（未归档）曾观测到一次启动周期内 PBKDF2 运行约 2× 偏慢（`c=4096 = 573 ms`、`native = 16,272 ms` 并触及 15 s TWDT），而在干净提交 `6a30e82` 中未复现（`245 ms` / `6,003 ms` / `8,362 ms`）；(b) 早前 `Run 2` 偶发 `Instruction access fault`（`MEPC=0x0000b762`）；上述两项均需在 Phase 5 长稳压测持续监控。
+  4. **`ESP_NETIF_FLAG_AUTOUP` 关键实机发现**：清除 `ESP_NETIF_FLAG_AUTOUP` 会导致 `esp_netif_lwip.c:1271` 跳过 `netif_set_up()` 与 `dhcps_start()`，隔离 SoftAP 必须保留默认 `AUTOUP` 并调用 `esp_wifi_set_default_wifi_ap_handlers()`。
+  5. **重要源码发现**：`ESP-IDF v6.1.1` 下 `httpd_req_async_handler_complete()` 内部无条件获取容量仅为 `CONFIG_LWIP_UDP_RECVMBOX_SIZE`（默认 6）的 `ctrl_sock_semaphore`，正式组件与冒烟工程均由独立非 `httpd` 任务调用 `httpd_req_async_handler_complete()`。

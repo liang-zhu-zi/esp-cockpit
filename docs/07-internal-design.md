@@ -288,16 +288,15 @@ if (inst->has_bind_if) {
 
 ### 5.2 PBKDF2-HMAC-SHA-256（PSA-yielded）实机校准与敏感缓冲零化
 
-基于 `ESP32-S31NRV16 @ 320 MHz`、`CONFIG_MBEDTLS_HARDWARE_SHA=y`、`Mbed TLS 4.1.1` 实测：
+基于 `ESP32-S31NRV16 @ 320 MHz`、`CONFIG_MBEDTLS_HARDWARE_SHA=y`、`Mbed TLS 4.1.1` Gate 2 干净提交 `6a30e82` 实测（原始证据见 [config_b_eth_serial.log](./evidence/bsp-smoke-2026-12-25-gate2/config_b_eth_serial.log)）：
 
 | 实现方式 | 迭代轮数 | 单路耗时 | 2 路并发墙钟 | 备注 |
 | :--- | :---: | :---: | :---: | :--- |
-| 原生 `psa_key_derivation` | `100,000` | `8,400 ms` | `16,876 ms` | 单核忙等，高轮次饿死 `IDLE0` |
-| 原生 `psa_key_derivation` | `150,000` | `12,605 ms` | `25,387 ms` | 触发 `task_wdt` |
-| 原生 `psa_key_derivation` | `200,000` | `16,909 ms` | `33,762 ms` | 触发 `task_wdt` |
-| **PSA-yielded（冻结选型）** | **`100,000`** | **`6,003 ms`** | **`12,629 ms`** | 每 2,000 轮 `vTaskDelay(1)` + `kdf_cancel` 检查，`hwm=10,464 / 12,288 B`，`max_jitter=0 ms`，零 WDT |
+| 原生 `psa_key_derivation` | `100,000` | `8,362 ms` | — | `vec100k=PASS`，`hwm=10,728 / 12,288 B`；单核忙等不让出 `IDLE0`，更高轮次或系统负载抖动易触及 15 s `task_wdt` |
+| PSA-yielded（PSRAM 工作区） | `100,000` | `6,003 ms` | — | `vec100k=PASS`，`hwm=11,040 / 12,288 B`（~576 B 热工作区驻留 L1 D-cache，与 SRAM 同速） |
+| **PSA-yielded（SRAM 工作区，冻结选型）** | **`100,000`** | **`6,003 ms`** | **`13,359 ms`** | `vec100k=PASS`，每 2,000 轮 `vTaskDelay(1)` + `kdf_cancel` 检查，`hwm=11,040 / 12,288 B`，`max_jitter=0 ms`，零 WDT |
 
-* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（注：双核 2 路并发实测 `12,629 ms` 超过常见 10 s 客户端超时，通用 WebUI 认证请求须设置 `>= 25 s` 客户端超时，且 Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
+* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（注：双核 2 路并发实测 `13,359 ms` 超过常见 10 s 客户端超时，通用 WebUI 认证请求须设置 `>= 25 s` 客户端超时，且 Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
 * **强制清零清单**：`key_block`、`ipad`、`opad`、`inner_in`、`outer_in`、`u`、`t`、明文密码缓冲、PEM/DER 私钥缓冲、`psa_destroy_key()` 句柄与 `ECWP` 栈上小写折叠缓冲（`<= 128 B`）使用完毕（含取消/出错路径）均**必须**立即调用 `mbedtls_platform_zeroize()`。
 
 ### 5.3 `ECWP` v1 离线弱密码拒绝表（字节序已明确 + 参考测试向量）
@@ -350,7 +349,7 @@ if (inst->has_bind_if) {
   3. 更新 `cert_meta.active_slot = target`、`generation++`、重算 CRC32，执行第 2 次 `nvs_commit()`（**若此处掉电，NVS 页事务回滚保证旧槽位或新槽位之一完整**）；
   4. 擦除 `pend_key` 并执行第 3 次 `nvs_commit()`（启动时若发现 `pend_key` 与当前活动槽位公钥完全一致，自动清理残留 `pend_key`）。
 * **审计环形区双键写入与断电自愈（保障 `FI-05`）**：每次追加严格遵循“**先写槽位 `aud_NNNN` → 更新并提交 `aud_meta`**”；启动加载时扫描全部 `aud_0000..aud_NNNN` 有效 CRC 槽位，若发现 `aud_meta` 损坏或存在 `slot.seq >= aud_meta.next_seq` 的合法槽位，则自动自愈重建 `next_seq = max_seq + 1` 与 `head_idx`。
-* **24 KiB NVS 分区容量核算**：默认 `AUDIT_RING_CAPACITY = 64` 槽约占 `64 × ~96 B ≈ 6 KiB`（含 NVS 页元数据开销），叠加 `kdf_cred` + 双槽证书/私钥 + `pend_key` 共约 `14~18 KiB`，在 `24 KiB` 默认 `nvs` 分区可运行但裕量偏紧；**若产品将 `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY` 调大超过 `128`，必须在分区表中扩容 `nvs`（建议 `>= 64 KiB`）**。
+* **NVS 分区容量核算**：默认 `AUDIT_RING_CAPACITY = 64` 槽约占 `64 × ~96 B ≈ 6 KiB`（含 NVS 页元数据开销），叠加 `kdf_cred` + 双槽证书/私钥 + `pend_key` 共约 `14~18 KiB`，与 Wi-Fi/PHY 共用 `24 KiB` 分区裕量偏紧；**Gate 2 已验证 `48 KiB`（`0xC000`），生产部署建议 `>= 48 KiB`（推荐 `64 KiB`）；若 `CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY > 128`，必须在分区表中进一步扩容**。
 * **`factory_reset()` 掉电安全顺序（保障 `FI-05`）**：持 `L1 maintenance_lock` → 第 1 步写 `rst_pend = 1` 并**立即擦除 `kdf_cred` + `nvs_commit()`**（确保任意后续断电都不会残留管理员凭据）→ 第 2 步擦除 `pend_key` 与全部 `aud_*`/`aud_meta` 并写入首条 `"factory_reset"` + `nvs_commit()` → 第 3 步删除 `rst_pend` + `nvs_commit()`；开机若检测到 `rst_pend == 1` 自动续做清理。保留 `cert_meta`、`cert_a/b`、`key_a/b` → 清空全部 RAM 会话并以 `4401` 断开全部 WSS。
 
 ### 5.5 Mbed TLS 4.1.1（TF-PSA-Crypto）PKI 完整调用链
@@ -363,7 +362,7 @@ if (inst->has_bind_if) {
    * 解析 `ca_bundle_pem` 与输入 `cert_pem`（验证 NUL 结尾与完整链，严格要求 `mbedtls_x509_crt_parse() == 0`——不可仅判 `< 0`，因尾部证书失败返回正整数）；
    * 调用 `mbedtls_x509_crt_verify()` 并挂接自定义 `verify_cb`：当 `trusted_utc == false` 时，仅屏蔽 `MBEDTLS_X509_BADCERT_EXPIRED | MBEDTLS_X509_BADCERT_FUTURE`，其余错误（签名失败、不可信根、用途不符）一律拒接（但仍独立校验 `valid_to > valid_from`）；
    * **严格 DNS SAN 校验**（遍历 `subject_alt_names`，匹配 `device_hostname` 大小写不敏感，**禁止回退到 CN**）；
-   * 校验非 CA 叶证书及 `ServerAuth` EKU：因 Mbed TLS 4.1.1 的 `mbedtls_x509_crt_check_extended_key_usage()` 在证书**缺少 EKU 扩展**时仍返回 `0`（`x509_crt.c:1964-1967`），**必须**额外校验 `(leaf.ext_types & MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) != 0` 后再调用该函数检查 `MBEDTLS_OID_SERVER_AUTH`；
+   * 校验非 CA 叶证书及 `ServerAuth` EKU：因 Mbed TLS 4.1.1 的 `mbedtls_x509_crt_check_extended_key_usage()` 在证书**缺少 EKU 扩展**时仍返回 `0`（`x509_crt.c:1964-1967`，已在 Gate 2 `CASE7-PKI` 实机实证 `eku_ext_present=0 eku_check_rc=0`），**必须**先调用公开辅助函数 `mbedtls_x509_crt_has_ext_type(&leaf, MBEDTLS_X509_EXT_EXTENDED_KEY_USAGE) != 0` 后再调用该函数检查 `MBEDTLS_OID_SERVER_AUTH`；
    * 从 `pend_key` 提取公钥并与叶证书公钥逐字节比对（必须为 `SECP_R1` 256 位一致公钥）。
 
 ---
@@ -496,7 +495,7 @@ typedef struct esp_cockpit {
 
 ## 7. 完整 SRAM / PSRAM 内存预算与 `cJSON` 碎片化策略
 
-基于 `ESP32-S31NRV16`（16 MB Flash / 16 MB Octal PSRAM，`BLOCK_KEY3` HMAC Encrypted NVS）`2026-12-25` 归档冒烟基准（含 `--lru-stress 10`，`Config-B` Case 6 `internal_min=243,552 B`、`Config-A` `internal_min=216,492 B`；注：Case 6 结束后观察到 `-1,420 B` PSRAM 净减少，列入 Gate 2 排查）：
+基于 `ESP32-S31NRV16`（16 MB Flash / 16 MB Octal PSRAM，`BLOCK_KEY3` HMAC Encrypted NVS，`48 KiB` 分区）`2026-12-25` Gate 2 干净提交 `6a30e82` 归档冒烟基准（含 TLS 1.3 + `espressif/mdns` + 真 Keep-Alive LRU，`Config-B` `internal_min=233,804 B`、`Config-A` `internal_min=207,768 B`；PSRAM 2 轮差值实证 `R1=-4,232 B` 一次性懒分配、`R2=+0 B` 零泄漏）：
 
 | 模块 / 缓冲 / 任务 | 内存池 | 预算估算 | 说明与分配策略 |
 | :--- | :--- | :---: | :--- |
@@ -526,3 +525,4 @@ typedef struct esp_cockpit {
 * **2026-12-25（Phase 0.5 Gate 1 深度闭环并重新冻结）**：
   * **修复 5 项 Blocker**：Context D 唯一生命周期执行者与主动泵排空循环消除 `CMD_RELOAD_TLS` 自死锁（B-1）和 `stop()` 竞态/UAF（B-2）；补齐端口 80 延迟关窗与任务同步 Join；引入 `(fd, conn_gen)` 防 LwIP FD 复用串包（B-3）；引入 `cred_gen` 与 KDF 后 `L2->L3->L7` 二次原子复核防 TOCTOU（B-4）；新增 §2.1 平台抽象与分层测试接缝、补齐 `FI-04` 埋点与 FI 线程安全（B-5）。
   * **修复 7 项 Major 及 6 项 Minor**：拆分 `outbound_resp_queue`/`notify_queue` + 每连接控制位、将 `outbound_drain_scheduled` 纳入 `L6`、`L6` 弹出后释放再拿 `L4` 归还背压字节、发 `4401`/`1012` 后真关 socket、`send_wait_timeout=2` 与 `L1` 保底释放；`cJSON` 原始切片 `strtoll()` 预扫绑定表、`isfinite()` 与孤立代理项校验；`aud_meta` 加 `magic/version/crc32` 与断电自愈、`factory_reset()` `rst_pend`；按 10 路 TLS 与 `cJSON` Internal SRAM 修正 §7 内存预算；同步 `initial_cert_pem`/`initial_key_pem` 双 `NULL`；补齐订阅 per-sub `pending_paths` 延迟唤醒、`change_seq`、`ext_types` EKU 检查、`memcpy()` 防未对齐读取、`12,629 ms` 笔误及 §6.0 6 大子模块核心结构体骨架。
+* **2026-12-25（Gate 2 实机证据同步）**：移除无归档证据的原生 PBKDF2 `150k/200k` 行，同步干净提交 `6a30e82` 实测表（原生 `100k = 8,362 ms`，PSA-yielded `SRAM/PSRAM 100k = 6,003 ms`，2 路 `13,359 ms`）；将 NVS 容量建议更新为 `>= 48 KiB`（推荐 `64 KiB`）；将 `ext_types` 改为公开辅助函数 `mbedtls_x509_crt_has_ext_type()`；同步 TLS 1.3 + `mdns` + Keep-Alive LRU 实测水位与 PSRAM `R1=-4,232 B / R2=+0 B` 结论。

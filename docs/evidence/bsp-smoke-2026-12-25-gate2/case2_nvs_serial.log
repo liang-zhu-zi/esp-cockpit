@@ -1,0 +1,137 @@
+I (829) BSP-SMOKE: === PHASE 0: Hardware & IDF Baseline ===
+I (839) BSP-SMOKE: IDF=v6.1.1 chip_model=32 cores=2 rev=0.0
+I (839) BSP-SMOKE: Flash=16777216 bytes (16 MB), PSRAM=16777216 bytes (16 MB)
+I (849) BSP-SMOKE: eFuse burn policy: PHASE 2 HMAC Encrypted NVS (KEY_ID=3, FLASH_ENC=off)
+I (859) BSP-SMOKE: [HEAP:boot] internal free=458575 largest=376832 min=426544 | psram free=16773220 largest=16515072
+I (869) BSP-SMOKE: === CASE 2: Encrypted NVS (HMAC, BLOCK_KEY3) ===
+I (889) nvs: NVS partition "nvs" is encrypted.
+I (889) BSP-SMOKE: [CASE2] nvs_flash_init() returned: 0x0 (ESP_OK)
+I (889) BSP-SMOKE: [HEAP:post_encrypted_nvs] internal free=456511 largest=376832 min=423964 | psram free=16773220 largest=16515072
+I (929) BSP-SMOKE: [CASE2] BOOT1: wrote PEM (165 B) + KDF (77 B), raw NVS scan (49152 B, non_ff=522): plaintext_leaks=0
+I (929) BSP-SMOKE: [CASE2] BOOT1 triggering esp_restart() in 500 ms...
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f004c32
+Core1 Saved PC:0x2f004d70
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x1530
+load:0x2f06a2b0,len:0xc4c
+load:0x2f06cfb0,len:0x2fe8
+entry 0x2f06a2ba
+I (27) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (27) boot: compile time Dec 25 2026 04:32:06
+I (29) boot: chip revision: v0.0
+I (29) boot.esp32s31: SPI Speed      : 80MHz
+I (31) boot.esp32s31: SPI Mode       : DIO
+I (35) boot.esp32s31: SPI Flash Size : 16MB
+I (39) boot: Partition Table:
+I (41) boot: ## Label            Usage          Type ST Offset   Length
+I (48) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (54) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (61) boot:  2 factory          factory app      00 00 00020000 00200000
+I (69) esp_image: segment 0: paddr=00020020 vaddr=40020020 size=0c4a0h ( 50336) map
+I (84) esp_image: segment 1: paddr=0002c4c8 vaddr=2f000000 size=03b50h ( 15184) load
+I (90) esp_image: segment 2: paddr=00030020 vaddr=40000020 size=1cda0h (118176) map
+I (111) esp_image: segment 3: paddr=0004cdc8 vaddr=2f003b50 size=09cd0h ( 40144) load
+I (120) esp_image: segment 4: paddr=00056aa0 vaddr=2f00d880 size=02ea8h ( 11944) load
+I (128) boot: Loaded app from partition at offset 0x20000
+I (135) oct_psram: vendor id    : 0x0d (AP)
+I (135) oct_psram: Latency      : 0x01 (Fixed)
+I (136) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (136) oct_psram: dev id       : 0x03 (generation 4)
+I (141) oct_psram: density      : 0x05 (128 Mbit)
+I (145) oct_psram: good-die     : 0x06 (Pass)
+I (149) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (154) oct_psram: BurstType    : 0x00 ( Wrap)
+I (158) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (163) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (167) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (172) oct_psram: DriveStrength: 0x00 (1/1)
+I (176) MSPI Timing: Enter psram timing tuning
+I (330) esp_psram: Found 16MB PSRAM device
+I (330) esp_psram: Speed: 200MHz
+I (331) oct_psram: psram CS IO is dedicated
+I (331) cpu_start: Multicore app
+I (695) esp_psram: SPI SRAM memory test OK
+I (703) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (704) cpu_start: Pro cpu start user code
+I (704) cpu_start: cpu freq: 320000000 Hz
+I (706) app_init: Application information:
+I (709) app_init: Project name:     bsp_smoke_test
+I (714) app_init: App version:      53415a1
+I (718) app_init: Compile time:     Dec 25 2026 04:46:51
+I (723) app_init: ELF file SHA256:  d7782d8e3...
+I (727) app_init: ESP-IDF:          v6.1.1
+I (731) efuse_init: Min chip rev:     v0.0
+I (735) efuse_init: Max chip rev:     v0.99 
+I (739) efuse_init: Chip rev:         v0.0
+I (743) heap_init: Initializing. RAM available for dynamic allocation:
+I (749) heap_init: At 2F012360 len 00068C50 (419 KiB): RAM
+I (754) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (759) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (765) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (772) spi_flash: detected chip: generic
+I (775) spi_flash: flash io: dio
+I (778) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (784) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (791) oct_psram: psram CS IO is dedicated
+I (795) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (810) main_task: Started on CPU0
+I (810) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (820) main_task: Calling app_main()
+I (820) BSP-SMOKE: === PHASE 0: Hardware & IDF Baseline ===
+I (830) BSP-SMOKE: IDF=v6.1.1 chip_model=32 cores=2 rev=0.0
+I (830) BSP-SMOKE: Flash=16777216 bytes (16 MB), PSRAM=16777216 bytes (16 MB)
+I (840) BSP-SMOKE: eFuse burn policy: PHASE 2 HMAC Encrypted NVS (KEY_ID=3, FLASH_ENC=off)
+I (850) BSP-SMOKE: [HEAP:boot] internal free=458575 largest=376832 min=426544 | psram free=16773220 largest=16515072
+I (860) BSP-SMOKE: === CASE 2: Encrypted NVS (HMAC, BLOCK_KEY3) ===
+I (880) nvs: NVS partition "nvs" is encrypted.
+I (880) BSP-SMOKE: [CASE2] nvs_flash_init() returned: 0x0 (ESP_OK)
+I (880) BSP-SMOKE: [HEAP:post_encrypted_nvs] internal free=456315 largest=376832 min=423832 | psram free=16773220 largest=16515072
+I (890) BSP-SMOKE: [CASE2] BOOT2 (post-esp_restart): PEM_match=OK KDF_match=OK
+I (910) BSP-SMOKE: [CASE2-READY-FOR-REFLASH]
+I (910) main_task: Returned from app_main()
+
+=== CAPTURE APPEND (2026-12-25T04:48:24Z) ===
+I (700) esp_psram: SPI SRAM memory test OK
+I (708) cpu_start: GPIO 59 and 58 are used as console UART I/O pins
+I (709) cpu_start: Pro cpu start user code
+I (709) cpu_start: cpu freq: 320000000 Hz
+I (711) app_init: Application information:
+I (714) app_init: Project name:     bsp_smoke_test
+I (719) app_init: App version:      53415a1
+I (723) app_init: Compile time:     Dec 25 2026 04:46:51
+I (728) app_init: ELF file SHA256:  d7782d8e3...
+I (732) app_init: ESP-IDF:          v6.1.1
+I (736) efuse_init: Min chip rev:     v0.0
+I (740) efuse_init: Max chip rev:     v0.99 
+I (744) efuse_init: Chip rev:         v0.0
+I (748) heap_init: Initializing. RAM available for dynamic allocation:
+I (754) heap_init: At 2F012360 len 00068C50 (419 KiB): RAM
+I (759) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (764) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (770) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (777) spi_flash: detected chip: generic
+I (780) spi_flash: flash io: dio
+I (783) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (789) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (796) oct_psram: psram CS IO is dedicated
+I (800) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (815) main_task: Started on CPU0
+I (815) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (825) main_task: Calling app_main()
+I (825) BSP-SMOKE: === PHASE 0: Hardware & IDF Baseline ===
+I (835) BSP-SMOKE: IDF=v6.1.1 chip_model=32 cores=2 rev=0.0
+I (835) BSP-SMOKE: Flash=16777216 bytes (16 MB), PSRAM=16777216 bytes (16 MB)
+I (845) BSP-SMOKE: eFuse burn policy: PHASE 2 HMAC Encrypted NVS (KEY_ID=3, FLASH_ENC=off)
+I (855) BSP-SMOKE: [HEAP:boot] internal free=458575 largest=376832 min=426544 | psram free=16773220 largest=16515072
+I (865) BSP-SMOKE: === CASE 2: Encrypted NVS (HMAC, BLOCK_KEY3) ===
+I (885) nvs: NVS partition "nvs" is encrypted.
+I (885) BSP-SMOKE: [CASE2] nvs_flash_init() returned: 0x0 (ESP_OK)
+I (885) BSP-SMOKE: [HEAP:post_encrypted_nvs] internal free=456315 largest=376832 min=423832 | psram free=16773220 largest=16515072
+I (895) BSP-SMOKE: [CASE2] BOOT3 (post-hard-reset/reflash): PEM_match=OK KDF_match=OK
+I (915) BSP-SMOKE: [CASE2] Post-erase lookup: priv_key_pem=ESP_ERR_NVS_NOT_FOUND kdf_record=ESP_ERR_NVS_NOT_FOUND
+I (935) BSP-SMOKE: [CASE2] Post-erase raw NVS scan (49152 B, non_ff=555): plaintext_leaks=0
+I (945) BSP-SMOKE: [CASE2] ALL PASS: HMAC encrypted NVS (BLOCK_KEY3) soft-restart + hard-reset/reflash + raw-flash-ciphertext + factory-erase verified!
+I (945) main_task: Returned from app_main()

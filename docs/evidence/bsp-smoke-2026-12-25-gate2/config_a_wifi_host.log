@@ -1,0 +1,56 @@
+
+>>> CMD: python3 test_apps/bsp_smoke_test/host_verify.py --ip 192.168.99.200 --ws-duration 30 --http-bursts 10 --lru-keepalive 10 --lru-stress 10
+[2026-12-25T06:59:38Z] === Case 3 Ping check (20 packets) ===
+[2026-12-25T06:59:42Z] PING 192.168.99.200 (192.168.99.200) 56(84) bytes of data.
+64 bytes from 192.168.99.200: icmp_seq=1 ttl=64 time=165 ms
+64 bytes from 192.168.99.200: icmp_seq=2 ttl=64 time=7.48 ms
+64 bytes from 192.168.99.200: icmp_seq=3 ttl=64 time=68.7 ms
+64 bytes from 192.168.99.200: icmp_seq=4 ttl=64 time=71.1 ms
+64 bytes from 192.168.99.200: icmp_seq=5 ttl=64 time=9.91 ms
+64 bytes from 192.168.99.200: icmp_seq=6 ttl=64 time=78.5 ms
+64 bytes from 192.168.99.200: icmp_seq=7 ttl=64 time=83.6 ms
+64 bytes from 192.168.99.200: icmp_seq=8 ttl=64 time=80.8 ms
+64 bytes from 192.168.99.200: icmp_seq=9 ttl=64 time=80.6 ms
+64 bytes from 192.168.99.200: icmp_seq=10 ttl=64 time=9.13 ms
+64 bytes from 192.168.99.200: icmp_seq=11 ttl=64 time=81.2 ms
+64 bytes from 192.168.99.200: icmp_seq=12 ttl=64 time=82.8 ms
+64 bytes from 192.168.99.200: icmp_seq=13 ttl=64 time=82.4 ms
+64 bytes from 192.168.99.200: icmp_seq=14 ttl=64 time=87.3 ms
+64 bytes from 192.168.99.200: icmp_seq=15 ttl=64 time=88.5 ms
+64 bytes from 192.168.99.200: icmp_seq=16 ttl=64 time=91.9 ms
+64 bytes from 192.168.99.200: icmp_seq=17 ttl=64 time=95.6 ms
+64 bytes from 192.168.99.200: icmp_seq=18 ttl=64 time=91.1 ms
+64 bytes from 192.168.99.200: icmp_seq=19 ttl=64 time=97.4 ms
+64 bytes from 192.168.99.200: icmp_seq=20 ttl=64 time=97.3 ms
+
+--- 192.168.99.200 ping statistics ---
+20 packets transmitted, 20 received, 0% packet loss, time 3856ms
+rtt min/avg/max/mdev = 7.482/77.502/164.557/34.418 ms
+[2026-12-25T06:59:42Z] === Case 6 TLS 1.3 & Frozen Cipher Whitelist Check ===
+[2026-12-25T06:59:42Z] TLS default negotiation: version=TLSv1.3 cipher=('TLS_AES_256_GCM_SHA384', 'TLSv1.3', 256)
+[2026-12-25T06:59:42Z] TLS forced 1.2 negotiation: version=TLSv1.2 cipher=('ECDHE-ECDSA-AES128-GCM-SHA256', 'TLSv1.2', 128)
+[2026-12-25T06:59:43Z] TLS weak cipher AES128-SHA rejected as expected: [SSL: SSLV3_ALERT_HANDSHAKE_FAILURE] ssl/tls alert handshake failure (_ssl.c:1081)
+[2026-12-25T06:59:43Z] === Case 6 ws_pre_handshake_cb (403/401/101) + Ping/Pong Check ===
+[2026-12-25T06:59:43Z] WS no-Origin -> HTTP/1.1 403 Forbidden
+[2026-12-25T06:59:44Z] WS no-Cookie -> HTTP/1.1 401 Unauthorized
+[2026-12-25T06:59:44Z] WS valid-auth -> HTTP/1.1 101 Switching Protocols
+[2026-12-25T06:59:44Z] WS Ping/Pong echo: PASS
+[2026-12-25T06:59:44Z] === Case 6 Stats BEFORE ===
+[2026-12-25T06:59:44Z] {"internal_free": 316303, "internal_min": 277340, "psram_free": 16747328, "ws_clients": 0, "ws_sent": 0, "ws_fail": 0, "ws_pong": 1, "ws_evicted": 0, "async_ok": 0, "async_fail": 0, "ctrl_retries": 0, "open_sockets": 1, "peak_open_sockets": 1, "total_opened": 6, "total_closed": 6, "eth_disc": 0}
+[2026-12-25T06:59:44Z] === Case 6: 5x TLS handshake burst ===
+[2026-12-25T06:59:46Z] 5x concurrent HTTPS+TLS burst finished in 1857.0 ms: statuses=[200, 200, 200, 200, 200]
+[2026-12-25T06:59:46Z] === Case 6: 5x persistent WSS (30s) + 10x 5-way async HTTP bursts ===
+[2026-12-25T07:00:18Z] === Case 6 TRUE Keep-Alive LRU saturation (10 persistent HTTP keep-alive + 5 WSS) ===
+[2026-12-25T07:00:24Z] Keep-Alive LRU saturation result: {"opened_ok": 10, "open_errors": 0, "alive_after": 0, "evicted_keepalive": 10}
+[2026-12-25T07:00:24Z] === Case 6 async burst stress (10 concurrent /async requests) ===
+[2026-12-25T07:00:27Z] Async stress result: ok=10 fail=0
+[2026-12-25T07:00:31Z] === Case 6 Round 1 RESULTS ===
+[2026-12-25T07:00:31Z] WSS messages per client: {1: 42, 0: 41, 3: 42, 4: 41, 2: 41}
+[2026-12-25T07:00:31Z] WSS errors: []
+[2026-12-25T07:00:31Z] Async HTTP bursts: ok=50 fail=0 avg_ms=1559.3 max_ms=1988.0
+[2026-12-25T07:00:31Z] Stats AFTER_R1: {"internal_free": 317543, "internal_min": 207768, "psram_free": 16743096, "ws_clients": 0, "ws_sent": 207, "ws_fail": 0, "ws_pong": 1, "ws_evicted": 0, "async_ok": 65, "async_fail": 0, "ctrl_retries": 0, "open_sockets": 1, "peak_open_sockets": 12, "total_opened": 87, "total_closed": 87, "eth_disc": 0}
+[2026-12-25T07:00:31Z] === Case 6 async burst stress (5 concurrent /async requests) ===
+[2026-12-25T07:00:33Z] Async stress result: ok=5 fail=0
+[2026-12-25T07:00:35Z] Stats AFTER_R2: {"internal_free": 317563, "internal_min": 207768, "psram_free": 16743096, "ws_clients": 0, "ws_sent": 207, "ws_fail": 0, "ws_pong": 1, "ws_evicted": 0, "async_ok": 70, "async_fail": 0, "ctrl_retries": 0, "open_sockets": 1, "peak_open_sockets": 12, "total_opened": 93, "total_closed": 93, "eth_disc": 0}
+[2026-12-25T07:00:35Z] PSRAM delta R1=-4232 B, R2=+0 B
+[EXIT_CODE=0]
