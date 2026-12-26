@@ -174,8 +174,9 @@ export function ClusterView({
           const val = it.value ?? null;
           next[aid] = {
             ...cur,
-            deviceValue: val,
-            deviceVersion: it.version ?? cur.deviceVersion,
+            // Preserve draft baseline version/value so background updates never bypass -32003 checks.
+            deviceValue: cur.isDirty ? cur.deviceValue : val,
+            deviceVersion: cur.isDirty ? cur.deviceVersion : (it.version ?? cur.deviceVersion),
             hasDeviceValue: true,
             lastSeq: seq,
             draft: cur.isDirty ? cur.draft : primitiveToDraft(val, ad),
@@ -332,13 +333,19 @@ export function ClusterView({
     };
   }, [cluster.id]);
 
-  // Re-subscribe when WebSocket reconnects (e.g., after cert.import TLS reload 1012).
+  // Subscribe once the WS handshake opens and re-subscribe after reconnects (e.g., TLS reload 1012).
   useEffect(() => {
-    if (wsReconnectTick > 0 && wsConnected && !loading && !isolated && !subFault) {
+    if (
+      wsConnected &&
+      !loading &&
+      !isolated &&
+      !subFault &&
+      (wsReconnectTick > 0 || activeSubIdRef.current === null)
+    ) {
       const readableAttrs = schemaRef.current.filter((a) => a.access.includes('read'));
       void subscribeReadable(readableAttrs);
     }
-  }, [wsReconnectTick, wsConnected]);
+  }, [wsReconnectTick, wsConnected, loading, isolated, subFault]);
 
   useEffect(() => {
     const onReport = (params: SubscriptionReportParams) => {
@@ -358,8 +365,9 @@ export function ClusterView({
           changed = true;
           next[aid] = {
             ...cur,
-            deviceValue: u.value,
-            deviceVersion: u.version,
+            // Preserve draft baseline version/value so background updates never bypass -32003 checks.
+            deviceValue: cur.isDirty ? cur.deviceValue : u.value,
+            deviceVersion: cur.isDirty ? cur.deviceVersion : u.version,
             hasDeviceValue: true,
             lastSeq: u.sequence,
             draft: cur.isDirty ? cur.draft : primitiveToDraft(u.value, ad),
