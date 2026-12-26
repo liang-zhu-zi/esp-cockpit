@@ -24,3 +24,7 @@ idf_component_register(
         mdns
         driver
 )
+
+if(CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION)
+    target_include_directories(${COMPONENT_LIB} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../../test/include")
+endif()

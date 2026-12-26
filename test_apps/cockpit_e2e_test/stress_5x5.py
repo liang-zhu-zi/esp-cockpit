@@ -812,6 +812,9 @@ def main() -> int:
     ap.add_argument("--duration-sec", type=int, default=1800)
     ap.add_argument("--config-name", default="config_b_eth")
     ap.add_argument("--password", default="Stress-Pass!2026#A")
+    ap.add_argument("--test-d-only", action="store_true")
+    ap.add_argument("--test-d-rounds", type=int, default=1)
+    ap.add_argument("--settle-sec", type=int, default=10)
     ap.add_argument("--save-serial", default=None)
     ap.add_argument("--save-json", default=None)
     args = ap.parse_args()
@@ -820,6 +823,9 @@ def main() -> int:
     summary: dict[str, Any] = {
         "config": args.config_name,
         "duration_sec": args.duration_sec,
+        "test_d_only": args.test_d_only,
+        "test_d_rounds": args.test_d_rounds,
+        "settle_sec": args.settle_sec,
     }
     try:
         print(f"[STRESS] Waiting for device READY ({args.config_name})...")
@@ -854,38 +860,101 @@ def main() -> int:
         summary["limits"] = caps_res["result"]["limits"]
         auth_client.close()
 
-        summary["test_a_tls_burst"] = run_test_a_tls_burst(ip, args.hostname, args.ca_cert, cookie, csrf)
-        summary["test_b_http_burst"] = run_test_b_http_burst(ip, args.hostname, args.ca_cert, cookie, csrf)
-        summary["test_c_sustained"] = run_test_c_sustained(con, ip, args.hostname, args.ca_cert, cookie, csrf, args.duration_sec)
-        summary["test_d_backpressure_kdf"] = run_test_d_backpressure_and_kdf(con, ip, args.hostname, args.ca_cert, cookie, args.password)
+        if args.test_d_only:
+            ok_a = True
+            ok_b = True
+            ok_c = True
+            post_c_heap = con.ping()
+        else:
+            summary["test_a_tls_burst"] = run_test_a_tls_burst(ip, args.hostname, args.ca_cert, cookie, csrf)
+            summary["test_b_http_burst"] = run_test_b_http_burst(ip, args.hostname, args.ca_cert, cookie, csrf)
+            summary["test_c_sustained"] = run_test_c_sustained(con, ip, args.hostname, args.ca_cert, cookie, csrf, args.duration_sec)
+            post_c_heap = summary["test_c_sustained"]["post_heap"]
+            ok_a = summary["test_a_tls_burst"]["ok"] == 5 and summary["test_a_tls_burst"]["fail"] == 0
+            ok_b = summary["test_b_http_burst"]["fail"] == 0 and summary["test_b_http_burst"]["ok"] >= 45
+            ok_c = (
+                summary["test_c_sustained"]["http_fail"] == 0
+                and sum(summary["test_c_sustained"]["ws_drops_per_client"]) == 0
+                and summary["test_c_sustained"]["ws_seq_errors"] == 0
+                and summary["test_c_sustained"]["ws_msgs_total"] > 0
+            )
+
+        settle_offsets = sorted({0, 2, 5, max(0, args.settle_sec)})
+        test_d_runs: list[dict[str, Any]] = []
+        active_cookie = cookie
+        for r_idx in range(1, max(1, args.test_d_rounds) + 1):
+            # Re-login if we need a fresh session cookie after earlier rounds rotated sessions.
+            if r_idx > 1:
+                c_rel = KeepAliveHttpsClient(ip, args.hostname, args.ca_cert, timeout=45.0)
+                st_r, hdrs_r, res_r = c_rel.rpc("esp_cockpit.auth.login", {"password": args.password}, f"td-rel-{r_idx}", keep_alive=False)
+                c_rel.close()
+                if st_r == 200 and res_r and "result" in res_r:
+                    active_cookie = parse_cookie(hdrs_r["set-cookie"])
+            print(f"[TEST D] Round {r_idx}/{max(1, args.test_d_rounds)}")
+            td = run_test_d_backpressure_and_kdf(con, ip, args.hostname, args.ca_cert, active_cookie, args.password)
+            settle_samples: list[dict[str, Any]] = []
+            t_end = time.monotonic()
+            for off in settle_offsets:
+                wait = (t_end + off) - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                hp = con.ping()
+                settle_samples.append({
+                    "offset_s": off,
+                    "free_int": hp["free_int"],
+                    "free_psram": hp["free_psram"],
+                    "min_int": hp["min_int"],
+                    "min_psram": hp["min_psram"],
+                })
+                print(f"  [TEST D r{r_idx} +{off}s] free_int={hp['free_int']} min_int={hp['min_int']} free_psram={hp['free_psram']}")
+            td["settle_samples"] = settle_samples
+            td["settled_heap"] = settle_samples[-1]
+            test_d_runs.append(td)
+
+        summary["test_d_backpressure_kdf"] = test_d_runs[0]
+        if len(test_d_runs) > 1:
+            summary["test_d_rounds_detail"] = test_d_runs
 
         final_heap = con.ping()
         summary["final_heap"] = final_heap
         summary["fatal_serial_errors"] = con.fatal_count()
-        print(f"[FINAL HEAP] {final_heap} | fatal_serial_errors={summary['fatal_serial_errors']}")
+        with con.lock:
+            ctrl_full_count = sum(1 for ln in con.lines if "ctrl socket queue full" in ln)
+        summary["ctrl_queue_full_count"] = ctrl_full_count
+        print(f"[FINAL HEAP] {final_heap} | fatal_serial_errors={summary['fatal_serial_errors']} | ctrl_queue_full={ctrl_full_count}")
 
-        ok_a = summary["test_a_tls_burst"]["ok"] == 5 and summary["test_a_tls_burst"]["fail"] == 0
-        ok_b = summary["test_b_http_burst"]["fail"] == 0 and summary["test_b_http_burst"]["ok"] >= 45
-        ok_c = (
-            summary["test_c_sustained"]["http_fail"] == 0
-            and sum(summary["test_c_sustained"]["ws_drops_per_client"]) == 0
-            and summary["test_c_sustained"]["ws_seq_errors"] == 0
-            and summary["test_c_sustained"]["ws_msgs_total"] > 0
-        )
-        ok_d = (
-            summary["test_d_backpressure_kdf"]["slow_client_isolated"]
-            and all(r["ok"] for r in summary["test_d_backpressure_kdf"]["kdf_logins"])
-            and sum(summary["test_d_backpressure_kdf"]["healthy_drops"]) == 0
-            and summary["test_d_backpressure_kdf"]["reconnect_ok"]
+        ok_d = all(
+            td["slow_client_isolated"]
+            and all(r["ok"] for r in td["kdf_logins"])
+            and sum(td["healthy_drops"]) == 0
+            and td["reconnect_ok"]
+            for td in test_d_runs
         )
         ok_fatal = summary["fatal_serial_errors"] == 0
+        ok_ctrl = (ctrl_full_count == 0)
+
+        # Allow <= 4096 B internal SRAM delta for bounded NVS HashListBlock audit ring growth.
+        heap_tol = 4096
+        ok_heap = (
+            final_heap["free_int"] >= post_c_heap["free_int"] - heap_tol
+            and abs(final_heap["free_psram"] - post_c_heap["free_psram"]) <= heap_tol
+        )
+        if not args.test_d_only:
+            ok_heap = ok_heap and (post_c_heap["free_int"] >= base["free_int"] - heap_tol)
+        if len(test_d_runs) > 1:
+            r1_int = test_d_runs[0]["settled_heap"]["free_int"]
+            rn_int = test_d_runs[-1]["settled_heap"]["free_int"]
+            ok_heap = ok_heap and (rn_int >= r1_int - heap_tol)
+
         summary["verdict"] = {
             "test_a_ok": ok_a,
             "test_b_ok": ok_b,
             "test_c_ok": ok_c,
             "test_d_ok": ok_d,
             "no_fatal_serial": ok_fatal,
-            "overall_pass": ok_a and ok_b and ok_c and ok_d and ok_fatal,
+            "no_ctrl_queue_full": ok_ctrl,
+            "heap_no_leak_ok": ok_heap,
+            "overall_pass": ok_a and ok_b and ok_c and ok_d and ok_fatal and ok_ctrl and ok_heap,
         }
         print(f"\n=== VERDICT: {summary['verdict']} ===")
 

@@ -29,6 +29,10 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
+#if CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION
+#include "esp_cockpit_test_fi.h"
+#endif
+
 static const char *TAG = "cockpit_e2e";
 
 /* Embedded test-only CA and initial device identity (NUL-terminated by EMBED_TXTFILES). */
@@ -503,6 +507,8 @@ static void on_cockpit_event(
                  (int)event->data.state_changed.old_state,
                  (int)event->data.state_changed.new_state,
                  (unsigned)event->data.state_changed.last_error);
+    } else if (event->event_id == ESP_COCKPIT_EVENT_INIT_WINDOW_OPENED) {
+        ESP_LOGI(TAG, "[E2E-EVT] init_window_opened");
     } else if (event->event_id == ESP_COCKPIT_EVENT_INIT_WINDOW_CLOSED) {
         ESP_LOGI(TAG, "[E2E-EVT] init_window_closed completed=%d",
                  event->data.init_window_closed.completed ? 1 : 0);
@@ -763,6 +769,49 @@ static void run_recovery_probe(void)
              all ? "PASS" : "FAIL");
 }
 
+#if CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION
+static void fi01_snapshot_race_cb(
+    esp_cockpit_fi_hook_t hook,
+    int sub_op,
+    void *ctx,
+    void *user_ctx)
+{
+    (void)hook;
+    (void)sub_op;
+    (void)ctx;
+    (void)user_ctx;
+    if (s_cockpit == NULL || s_state.lock == NULL) {
+        return;
+    }
+    int32_t new_val = 0;
+    uint32_t new_ver = 0;
+    xSemaphoreTake(s_state.lock, portMAX_DELAY);
+    s_state.setpoint = (s_state.setpoint + 10) % 101;
+    s_state.setpoint_ver++;
+    new_val = s_state.setpoint;
+    new_ver = s_state.setpoint_ver;
+    xSemaphoreGive(s_state.lock);
+    const esp_err_t err = esp_cockpit_attribute_changed(
+        s_cockpit, "0/demo", sizeof("0/demo") - 1u, "setpoint", sizeof("setpoint") - 1u);
+    ESP_LOGI(TAG, "[E2E-FI] FI01_MUTATED setpoint=%" PRId32 " ver=s%" PRIu32 " err=0x%x",
+             new_val, new_ver, (unsigned)err);
+}
+
+static void fi05_power_loss_reboot_cb(
+    esp_cockpit_fi_hook_t hook,
+    int sub_op,
+    void *ctx,
+    void *user_ctx)
+{
+    (void)hook;
+    (void)ctx;
+    (void)user_ctx;
+    ESP_LOGI(TAG, "[E2E-FI] FI05_REBOOT sub_op=%d", sub_op);
+    vTaskDelay(pdMS_TO_TICKS(50));
+    esp_restart();
+}
+#endif
+
 static void handle_serial_cmd(const char *cmd)
 {
     if (strcmp(cmd, "PING") == 0) {
@@ -893,6 +942,65 @@ static void handle_serial_cmd(const char *cmd)
         (void)nvs_flash_erase();
         vTaskDelay(pdMS_TO_TICKS(100));
         esp_restart();
+    } else if (strcmp(cmd, "STOP_START") == 0) {
+        const esp_err_t stop_err = esp_cockpit_stop(s_cockpit);
+        const esp_err_t start_err = esp_cockpit_start(s_cockpit);
+        const esp_err_t net_err = esp_cockpit_set_external_network_ready(s_cockpit, true);
+        ESP_LOGI(TAG, "[E2E-CMD] STOP_START stop=0x%x start=0x%x net=0x%x",
+                 (unsigned)stop_err, (unsigned)start_err, (unsigned)net_err);
+    } else if (strcmp(cmd, "REBOOT") == 0) {
+        ESP_LOGI(TAG, "[E2E-CMD] REBOOT");
+        vTaskDelay(pdMS_TO_TICKS(50));
+        esp_restart();
+    } else if (strcmp(cmd, "HEAP_DETAIL") == 0) {
+        ESP_LOGI(TAG, "[E2E-CMD] HEAP_DETAIL free_int=%u largest_int=%u min_int=%u free_psram=%u largest_psram=%u min_psram=%u",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+#if CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION
+    } else if (strcmp(cmd, "FI_RESET") == 0) {
+        esp_cockpit_test_fi_reset();
+        ESP_LOGI(TAG, "[E2E-CMD] FI_RESET ok");
+    } else if (strncmp(cmd, "FI_ARM ", 7) == 0) {
+        int hook = 0, sub_op = 0, one_shot = 1, mode = 0;
+        unsigned long skip = 0ul;
+        const int n = sscanf(cmd + 7, "%d %d %lu %d %d", &hook, &sub_op, &skip, &one_shot, &mode);
+        if (n >= 4 && hook > (int)ESP_COCKPIT_FI_NONE && hook < (int)ESP_COCKPIT_FI_COUNT) {
+            esp_cockpit_test_fi_arm_countdown(
+                (esp_cockpit_fi_hook_t)hook, sub_op, (uint32_t)skip, one_shot != 0);
+            if (hook == (int)ESP_COCKPIT_FI_SUB_SNAPSHOT_RACE && mode == 1) {
+                esp_cockpit_test_fi_set_callback(
+                    ESP_COCKPIT_FI_SUB_SNAPSHOT_RACE, fi01_snapshot_race_cb, NULL);
+            } else if (hook == (int)ESP_COCKPIT_FI_NVS_COMMIT_POWER_LOSS && mode == 1) {
+                esp_cockpit_test_fi_set_callback(
+                    ESP_COCKPIT_FI_NVS_COMMIT_POWER_LOSS, fi05_power_loss_reboot_cb, NULL);
+            } else {
+                esp_cockpit_test_fi_set_callback((esp_cockpit_fi_hook_t)hook, NULL, NULL);
+            }
+            ESP_LOGI(TAG, "[E2E-CMD] FI_ARM hook=%d sub=%d skip=%lu one_shot=%d mode=%d",
+                     hook, sub_op, skip, one_shot != 0 ? 1 : 0, mode);
+        } else {
+            ESP_LOGE(TAG, "[E2E-CMD] FI_ARM parse error");
+        }
+    } else if (strcmp(cmd, "FI_STATUS") == 0) {
+        esp_cockpit_refresh_fault_info_t rf = {0};
+        if (s_cockpit != NULL) {
+            (void)esp_cockpit_get_refresh_fault(s_cockpit, &rf);
+        }
+        ESP_LOGI(TAG, "[E2E-CMD] FI_STATUS h1=%" PRIu32 " h2=%" PRIu32 " h3=%" PRIu32
+                      " h4=%" PRIu32 " h5=%" PRIu32 " refresh_fault=%d refresh_reason=%d refresh_err=0x%x",
+                 esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_SUB_SNAPSHOT_RACE),
+                 esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED),
+                 esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_REFRESH_SIGNAL_FAILED),
+                 esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_WRITE_ONLY_VALUE_LEAK),
+                 esp_cockpit_test_fi_hit_count(ESP_COCKPIT_FI_NVS_COMMIT_POWER_LOSS),
+                 rf.faulted ? 1 : 0,
+                 (int)rf.reason,
+                 (unsigned)rf.internal_code);
+#endif
     } else if (cmd[0] != '\0') {
         ESP_LOGW(TAG, "[E2E-CMD] UNKNOWN=%s", cmd);
     }

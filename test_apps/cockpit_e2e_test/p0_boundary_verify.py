@@ -304,9 +304,37 @@ def main() -> int:
         assert recovered, "Port 443 MUST recover after clearing trusted_utc"
         print(f"[PASS] 4d. Clearing trusted_utc restored HTTPS GET / 200: {line}")
 
-        # Restore wall clock to sane current UTC (untrusted).
+        # 4e. Trusted clock before notBefore (2000-01-01 UTC) locks HTTPS and emits CERT_EXPIRED.
+        m = con.mark()
+        con.send_cmd("TIME_SET 946684800 1")
+        line = con.wait_for(r"\[E2E-CMD\] TIME_SET utc=\d+ trusted=1 locked=(\d+) expired=(\d+) warning=(\d+)", since=m, timeout=5.0)
+        assert "locked=1 expired=1" in line, line
+        con.wait_for(r"\[E2E-EVT\] CERT_EXPIRED", since=m, timeout=5.0)
+        closed_nbf = False
+        for _ in range(20):
+            if port_443_closed(ip):
+                closed_nbf = True
+                break
+            time.sleep(0.25)
+        assert closed_nbf, "Port 443 MUST be closed when now < notBefore under trusted UTC"
+        print(f"[PASS] 4e. Trusted clock before notBefore locked HTTPS and closed port 443: {line}")
+
+        # Restore wall clock to sane current UTC (untrusted) and confirm HTTPS resumes.
+        m = con.mark()
         con.send_cmd(f"TIME_SET {int(datetime.datetime.now(datetime.timezone.utc).timestamp())} 0")
-        time.sleep(0.2)
+        line = con.wait_for(r"\[E2E-CMD\] TIME_SET utc=\d+ trusted=0 locked=(\d+) expired=(\d+) warning=(\d+)", since=m, timeout=5.0)
+        assert "locked=0 expired=0" in line, line
+        recovered_nbf = False
+        for _ in range(20):
+            try:
+                st4e, _, _ = https_get_root(ip, args.hostname, args.ca_cert)
+                if st4e == 200:
+                    recovered_nbf = True
+                    break
+            except Exception:
+                time.sleep(0.25)
+        assert recovered_nbf, "Port 443 MUST recover after clearing trusted_utc from notBefore lock"
+        print(f"[PASS] 4f. Restored untrusted UTC and HTTPS GET / 200: {line}")
         print("\n=== ALL P0-1 BOUNDARY CHECKS PASSED ===")
         return 0
     finally:

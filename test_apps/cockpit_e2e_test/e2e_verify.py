@@ -231,10 +231,10 @@ class MinimalWSClient:
         del self.rx_buf[:n]
         return out
 
-    def send_text(self, text: str):
-        payload = text.encode("utf-8")
+    def send_raw_frame(self, opcode: int, payload: bytes, fin: bool = True):
         mask = os.urandom(4)
-        hdr = bytearray([0x81])
+        b0 = (0x80 if fin else 0x00) | (opcode & 0x0F)
+        hdr = bytearray([b0])
         ln = len(payload)
         if ln < 126:
             hdr.append(0x80 | ln)
@@ -248,11 +248,14 @@ class MinimalWSClient:
         masked = bytes(payload[i] ^ mask[i % 4] for i in range(ln))
         self.sock.sendall(bytes(hdr) + masked)
 
+    def send_text(self, text: str):
+        self.send_raw_frame(0x1, text.encode("utf-8"), fin=True)
+
+    def send_ping(self, payload: bytes = b""):
+        self.send_raw_frame(0x9, payload, fin=True)
+
     def send_pong(self, payload: bytes = b""):
-        mask = os.urandom(4)
-        hdr = bytearray([0x8A, 0x80 | len(payload)]) + mask
-        masked = bytes(payload[i] ^ mask[i % 4] for i in range(len(payload)))
-        self.sock.sendall(bytes(hdr) + masked)
+        self.send_raw_frame(0xA, payload, fin=True)
 
     def recv_frame(self, timeout: float = 10.0) -> tuple[int, bytes]:
         self.sock.settimeout(timeout)
@@ -379,6 +382,7 @@ def main() -> int:
     ap.add_argument("--hostname", default="esp-cockpit-e2e.local")
     ap.add_argument("--ca-cert", default="main/certs/ca_cert.pem")
     ap.add_argument("--ca-key", default="certs_host/ca_key.pem")
+    ap.add_argument("--allow-mdns-fallback", action="store_true")
     ap.add_argument("--save-serial", default=None)
     args = ap.parse_args()
 
@@ -409,7 +413,10 @@ def main() -> int:
         try:
             mdns_ip = socket.gethostbyname(args.hostname)
             print(f"  mDNS resolved {args.hostname} -> {mdns_ip}")
+            assert mdns_ip == ip, f"mDNS resolved {args.hostname} -> {mdns_ip}, expected {ip}"
         except OSError as e:
+            if not args.allow_mdns_fallback:
+                raise AssertionError(f"mDNS resolution failed for {args.hostname}: {e}") from e
             print(f"  mDNS resolve warning: {e} (continuing via {ip})")
         st, hdrs, body, ser1 = raw_https_request(ip, args.hostname, args.ca_cert, "GET", "/", {"Accept-Encoding": "gzip"})
         assert st == 200, f"GET / expected 200, got {st}"
@@ -442,7 +449,8 @@ def main() -> int:
         assert st == 200 and res["result"]["initialized"] is False, f"Expected uninitialized, got {st} {res}"
         m = con.mark()
         con.send_cmd("INIT_OPEN")
-        line = con.wait_for(r"\[E2E-CMD\] INIT_OPEN err=0x0", since=m, timeout=5.0)
+        con.wait_for(r"\[E2E-CMD\] INIT_OPEN err=0x0", since=m, timeout=5.0)
+        con.wait_for(r"\[E2E-EVT\] init_window_opened", since=m, timeout=5.0)
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.status", None, "f3-2")
         assert st == 200 and res["result"]["initializationAvailable"] is True, f"Init window not open: {res}"
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.initialize", {"password": "password123"}, "f3-3")
@@ -518,10 +526,19 @@ def main() -> int:
         assert st == 200 and len(res["result"]["items"]) >= 1, f"audit.list empty: {res}"
         seqs = [int(ev["recordSeq"]) for ev in res["result"]["items"]]
         assert seqs == sorted(seqs), f"Audit seq not ascending: {seqs}"
-        print(f"  PASS (sync=42, async=154, custom=pong, audit_seqs={seqs})")
 
-        # Flow 5: WSS subscribe + ATTR_BUMP -> subscription.report sequence: "1"
-        print("[FLOW 5] WSS subscribe + ATTR_BUMP -> subscription.report")
+        # Wave 1 regression: strict Cookie parsing rejects prefix-spoofed and duplicate cookies.
+        sid_tok = cookie.split("=", 1)[1]
+        st_pref, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f4-ck1",
+                                 cookie=f"evil_esp_cockpit_session={sid_tok}", csrf=csrf)
+        assert st_pref == 401, f"Prefix-spoofed cookie expected 401, got {st_pref}"
+        st_dup, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f4-ck2",
+                                cookie=f"{cookie}; {cookie}", csrf=csrf)
+        assert st_dup == 401, f"Duplicate session cookie expected 401, got {st_dup}"
+        print(f"  PASS (sync=42, async=154, custom=pong, audit_seqs={seqs}, strict_cookie=401/401)")
+
+        # Flow 5: WSS subscribe + ATTR_BUMP -> subscription.report sequence: "1" + PING/PONG + fragmented TEXT
+        print("[FLOW 5] WSS subscribe + ATTR_BUMP + PING/PONG payload + fragmented TEXT")
         ws = MinimalWSClient(ip, args.hostname, args.ca_cert, f"https://{args.hostname}", cookie=cookie)
         assert ws.handshake_status == 101, f"WS upgrade failed: {ws.handshake_status}"
         ws.send_text(json.dumps({
@@ -537,7 +554,24 @@ def main() -> int:
         assert notif.get("method") == "esp_cockpit.subscription.report", f"Unexpected notif: {notif}"
         upd0 = notif["params"]["updates"][0]
         assert upd0["sequence"] == "1", f"Expected sequence '1', got {notif}"
-        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')})")
+
+        # Wave 1 regression: client WS PING with non-empty payload must echo exact payload without stream desync.
+        ping_payload = b"wave3-ping-payload"
+        ws.send_ping(ping_payload)
+        pong_op, pong_data = ws.recv_frame(timeout=5.0)
+        assert pong_op == 0xA and pong_data == ping_payload, f"Expected PONG {ping_payload!r}, got op={pong_op} data={pong_data!r}"
+
+        # Verify stream remained synced after PING/PONG using a fragmented TEXT frame (fin=0 TEXT + fin=1 CONT).
+        frag_msg = json.dumps({
+            "jsonrpc": "2.0", "id": "ws-frag", "method": "esp_cockpit.read",
+            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+        }).encode("utf-8")
+        mid = len(frag_msg) // 2
+        ws.send_raw_frame(0x1, frag_msg[:mid], fin=False)
+        ws.send_raw_frame(0x0, frag_msg[mid:], fin=True)
+        frag_resp = ws.recv_json(timeout=5.0)
+        assert frag_resp.get("id") == "ws-frag" and "result" in frag_resp, f"Fragmented TEXT read failed: {frag_resp}"
+        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok)")
 
         # Flow 6: CSR + bad import -32012 + good import -> WSS Close 1012 + cert serial #2 + RAM session preserved
         print("[FLOW 6] cert.csr.generate + cert.import reload (1012) + session preserved")
@@ -591,20 +625,31 @@ def main() -> int:
         st_old, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f7-3", cookie=cookie, csrf=csrf)
         assert st_old == 401, f"Old cookie expected 401, got {st_old}"
 
-        st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login", {"password": pw2}, "f7-4")
-        assert st == 200 and "result" in res, f"login with new pw failed: {st} {res}"
+        esc_id = 'f7"esc\\id'
+        st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login", {"password": pw2}, esc_id)
+        assert st == 200 and res.get("id") == esc_id and "result" in res, f"login with new pw / escaped id failed: {st} {res}"
         cookie2 = parse_cookie(hdrs["set-cookie"])
         csrf2 = res["result"]["csrfToken"]
         st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.logout", None, "f7-5", cookie=cookie2, csrf=csrf2)
         assert st == 200 and "Max-Age=0" in hdrs.get("set-cookie", ""), f"logout failed: {st} {hdrs} {res}"
         st_out, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f7-6", cookie=cookie2, csrf=csrf2)
         assert st_out == 401, f"Logged-out cookie expected 401, got {st_out}"
-        print(f"  PASS (ws_close={close2}, login+logout ok)")
+
+        # Wave 1 regression: 4 consecutive failed logins trigger HTTP 429 cooldown (500 ms+), recovered after wait.
+        for bad_i in range(4):
+            stb, _, resb = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login",
+                                    {"password": "wrong-rate-limit-check"}, f"f7-rl-{bad_i}")
+            assert stb == 200 and resb.get("error", {}).get("code") == -32001, f"Bad login {bad_i} expected -32001, got {stb} {resb}"
+        st_rl, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login",
+                               {"password": "wrong-rate-limit-check"}, "f7-rl-4")
+        assert st_rl == 429, f"5th login inside cooldown expected HTTP 429, got {st_rl}"
+        time.sleep(1.0)
+        print(f"  PASS (ws_close={close2}, escaped_id=ok, login+logout+rate_limit_429=ok)")
 
         # Flow 8: FACTORY_RESET -> WSS 4401, initialized: false, cert serial #2 preserved
         print("[FLOW 8] FACTORY_RESET -> WSS 4401, uninitialized, cert serial #2 preserved")
         st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login", {"password": pw2}, "f8-1")
-        assert st == 200, f"login before reset failed: {st} {res}"
+        assert st == 200 and "result" in res, f"login before reset failed: {st} {res}"
         cookie3 = parse_cookie(hdrs["set-cookie"])
         ws3 = MinimalWSClient(ip, args.hostname, args.ca_cert, f"https://{args.hostname}", cookie=cookie3)
         assert ws3.handshake_status == 101
