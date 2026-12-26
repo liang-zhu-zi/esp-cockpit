@@ -66,6 +66,9 @@ __pycache__/
 .pytest_cache/
 webui/node_modules/
 webui/dist/
+test/e2e_webui/node_modules/
+test/e2e_webui/test-results/
+test/e2e_webui/playwright-report/
 
 .clangd
 .cache/
