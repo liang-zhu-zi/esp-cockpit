@@ -815,6 +815,7 @@ def main() -> int:
     ap.add_argument("--test-d-only", action="store_true")
     ap.add_argument("--test-d-rounds", type=int, default=1)
     ap.add_argument("--settle-sec", type=int, default=10)
+    ap.add_argument("--reset-on-start", action="store_true")
     ap.add_argument("--save-serial", default=None)
     ap.add_argument("--save-json", default=None)
     args = ap.parse_args()
@@ -828,6 +829,13 @@ def main() -> int:
         "settle_sec": args.settle_sec,
     }
     try:
+        if args.reset_on_start:
+            print(f"[STRESS] Resetting board to capture clean boot banner...")
+            con.ser.dtr = False
+            con.ser.rts = True
+            time.sleep(0.15)
+            con.ser.rts = False
+            time.sleep(1.5)
         print(f"[STRESS] Waiting for device READY ({args.config_name})...")
         base = None
         for _ in range(30):

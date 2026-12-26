@@ -383,11 +383,19 @@ def main() -> int:
     ap.add_argument("--ca-cert", default="main/certs/ca_cert.pem")
     ap.add_argument("--ca-key", default="certs_host/ca_key.pem")
     ap.add_argument("--allow-mdns-fallback", action="store_true")
+    ap.add_argument("--reset-on-start", action="store_true")
     ap.add_argument("--save-serial", default=None)
     args = ap.parse_args()
 
     con = SerialConsole(args.port)
     try:
+        if args.reset_on_start:
+            print("[E2E] Resetting board to capture clean boot banner...")
+            con.ser.dtr = False
+            con.ser.rts = True
+            time.sleep(0.15)
+            con.ser.rts = False
+            time.sleep(1.5)
         print("[E2E] Waiting for device READY via serial PING...")
         ip = None
         for _ in range(30):

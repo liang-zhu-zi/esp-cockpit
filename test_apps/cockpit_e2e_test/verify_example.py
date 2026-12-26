@@ -188,11 +188,16 @@ def main() -> int:
     ap.add_argument("--ca-cert", default="../../examples/basic_external_network/main/certs/demo_ca.pem")
     ap.add_argument("--password", default="Demo-Pass!2026#9")
     ap.add_argument("--label", default="config_b_eth")
+    ap.add_argument("--reset-on-start", action="store_true")
     ap.add_argument("--save-serial", default=None)
     args = ap.parse_args()
 
     con = SerialConsole(args.port)
     try:
+        if args.reset_on_start:
+            print(f"[EX {args.label}] Resetting board to capture clean boot banner...")
+            con.hard_reset()
+            time.sleep(1.5)
         p = wait_ready(con)
         ip = p["ip"]
         print(f"[EX {args.label}] READY: {p}")
