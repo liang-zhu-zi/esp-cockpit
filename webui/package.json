@@ -1,0 +1,23 @@
+{
+  "name": "esp-cockpit-webui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc --noEmit && vite build",
+    "pack": "npm run build && python3 ../tools/pack_webui.py --input dist/index.html --output ../assets/webui_default.gz --protocol-major 1 --bundle-version 1"
+  },
+  "dependencies": {
+    "preact": "^10.25.4"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.0.5"
+  }
+}

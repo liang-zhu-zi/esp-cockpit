@@ -38,6 +38,32 @@ jobs:
           g++ -std="${CXX_STD}" -Wall -Wextra -Wpedantic -Werror \
             -fsyntax-only -Iinclude -Itest/host/stubs test/host/test_api_cpp.cpp
 
+  webui-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: webui/package-lock.json
+
+      - name: Test, build, and verify committed webui_default.gz
+        run: |
+          cd webui
+          npm ci
+          npm test
+          npm run build
+          python3 ../tools/pack_webui.py \
+            --input dist/index.html \
+            --output /tmp/webui_default.ci.gz \
+            --protocol-major 1 \
+            --bundle-version 1
+          cmp -s /tmp/webui_default.ci.gz ../assets/webui_default.gz
+
   esp-idf-build:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1

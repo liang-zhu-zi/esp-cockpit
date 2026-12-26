@@ -33,20 +33,27 @@ def load_pack_module_without_cryptography() -> dict:
 def main() -> None:
     ns = load_pack_module_without_cryptography()
 
-    # 1. Verify committed assets/webui_default.gz is reproducible from webui/index.html.
-    expected_gz, expected_html, _, _ = ns["build_fextra_bundle"](
-        html_bytes=DEFAULT_HTML.read_bytes(),
+    # 1. Verify committed assets/webui_default.gz is self-consistent and CSP-compliant
+    #    without requiring Node.js in C/ESP-IDF test environments.
+    actual_gz = DEFAULT_GZ.read_bytes()
+    subprocess.run(["gzip", "-t", str(DEFAULT_GZ)], check=True)
+    gunzipped = subprocess.check_output(["gunzip", "-c", str(DEFAULT_GZ)])
+    inspector = ns["StrictCspHtmlInspector"]()
+    inspector.feed(gunzipped.decode("utf-8"))
+    inspector.close()
+    assert len(inspector.scripts) <= 1 and len(inspector.styles) <= 1
+
+    rebuilt_gz, rebuilt_html, _, _ = ns["build_fextra_bundle"](
+        html_bytes=gunzipped,
         protocol_major=1,
         bundle_version=1,
         private_key_pem=None,
     )
-    actual_gz = DEFAULT_GZ.read_bytes()
-    assert actual_gz == expected_gz, "assets/webui_default.gz does not match webui/index.html"
+    assert rebuilt_html == gunzipped
+    assert actual_gz == rebuilt_gz, "assets/webui_default.gz failed FEXTRA round-trip verification"
 
-    # 2. Verify standard gzip compatibility.
-    subprocess.run(["gzip", "-t", str(DEFAULT_GZ)], check=True)
-    gunzipped = subprocess.check_output(["gunzip", "-c", str(DEFAULT_GZ)])
-    assert gunzipped == expected_html
+    # 2. Verify Vite HTML entry exists.
+    assert DEFAULT_HTML.is_file(), "webui/index.html missing"
 
     # 3. Verify BOM stripping & CRLF -> LF normalization.
     crlf_html = (
