@@ -43,6 +43,7 @@ typedef struct {
     bool trigger_tls_reload;        /* Set on READY cert.import response */
     bool clear_session_cookie;      /* Emit expired Set-Cookie (auth.logout) */
     bool revoke_caller_ws;          /* Close caller session WSS conns with 4401 */
+    bool renew_session_idle;        /* True only on successful user business/op RPC */
     cockpit_kdf_handoff_kind_t kdf_kind;
     char kdf_req_id[65];
     char kdf_pw_primary[129];

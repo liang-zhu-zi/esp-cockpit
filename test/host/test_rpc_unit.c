@@ -427,6 +427,7 @@ static void test_schema_read_write_fi04_and_operations(void)
         "{\"jsonrpc\":\"2.0\",\"id\":\"o1\",\"method\":\"esp_cockpit.operation.get\",\"params\":{\"operationId\":\"%u-%u\"}}",
         (unsigned)s_last_op.slot, (unsigned)s_last_op.generation);
     run_rpc(h, false, true, NULL, get_req, &resp, buf, sizeof(buf));
+    TEST_ASSERT_FALSE(resp.renew_session_idle);
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"state\":\"running\""));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"progress\":null"));
 
@@ -448,7 +449,26 @@ static void test_schema_read_write_fi04_and_operations(void)
     run_rpc(h, false, true, k_valid_csrf,
             "{\"jsonrpc\":\"2.0\",\"id\":\"m1\",\"method\":\"com.acme.rpc.ping\"}",
             &resp, buf, sizeof(buf));
+    TEST_ASSERT_TRUE(resp.renew_session_idle);
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"result\":0"));
+
+    run_rpc(h, false, true, NULL,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"sg1\",\"method\":\"esp_cockpit.auth.session.get\"}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_FALSE(resp.renew_session_idle);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"authenticated\":true"));
+
+    run_rpc(h, false, true, NULL,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"rd_ok\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_TRUE(resp.renew_session_idle);
+
+    run_rpc(h, false, true, k_valid_csrf,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"nf1\",\"method\":\"esp_cockpit.does_not_exist\"}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_UINT16(200u, resp.http_status);
+    TEST_ASSERT_FALSE(resp.renew_session_idle);
+    TEST_ASSERT_NOT_NULL(strstr(buf, "-32601"));
 
     run_rpc(h, false, true, k_valid_csrf,
             "{\"jsonrpc\":\"2.0\",\"id\":\"m2\",\"method\":\"com.acme.rpc.scale\",\"params\":{\"x\":12}}",
@@ -578,6 +598,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     resp.json_body_cap = sizeof(buf);
     TEST_ASSERT_EQUAL(ESP_OK, cockpit_rpc_process_request(h, &lreq, &resp));
     TEST_ASSERT_EQUAL_UINT16(200u, resp.http_status);
+    TEST_ASSERT_FALSE(resp.renew_session_idle);
     TEST_ASSERT_TRUE(resp.clear_session_cookie);
     TEST_ASSERT_TRUE(resp.revoke_caller_ws);
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"loggedOut\":true"));

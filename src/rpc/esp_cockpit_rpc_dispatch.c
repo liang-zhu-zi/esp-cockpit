@@ -142,6 +142,7 @@ static void emit_error(
     cockpit_rpc_resp_t *resp)
 {
     resp->http_status = 200u;
+    resp->renew_session_idle = false;
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         return;
@@ -171,6 +172,7 @@ static void emit_result(
     cockpit_rpc_resp_t *resp)
 {
     resp->http_status = 200u;
+    resp->renew_session_idle = false;
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
         cJSON_Delete(result_obj);
@@ -186,6 +188,7 @@ static void emit_result(
         return;
     }
     cJSON_Delete(root);
+    resp->renew_session_idle = true;
 }
 
 static bool has_only_allowed_keys(const cJSON *obj, const char *const *allowed, size_t count)
@@ -1517,6 +1520,7 @@ static void handle_subscribe(
         emit_error(inst, id, -32000, "internal_error", resp);
     } else {
         resp->http_status = 200u;
+        resp->renew_session_idle = true;
         memcpy(resp->json_body, snap_json, snap_len + 1u);
         resp->json_body_len = snap_len;
         resp->followup_json = followup_json;
@@ -1561,6 +1565,7 @@ esp_err_t cockpit_rpc_process_request(
     resp->http_status = 200u;
     resp->suppress_response = false;
     resp->close_ws_code = 0u;
+    resp->renew_session_idle = false;
     resp->json_body[0] = '\0';
     resp->json_body_len = 0u;
 
@@ -1998,6 +2003,16 @@ esp_err_t cockpit_rpc_process_request(
         } else {
             emit_error(inst, id, -32601, "method_not_found", resp);
         }
+    }
+
+    /* Per wire protocol spec, only successful user business/op RPCs renew idle TTL. */
+    if (!req->has_valid_session ||
+        is_public_method(method) ||
+        strcmp(method, "esp_cockpit.auth.logout") == 0 ||
+        strcmp(method, "esp_cockpit.auth.password.change") == 0 ||
+        strcmp(method, "esp_cockpit.auth.session.get") == 0 ||
+        strcmp(method, "esp_cockpit.operation.get") == 0) {
+        resp->renew_session_idle = false;
     }
 
     cJSON_Delete(root);

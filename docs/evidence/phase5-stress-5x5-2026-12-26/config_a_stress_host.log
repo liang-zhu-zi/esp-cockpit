@@ -1,0 +1,42 @@
+[STRESS] Waiting for device READY (config_a_wifi)...
+  READY: {'ip': '<LAN_IP>', 'state': 4, 'admin': 0, 'init_win': 0, 'rec_win': 0, 'free_int': 253391, 'free_psram': 16743868, 'min_int': 216664, 'min_psram': 16697372}
+[TEST A] 5-way concurrent full asymmetric TLS handshake burst
+  {'ok': 5, 'fail': 0, 'errors': [], 'burst_wall_ms': 1103.2, 'tls_p50_ms': 596.0, 'tls_max_ms': 1012.0, 'total_p50_ms': 857.3, 'total_max_ms': 1092.4}
+[TEST B] 5-way short HTTP Keep-Alive burst (5x10 = 50 read requests)
+  {'ok': 50, 'http_503': 0, 'fail': 0, 'errors': [], 'p50_ms': 133.3, 'p95_ms': 222.3, 'p99_ms': 230.2, 'max_ms': 230.2}
+[TEST C] 5 HTTP (1 RPS each) + 5 WSS (1 Hz, 2 paths) sustained for 1800s
+  [C t=  60s] http=301/0 p95=146.4ms p99=302.5ms ws_msgs=596 drops=0 int=215079 min_int=161808 psram=16492752
+  [C t= 120s] http=601/0 p95=146.4ms p99=271.0ms ws_msgs=1192 drops=0 int=215103 min_int=159988 psram=16492752
+  [C t= 180s] http=901/0 p95=146.9ms p99=271.0ms ws_msgs=1792 drops=0 int=213039 min_int=158364 psram=16492752
+  [C t= 240s] http=1202/0 p95=143.5ms p99=271.0ms ws_msgs=2396 drops=0 int=215107 min_int=158364 psram=16492752
+  [C t= 300s] http=1501/0 p95=146.4ms p99=282.5ms ws_msgs=2993 drops=0 int=209907 min_int=158364 psram=16475772
+  [C t= 360s] http=1801/0 p95=144.1ms p99=273.9ms ws_msgs=3596 drops=0 int=215143 min_int=158364 psram=16492752
+  [C t= 420s] http=2101/0 p95=144.3ms p99=273.8ms ws_msgs=4195 drops=0 int=215107 min_int=157832 psram=16492752
+  [C t= 480s] http=2402/0 p95=144.3ms p99=273.8ms ws_msgs=4800 drops=0 int=215107 min_int=157736 psram=16492752
+  [C t= 540s] http=2701/0 p95=144.1ms p99=275.2ms ws_msgs=5395 drops=0 int=215143 min_int=157736 psram=16492752
+  [C t= 600s] http=3003/0 p95=144.1ms p99=275.2ms ws_msgs=6000 drops=0 int=215143 min_int=157736 psram=16492752
+  [C t= 660s] http=3302/0 p95=144.3ms p99=273.8ms ws_msgs=6600 drops=0 int=215107 min_int=157736 psram=16492752
+  [C t= 720s] http=3602/0 p95=144.3ms p99=273.8ms ws_msgs=7199 drops=0 int=215107 min_int=157736 psram=16492752
+  [C t= 780s] http=3902/0 p95=144.3ms p99=273.8ms ws_msgs=7800 drops=0 int=215107 min_int=157736 psram=16492752
+  [C t= 840s] http=4201/0 p95=144.3ms p99=268.3ms ws_msgs=8396 drops=0 int=215107 min_int=157736 psram=16492752
+  [C t= 900s] http=4500/0 p95=144.3ms p99=268.3ms ws_msgs=8994 drops=0 int=215107 min_int=157728 psram=16492752
+  [C t= 960s] http=4802/0 p95=145.0ms p99=267.7ms ws_msgs=9600 drops=0 int=213059 min_int=157728 psram=16492752
+  [C t=1020s] http=5103/0 p95=145.2ms p99=267.2ms ws_msgs=10199 drops=0 int=215107 min_int=157728 psram=16492752
+  [C t=1080s] http=5402/0 p95=145.5ms p99=267.2ms ws_msgs=10798 drops=0 int=215107 min_int=157728 psram=16492752
+  [C t=1140s] http=5703/0 p95=145.8ms p99=268.3ms ws_msgs=11400 drops=0 int=215143 min_int=157728 psram=16492752
+  [C t=1200s] http=6003/0 p95=145.8ms p99=268.3ms ws_msgs=12000 drops=0 int=212367 min_int=157728 psram=16475548
+  [C t=1260s] http=6301/0 p95=145.5ms p99=267.2ms ws_msgs=12597 drops=0 int=215107 min_int=157728 psram=16492752
+  [C t=1320s] http=6603/0 p95=145.6ms p99=267.2ms ws_msgs=13200 drops=0 int=210787 min_int=157728 psram=16475988
+  [C t=1380s] http=6901/0 p95=145.9ms p99=267.7ms ws_msgs=13796 drops=0 int=215107 min_int=157728 psram=16492752
+  [C t=1440s] http=7202/0 p95=145.9ms p99=267.2ms ws_msgs=14400 drops=0 int=210251 min_int=157728 psram=16475772
+  [C t=1500s] http=7502/0 p95=146.3ms p99=267.9ms ws_msgs=14998 drops=0 int=213323 min_int=151520 psram=16492888
+  [C t=1560s] http=7801/0 p95=146.5ms p99=269.1ms ws_msgs=15593 drops=0 int=206575 min_int=151520 psram=16492772
+  [C t=1620s] http=8100/0 p95=146.7ms p99=273.9ms ws_msgs=16192 drops=0 int=215143 min_int=151520 psram=16492752
+  [C t=1680s] http=8401/0 p95=146.8ms p99=275.2ms ws_msgs=16794 drops=0 int=215107 min_int=151520 psram=16492752
+  [C t=1740s] http=8702/0 p95=146.9ms p99=281.1ms ws_msgs=17398 drops=0 int=215107 min_int=151520 psram=16492752
+  DONE: http=9001 ok/0 fail p50=69.2 p95=146.9 p99=281.1 ws_msgs=17991 drops=0 seq_err=0 post_int=253011 min_int=151520
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed', 'healthy_msgs': [73, 72, 70, 70], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 1, 'status': 200, 'ok': True, 'ms': 7029.2}, {'idx': 0, 'status': 200, 'ok': True, 'ms': 7206.2}], 'reconnect_ok': True}
+[FINAL HEAP] {'ip': '<LAN_IP>', 'state': 4, 'admin': 1, 'init_win': 0, 'rec_win': 0, 'free_int': 252627, 'free_psram': 16739636, 'min_int': 142616, 'min_psram': 16423268} | fatal_serial_errors=0
+
+=== VERDICT: {'test_a_ok': True, 'test_b_ok': True, 'test_c_ok': True, 'test_d_ok': True, 'no_fatal_serial': True, 'overall_pass': True} ===

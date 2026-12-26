@@ -1560,6 +1560,14 @@ static void worker_task_fn(void *arg)
                 rctx.origin_hdr = origin_ok;
                 (void)cockpit_rpc_process_request(inst, &rctx, &rresp);
 
+                if (rresp.renew_session_idle && job.has_valid_session && job.session_id_hex[0] != '\0') {
+                    cockpit_mutex_lock(&inst->session_lock);
+                    (void)cockpit_session_validate(
+                        &inst->session_mgr, job.session_id_hex, COCKPIT_SESSION_HEX_LEN,
+                        true, cockpit_time_us(), NULL);
+                    cockpit_mutex_unlock(&inst->session_lock);
+                }
+
                 if (rresp.http_status == 202u && rresp.kdf_kind != COCKPIT_KDF_NONE && !job.is_ws) {
                     /* Step 6 KDF admission gate: auth.initialize bypasses login cooldown. */
                     bool allowed = true;

@@ -53,13 +53,20 @@ static volatile bool s_wifi_paused_for_recovery = false;
 static TaskHandle_t s_wifi_resume_task = NULL;
 #endif
 
+static const char *const k_mode_vals[] = { "auto", "manual", "eco" };
+static const char *const k_mode_lbls[] = { "Auto", "Manual", "Eco" };
+
 typedef struct {
     SemaphoreHandle_t lock;
     bool enabled;
     int32_t setpoint;
+    double temp_c;
+    char mode[16];
     char secret[65];
     uint32_t enabled_ver;
     uint32_t setpoint_ver;
+    uint32_t temp_ver;
+    uint32_t mode_ver;
     uint32_t secret_ver;
 } demo_state_t;
 
@@ -67,11 +74,45 @@ static demo_state_t s_state = {
     .lock = NULL,
     .enabled = false,
     .setpoint = 50,
+    .temp_c = 25.5,
+    .mode = "auto",
     .secret = "",
     .enabled_ver = 1u,
     .setpoint_ver = 1u,
+    .temp_ver = 1u,
+    .mode_ver = 1u,
     .secret_ver = 1u,
 };
+
+static volatile uint32_t s_push_interval_ms = 0u;
+
+static void push_task_fn(void *arg)
+{
+    (void)arg;
+    uint32_t tick = 0u;
+    for (;;) {
+        const uint32_t interval = s_push_interval_ms;
+        if (interval == 0u || s_cockpit == NULL) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        vTaskDelay(pdMS_TO_TICKS(interval));
+        if (s_push_interval_ms == 0u) {
+            continue;
+        }
+        tick++;
+        xSemaphoreTake(s_state.lock, portMAX_DELAY);
+        s_state.setpoint = (s_state.setpoint + 1) % 101;
+        s_state.setpoint_ver++;
+        s_state.temp_c = 20.0 + (double)(tick % 100u) * 0.1;
+        s_state.temp_ver++;
+        xSemaphoreGive(s_state.lock);
+        (void)esp_cockpit_attribute_changed(
+            s_cockpit, "0/demo", sizeof("0/demo") - 1u, "setpoint", sizeof("setpoint") - 1u);
+        (void)esp_cockpit_attribute_changed(
+            s_cockpit, "0/demo", sizeof("0/demo") - 1u, "temp_c", sizeof("temp_c") - 1u);
+    }
+}
 
 typedef struct {
     esp_cockpit_operation_handle_t op;
@@ -135,6 +176,39 @@ static esp_cockpit_callback_status_t demo_read(
         xSemaphoreGive(st->lock);
         return ESP_COCKPIT_CALLBACK_OK;
     }
+    if (strcmp(attribute_id, "temp_c") == 0) {
+        const int n = snprintf(out->version_buffer, out->version_capacity, "t%" PRIu32, st->temp_ver);
+        if (n > 0 && (size_t)n < out->version_capacity) {
+            out->version.data = out->version_buffer;
+            out->version.length = (size_t)n;
+        }
+        if (!version_only) {
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_DOUBLE;
+            out->value.as.number = st->temp_c;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "mode") == 0) {
+        const int n = snprintf(out->version_buffer, out->version_capacity, "m%" PRIu32, st->mode_ver);
+        if (n > 0 && (size_t)n < out->version_capacity) {
+            out->version.data = out->version_buffer;
+            out->version.length = (size_t)n;
+        }
+        if (!version_only && out->string_buffer != NULL) {
+            const size_t mlen = strlen(st->mode);
+            if (mlen + 1u <= out->string_capacity) {
+                memcpy(out->string_buffer, st->mode, mlen + 1u);
+                out->has_value = true;
+                out->value.type = ESP_COCKPIT_VALUE_STRING;
+                out->value.as.string.data = out->string_buffer;
+                out->value.as.string.length = mlen;
+            }
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
     if (strcmp(attribute_id, "secret") == 0) {
         /* Write-only attribute: provide version token only; never emit value. */
         const int n = snprintf(out->version_buffer, out->version_capacity, "k%" PRIu32, st->secret_ver);
@@ -193,6 +267,46 @@ static esp_cockpit_callback_status_t demo_write(
         st->setpoint = value->as.int32;
         st->setpoint_ver++;
         const int nn = snprintf(out->version_buffer, out->version_capacity, "s%" PRIu32, st->setpoint_ver);
+        if (nn > 0 && (size_t)nn < out->version_capacity) {
+            out->version.data = out->version_buffer;
+            out->version.length = (size_t)nn;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "temp_c") == 0 && value->type == ESP_COCKPIT_VALUE_DOUBLE) {
+        const int cn = snprintf(cur_ver, sizeof(cur_ver), "t%" PRIu32, st->temp_ver);
+        if (cn <= 0 || expected_version.length != (size_t)cn ||
+            memcmp(expected_version.data, cur_ver, (size_t)cn) != 0) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        st->temp_c = value->as.number;
+        st->temp_ver++;
+        const int nn = snprintf(out->version_buffer, out->version_capacity, "t%" PRIu32, st->temp_ver);
+        if (nn > 0 && (size_t)nn < out->version_capacity) {
+            out->version.data = out->version_buffer;
+            out->version.length = (size_t)nn;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "mode") == 0 && value->type == ESP_COCKPIT_VALUE_STRING) {
+        const int cn = snprintf(cur_ver, sizeof(cur_ver), "m%" PRIu32, st->mode_ver);
+        if (cn <= 0 || expected_version.length != (size_t)cn ||
+            memcmp(expected_version.data, cur_ver, (size_t)cn) != 0) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        const size_t mlen = (value->as.string.length < sizeof(st->mode) - 1u)
+            ? value->as.string.length
+            : (sizeof(st->mode) - 1u);
+        if (value->as.string.data != NULL && mlen > 0u) {
+            memcpy(st->mode, value->as.string.data, mlen);
+        }
+        st->mode[mlen] = '\0';
+        st->mode_ver++;
+        const int nn = snprintf(out->version_buffer, out->version_capacity, "m%" PRIu32, st->mode_ver);
         if (nn > 0 && (size_t)nn < out->version_capacity) {
             out->version.data = out->version_buffer;
             out->version.length = (size_t)nn;
@@ -295,6 +409,8 @@ static esp_cockpit_callback_status_t method_e2e_ping(
 static const esp_cockpit_attribute_descriptor_t k_demo_attrs[] = {
     ESP_COCKPIT_ATTR_BOOL("enabled", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, "Enabled"),
     ESP_COCKPIT_ATTR_INT32("setpoint", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 0, 100, "%", "Setpoint"),
+    ESP_COCKPIT_ATTR_DOUBLE("temp_c", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, -40.0, 125.0, "C", "Temperature"),
+    ESP_COCKPIT_ATTR_ENUM("mode", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, k_mode_vals, k_mode_lbls, 3, "Mode"),
     ESP_COCKPIT_ATTR_STRING("secret", ESP_COCKPIT_ACCESS_WRITE, 64, "Secret"),
 };
 
@@ -644,13 +760,27 @@ static void handle_serial_cmd(const char *cmd)
             (void)esp_cockpit_get_state(s_cockpit, &st);
             (void)esp_cockpit_get_security_status(s_cockpit, &sec);
         }
-        ESP_LOGI(TAG, "[E2E-CMD] PONG ip=%s state=%d admin=%d init_win=%d rec_win=%d free_int=%u free_psram=%u",
+        ESP_LOGI(TAG, "[E2E-CMD] PONG ip=%s state=%d admin=%d init_win=%d rec_win=%d free_int=%u free_psram=%u min_int=%u min_psram=%u",
                  s_ip_str, (int)st,
                  sec.admin_initialized ? 1 : 0,
                  sec.init_window_open ? 1 : 0,
                  sec.recovery_window_open ? 1 : 0,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    } else if (strncmp(cmd, "PUSH_START", 10) == 0) {
+        long ms = 1000;
+        if (cmd[10] == ' ' && cmd[11] != '\0') {
+            ms = strtol(cmd + 11, NULL, 10);
+        }
+        if (ms < 50) ms = 50;
+        if (ms > 60000) ms = 60000;
+        s_push_interval_ms = (uint32_t)ms;
+        ESP_LOGI(TAG, "[E2E-CMD] PUSH_START interval_ms=%ld", ms);
+    } else if (strcmp(cmd, "PUSH_STOP") == 0) {
+        s_push_interval_ms = 0u;
+        ESP_LOGI(TAG, "[E2E-CMD] PUSH_STOP");
     } else if (strcmp(cmd, "INIT_OPEN") == 0) {
         const esp_err_t err = esp_cockpit_open_init_window(s_cockpit);
         ESP_LOGI(TAG, "[E2E-CMD] INIT_OPEN err=0x%x", (unsigned)err);
@@ -769,6 +899,7 @@ void app_main(void)
 #if !CONFIG_E2E_MODE_CONFIG_B_ETH
     xTaskCreate(wifi_resume_task_fn, "wifi_resume", 4096u, NULL, 3, &s_wifi_resume_task);
 #endif
+    xTaskCreate(push_task_fn, "e2e_push", 3072u, NULL, 2, NULL);
     xTaskCreate(e2e_cmd_task, "e2e_cmd", 6144u, NULL, 3, NULL);
     ESP_LOGI(TAG, "[E2E-BOOT] READY ip=%s free_int=%u free_psram=%u",
              s_ip_str,
