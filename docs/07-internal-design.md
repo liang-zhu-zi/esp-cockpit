@@ -22,8 +22,8 @@
 
 | 目录 / 文件 | 职责范围 | 关键内部约束 |
 | :--- | :--- | :--- |
-| `CMakeLists.txt` | 组件构建脚本、依赖声明、上游开关校验与构建期生成 | `REQUIRES esp_common`，基础 `PRIV_REQUIRES` 含 `esp_https_server`、`esp_http_server`、`esp_netif`、`esp_event`、`nvs_flash`、`mbedtls`、`esp_timer`、`freertos`；`esp_wifi` 在非早期展开阶段通过 `idf_component_optional_requires(PRIVATE esp_wifi)` 注入（因早期展开阶段 `CONFIG_*` 尚未加载）；FI 源码 `src/core/esp_cockpit_fi.c` 仅在 `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y` 时加入 `target_sources()`；调用 `tools/gen_weak_passwords.py` 生成 `weak_passwords_ecwp.bin` 并与 `cmake/webui_embed.cmake` 产物通过 `target_add_binary_data()` 嵌入 `.rodata` |
-| `Kconfig` | 编译期功能裁剪与参数配置 | 对齐 `02-spec-c-api.md §6` 全部 14 个符号；`ESP_COCKPIT_ENABLE_CERT_MGMT` 通过 `select MBEDTLS_X509_CREATE_C` 自动开启 `MBEDTLS_X509_CSR_WRITE_C` |
+| `CMakeLists.txt` | 组件构建脚本、依赖声明、上游开关校验与构建期生成 | `REQUIRES esp_common`，基础 `PRIV_REQUIRES` 含 `esp_https_server`、`esp_http_server`、`esp_netif`、`esp_event`、`nvs_flash`、`mbedtls`、`esp_timer`、`freertos`、`esp_hw_support`、`heap`、`espressif__cjson`、`espressif__zlib`；`esp_wifi` 在非早期展开阶段通过 `idf_component_optional_requires(PRIVATE esp_wifi)` 注入（因早期展开阶段 `CONFIG_*` 尚未加载）；v1.0 中开启未实现的 4 个远期插件开关（`PLUGIN_MANAGED_WIFI`/`HTTP_OTA`/`SYSINFO`/`SYSLOG`）将在构建期触发 `FATAL_ERROR`；FI 源码 `src/core/esp_cockpit_fi.c` 仅在 `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y` 时加入 `target_sources()`；调用 `tools/gen_weak_passwords.py` 生成 `weak_passwords_ecwp.bin` 并与 `cmake/webui_embed.cmake` 产物通过 `target_add_binary_data()` 嵌入 `.rodata` |
+| `Kconfig` | 编译期功能裁剪与参数配置 | 对齐 `02-spec-c-api.md §6` 全部 14 个符号；`ESP_COCKPIT_ENABLE_CERT_MGMT` 与 `ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` 均通过 `select MBEDTLS_X509_CREATE_C` 自动开启 `MBEDTLS_X509_CSR_WRITE_C` |
 | `idf_component.yml` | ESP Component Registry 清单 | 锁定 `idf: ">=6.1.1"`、`espressif/cjson: "^1.7.19"`、`espressif/zlib: "^1.3.1"`；`files.exclude` 排除 `webui/node_modules/`、`webui/dist/`、`ref/`、`test_apps/`、`test/`、`build*/` |
 | `cmake/webui_embed.cmake` | 构建期前端校验与固定符号嵌入 | 纯 CMake 校验 Gzip 魔数、`FEXTRA`、`ECUI`、`protocol_major == 1`、`bundle_version > 0` 并拷贝为固定符号 `_binary_webui_embedded_gz_start/_end` |
 | `tools/pack_webui.py` | WebUI 单文件 `FEXTRA` 打包与签名脚本 | 无私钥模式零第三方依赖；LF 换行归一化与严格 CSP 静态检查 |
@@ -297,7 +297,7 @@ if (inst->has_bind_if) {
 | PSA-yielded（PSRAM 工作区） | `100,000` | `6,003 ms` | — | `vec100k=PASS`，`hwm=11,040 / 12,288 B`（~576 B 热工作区驻留 L1 D-cache，与 SRAM 同速） |
 | **PSA-yielded（SRAM 工作区，冻结选型）** | **`100,000`** | **`6,003 ms`** | **`13,359 ms`** | `vec100k=PASS`，每 2,000 轮 `vTaskDelay(1)` + `kdf_cancel` 检查，`hwm=11,040 / 12,288 B`，`max_jitter=0 ms`，零 WDT |
 
-* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（注：双核 2 路并发实测 `13,359 ms` 超过常见 10 s 客户端超时，通用 WebUI 认证请求须设置 `>= 25 s` 客户端超时，且 Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
+* 默认值：`CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS = 100000`（认证请求客户端超时以 [04-spec-webui.md §5](./04-spec-webui.md#5-实时订阅长操作轮询与异常降级) 为准：`auth.login`/`auth.initialize >= 45 s`、`auth.password.change >= 60 s`；Context B 排队与普通 RPC `max_queue_wait_ms` 相互独立）。
 * **强制清零清单**：`key_block`、`ipad`、`opad`、`inner_in`、`outer_in`、`u`、`t`、明文密码缓冲、PEM/DER 私钥缓冲、`psa_destroy_key()` 句柄与 `ECWP` 栈上小写折叠缓冲（`<= 128 B`）使用完毕（含取消/出错路径）均**必须**立即调用 `mbedtls_platform_zeroize()`。
 
 ### 5.3 `ECWP` v1 离线弱密码拒绝表（字节序已明确 + 参考测试向量）

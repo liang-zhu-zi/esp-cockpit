@@ -2,7 +2,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: Phase 1–5 implementation and board verification are complete on `esp32s31` (`ESP32-S31-Function-CoreBoard-1`, `ESP-IDF v6.1.1`): pure-logic core/RPC/WebUI/security/subscription modules (Host CTests 15/15 with ASan/UBSan), Preact + TypeScript + Vite single-file WebUI (strict CSP, offline i18n, WCAG 2.2 AA), Gate 2/2.5 BSP smoke, Config-A/B 9/9 E2E, Playwright + axe-core live-board L3 checks, and Config-A/B 30-minute 5+5 stress tests with 34 calibrated `limits` defaults. Hardware configurations remain labeled **Candidate** in `docs/06-qa-and-support-matrix.md` pending multi-hour soak monitoring and the 6-platform manual browser/screen-reader matrix.
+> **Current Status**: Phase 1–5 implementation, WebUI, board E2E, Config-A/B 30-minute 5+5 stress tests, and Wave 1 C/WebUI P0+P1 fixes are complete on `esp32s31` (`ESP32-S31-Function-CoreBoard-1`, `ESP-IDF v6.1.1`). Host L1 tests pass `15/15` (ASan/UBSan) and WebUI Vitest passes `12/12`. Hardware configurations remain labeled **Candidate** in `docs/06-qa-and-support-matrix.md` pending Wave 3 clean-commit hardware regression (`FI-01..FI-05`, `Config-B` Test D heap check, multi-hour soak) and completion of the 6-platform browser/screen-reader matrix (currently `3/6`: Windows Edge/Chrome and iOS Safari passed; macOS Safari/Chrome, Android Chrome, and screen-reader checks remain open).
 
 ## Target Baseline
 
@@ -12,7 +12,7 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 
 ## Repository Layout
 
-- `include/esp_cockpit.h` — Public C API (`ESP_COCKPIT_API_MAJOR = 1`, 31 functions)
+- `include/esp_cockpit.h` — Public C API (`ESP_COCKPIT_API_MAJOR = 1`, 30 functions)
 - `src/{core,transport,rpc,security,webui,sub}/` — Modular component implementation
 - `cmake/webui_embed.cmake` — Pure CMake RFC 1952 Gzip `FEXTRA` validator and embed helper
 - `tools/pack_webui.py` — Single-page WebUI packager & ECDSA-SHA256 signer (stdlib-only in unsigned mode)
@@ -27,6 +27,53 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 - `test/e2e_webui/` — Playwright + axe-core live-board browser L3 test suite
 - `docs/` — Governance, PRD, RC specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
 
+## Installation
+
+Add `esp-cockpit` to your component's `idf_component.yml`:
+
+```yaml
+dependencies:
+  esp-cockpit:
+    version: "^0.1.0-alpha.1"
+```
+
+### Required Upstream `sdkconfig` Options
+
+ESP-Cockpit checks these prerequisites at CMake configure time:
+
+- `CONFIG_ESP_HTTPS_SERVER_ENABLE=y`
+- `CONFIG_HTTPD_WS_SUPPORT=y`
+- `CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y`
+- `CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y`
+- `CONFIG_LWIP_MAX_SOCKETS >= 20`
+- `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y` (strongly recommended with PSRAM)
+- `CONFIG_NVS_ENCRYPTION=y` (strongly recommended for device private keys and admin KDF credentials at rest)
+
+### Minimal C Integration
+
+```c
+#include "esp_cockpit.h"
+
+esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+cfg.tls.device_hostname = "esp-demo.local";
+cfg.tls.storage_namespace = "cockpit";
+cfg.tls.ca_bundle_pem = ca_pem_start;
+cfg.tls.ca_bundle_pem_len = (size_t)(ca_pem_end - ca_pem_start);
+cfg.tls.initial_cert_pem = cert_pem_start;
+cfg.tls.initial_cert_pem_len = (size_t)(cert_pem_end - cert_pem_start);
+cfg.tls.initial_key_pem = key_pem_start;
+cfg.tls.initial_key_pem_len = (size_t)(key_pem_end - key_pem_start);
+
+esp_cockpit_handle_t cockpit = NULL;
+ESP_ERROR_CHECK(esp_cockpit_new(&cfg, &k_app_descriptor, &cockpit));
+ESP_ERROR_CHECK(esp_cockpit_register_event_handler(cockpit, on_cockpit_event, NULL));
+ESP_ERROR_CHECK(esp_cockpit_start(cockpit));
+ESP_ERROR_CHECK(esp_cockpit_set_external_network_ready(cockpit, true));
+```
+
+See [examples/basic_external_network/README.md](examples/basic_external_network/README.md) for a full runnable example including callbacks, persistence, and serial commands.
+
 ## Quick Start (Host Tests)
 
 ```bash
@@ -39,6 +86,8 @@ ctest --test-dir build-host --output-on-failure
 
 `examples/basic_external_network` defaults to **Config-B (RGMII Ethernet `YT8531`)** on `ESP32-S31-Function-CoreBoard-1`. It ships with a **development-only** self-signed CA and leaf certificate (`esp-demo.local`)—never reuse them in production.
 
+> **eFuse Warning**: `examples/basic_external_network/sdkconfig.defaults` enables HMAC Encrypted NVS (`CONFIG_NVS_SEC_HMAC_EFUSE_KEY_ID=3`). Flashing and booting it as-is **permanently burns eFuse `BLOCK_KEY3`** on the target chip. Read [examples/basic_external_network/README.md](examples/basic_external_network/README.md) before flashing if you want to test without burning eFuse.
+
 ```bash
 cd examples/basic_external_network
 idf.py set-target esp32s31
@@ -46,7 +95,7 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
-To run in **Config-A (Wi-Fi STA)** mode, enable `CONFIG_EXAMPLE_NET_WIFI_STA` and set `CONFIG_EXAMPLE_WIFI_SSID` / `CONFIG_EXAMPLE_WIFI_PASSWORD` via `idf.py menuconfig` (or a temporary untracked `sdkconfig.defaults` override).
+To run in **Config-A (Wi-Fi STA)** mode, enable `CONFIG_EXAMPLE_NET_WIFI_STA` and set `CONFIG_EXAMPLE_WIFI_SSID` / `CONFIG_EXAMPLE_WIFI_PASSWORD` via `idf.py menuconfig` (or a temporary untracked `sdkconfig.defaults` override). See [examples/basic_external_network/README.md](examples/basic_external_network/README.md) for CA import, `esp-demo.local` mapping, and `INIT_OPEN` serial commands.
 
 ## Building & Signing the WebUI
 
@@ -77,6 +126,9 @@ Pass `--key <p256-private-key.pem>` when signing Flash FS update bundles install
 | `CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` | `y` | Isolated port-80 SoftAP (`192.168.4.1`) local identity recovery channel |
 | `CONFIG_ESP_COCKPIT_PBKDF2_ITERATIONS` | `100000` | PBKDF2-HMAC-SHA-256 iteration count for admin password hashing |
 | `CONFIG_ESP_COCKPIT_CUSTOM_EMBEDDED_WEBUI` | `n` | Override `assets/webui_default.gz` with a custom `FEXTRA` bundle |
+| `CONFIG_ESP_COCKPIT_CUSTOM_WEBUI_PATH` | `""` | Path to custom `FEXTRA` WebUI bundle when `CUSTOM_EMBEDDED_WEBUI=y` |
+| `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_PATH` | `""` | Custom weak password denylist path (defaults to `assets/weak_passwords_default.txt`) |
+| `CONFIG_ESP_COCKPIT_WEAK_PASSWORD_LIST_MAX_ENTRIES` | `10000` | Maximum entries compiled into the `ECWP` v1 denylist table |
 | `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` | `n` | Test-only white-box FI hooks (never enable in production or examples) |
 
 ## License

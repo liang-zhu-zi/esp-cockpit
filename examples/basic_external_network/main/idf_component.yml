@@ -1,3 +1,4 @@
 dependencies:
   esp-cockpit:
-    path: "../../.."
+    version: ">=0.1.0-alpha.1"
+    override_path: "../../.."

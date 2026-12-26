@@ -9,10 +9,14 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const CA_CERT_PATH = path.join(REPO_ROOT, 'test_apps/cockpit_e2e_test/main/certs/ca_cert.pem');
-const IDF_PYTHON = '/home/liangz/.espressif/tools/python/v6.1.1/venv/bin/python';
+const IDF_PYTHON =
+  process.env.IDF_PYTHON ||
+  (process.env.IDF_PYTHON_ENV_PATH
+    ? path.join(process.env.IDF_PYTHON_ENV_PATH, 'bin/python')
+    : 'python3');
 const SERIAL_PORT = process.env.COCKPIT_SERIAL || '/dev/ttyACM0';
 const COCKPIT_HOST = process.env.COCKPIT_HOST || 'esp-cockpit-e2e.local';
-const COCKPIT_IP = process.env.COCKPIT_IP || '192.168.99.183';
+const COCKPIT_IP = process.env.COCKPIT_IP || '';
 const COCKPIT_URL = process.env.COCKPIT_URL || `https://${COCKPIT_HOST}`;
 const INIT_PASSWORD = process.env.COCKPIT_PASSWORD || 'E2E-Playwright!2026#A';
 
@@ -56,7 +60,7 @@ function verifyTlsCertWithCa(): Promise<{ serialNumber: string; subjectCN?: stri
   return new Promise((resolve, reject) => {
     const socket = tls.connect(
       {
-        host: COCKPIT_IP,
+        host: COCKPIT_IP || COCKPIT_HOST,
         port: 443,
         servername: COCKPIT_HOST,
         ca,
@@ -95,7 +99,7 @@ req = (
     f"Content-Length: {len(body)}\\r\\n"
     "Connection: close\\r\\n\\r\\n"
 ).encode() + body
-raw = socket.create_connection((${JSON.stringify(COCKPIT_IP)}, 443), timeout=10)
+raw = socket.create_connection((${JSON.stringify(COCKPIT_IP || COCKPIT_HOST)}, 443), timeout=10)
 with ctx.wrap_socket(raw, server_hostname=${JSON.stringify(COCKPIT_HOST)}) as ts:
     ts.sendall(req)
     data = b""
@@ -162,9 +166,9 @@ async function attachGuards(page: Page) {
       expect(cspViolations, `CSP violations: ${cspViolations.join('; ')}`).toEqual([]);
       expect(pageErrors, `Page errors: ${pageErrors.join('; ')}`).toEqual([]);
       expect(externalRequests, `External requests: ${externalRequests.join('; ')}`).toEqual([]);
-      // Ignore expected 401 console log from initial auth.session.get probe on unauthenticated load.
+      // Ignore only the expected HTTP 401 from the initial unauthenticated auth.session.get probe.
       const unexpectedConsole = consoleErrors.filter(
-        (m) => !m.includes('status of 401') && !m.includes('Failed to load resource'),
+        (m) => !m.includes('status of 401'),
       );
       expect(unexpectedConsole, `Console errors: ${unexpectedConsole.join('; ')}`).toEqual([]);
     },

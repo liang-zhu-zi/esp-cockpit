@@ -42,6 +42,16 @@ idf_component_register(
 )
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+    foreach(_esp_cockpit_unimpl_plugin
+            CONFIG_ESP_COCKPIT_PLUGIN_MANAGED_WIFI
+            CONFIG_ESP_COCKPIT_PLUGIN_HTTP_OTA
+            CONFIG_ESP_COCKPIT_PLUGIN_SYSINFO
+            CONFIG_ESP_COCKPIT_PLUGIN_SYSLOG)
+        if(${_esp_cockpit_unimpl_plugin})
+            message(FATAL_ERROR "${_esp_cockpit_unimpl_plugin}=y is reserved for future releases and is not implemented in ESP-Cockpit v1.0 (see docs/05-plugins-and-roadmap.md).")
+        endif()
+    endforeach()
+
     if(NOT "${IDF_TARGET}" STREQUAL "linux")
         if(NOT CONFIG_ESP_HTTPS_SERVER_ENABLE)
             message(FATAL_ERROR "ESP-Cockpit requires CONFIG_ESP_HTTPS_SERVER_ENABLE=y.")

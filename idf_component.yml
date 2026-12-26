@@ -1,5 +1,8 @@
 version: "0.1.0-alpha.1"
 description: "ESP-Cockpit: Local Web Portal component for ESP-IDF (JSON-RPC 2.0 over HTTPS/WSS)"
+license: "Apache-2.0"
+targets:
+  - esp32s31
 dependencies:
   idf:
     version: ">=6.1.1"
@@ -19,7 +22,7 @@ files:
     - "**/managed_components/**/*"
     - "**/dependencies.lock"
     - "**/sdkconfig*"
-    - ".cache/**/*"
+    - "**/.cache/**/*"
     - ".clangd"
     - "docs/evidence/**/*"
     - "**/__pycache__/**/*"

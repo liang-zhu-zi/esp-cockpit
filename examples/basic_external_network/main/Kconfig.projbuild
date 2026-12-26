@@ -7,7 +7,7 @@ menu "ESP-Cockpit Example Configuration"
             bool "Config-B: RGMII Ethernet (YT8531 on ESP32-S31-Function-CoreBoard-1)"
 
         config EXAMPLE_NET_WIFI_STA
-            bool "Config-A: Managed Wi-Fi STA"
+            bool "Config-A: Wi-Fi STA (Application-managed / EXTERNAL mode)"
     endchoice
 
     config EXAMPLE_WIFI_SSID

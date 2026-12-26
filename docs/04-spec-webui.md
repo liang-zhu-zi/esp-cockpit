@@ -152,4 +152,6 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * **内部与跨文档语义冲突修复（M-4）**：统一 F5 刷新（先调 `auth.session.get`）与 WS `4401`（严禁重连，清 `csrfToken` 后直接调 `auth.status` 分流）及 WS `1012`（重载自动重连）；§6.2 修正 `FEXTRA` 写入 32 字节原始 SHA-256 摘要（响应头再 Base64）；只写属性改为加载表单时获取基线 `version`；允许 Void 命令 `result` 的 `type: "null"`；明确 `app_embedded_gz` 为零拷贝借用只读内存且优先于构建期内嵌资源。
 * **v1.0-rc.5（Phase 0.5 评审门禁闭环修订）**：
   * **对齐 `bundle_version >= 1`、`XLEN` 多子字段与流式 `ISIZE` 检查时机（M-6/m-3）**：明确 `bundle_version` 严禁为 `0`，流式解压实时限制 `max_uncompressed_bytes` 并在 `Z_STREAM_END` 后比对尾部 `ISIZE`/`CRC32`。
-  * **认证客户端超时要求（m-1）**：明确 `auth.login` / `auth.initialize` / `auth.password.change` 前端超时 `>= 25 s` 以匹配实机双核 PBKDF2 基准。
+  * **认证客户端超时要求（m-1）**：原要求 `>= 25 s`（后经实机双路并发 PBKDF2 基准复核于下方 `v1.0-rc.5.1` 上调）。
+* **v1.0-rc.5.1（Phase 5 / Wave 2 规范与实现同步补录）**：
+  * **上调认证客户端超时（§5）**：依据 `esp32s31` 实机双路并发 100k PBKDF2 耗时基准（见 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)），将 `auth.login`/`auth.initialize` 客户端超时下限上调至 `>= 45 s`、`auth.password.change`（双次 PBKDF2）上调至 `>= 60 s`，与 `webui/src/rpc.ts` 保持一致。

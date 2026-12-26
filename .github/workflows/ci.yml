@@ -16,10 +16,15 @@ jobs:
         run: |
           test ! -e include/esp_cockpit_test_fi.h
           ! grep -rn "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y" examples/
+          ! grep -rn --exclude-dir=node_modules --exclude-dir=test-results "/home/" test/e2e_webui/
           gzip -t assets/webui_default.gz
           test -f assets/weak_passwords_default.NOTICE
           test -f tools/gen_weak_passwords.py
           python3 -c 'import pathlib; p=pathlib.Path("assets/weak_passwords_default.txt"); assert len(p.read_bytes().splitlines())==10000'
+          for d in docs/evidence/*/; do
+            test -f "$d/SHA256SUMS.txt"
+            (cd "$d" && sha256sum -c SHA256SUMS.txt)
+          done
 
       - name: Build and run Linux host tests (with ASan/UBSan & Unity)
         run: |
@@ -71,27 +76,39 @@ jobs:
       matrix:
         include:
           - name: default
+            project: examples/basic_external_network
             sdkconfig_extra: ""
+          - name: config-a-wifi
+            project: examples/basic_external_network
+            sdkconfig_extra: |
+              CONFIG_EXAMPLE_NET_WIFI_STA=y
+              CONFIG_EXAMPLE_WIFI_SSID="ci-dummy"
+              CONFIG_EXAMPLE_WIFI_PASSWORD="ci-dummy-password"
           - name: minimal-trimmed
+            project: examples/basic_external_network
             sdkconfig_extra: |
               CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=n
               CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT=n
               CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP=n
           - name: fault-injection
+            project: examples/basic_external_network
             sdkconfig_extra: |
               CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y
+          - name: cockpit-e2e-test
+            project: test_apps/cockpit_e2e_test
+            sdkconfig_extra: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build basic_external_network (${{ matrix.name }})
+      - name: Build ${{ matrix.project }} (${{ matrix.name }})
         shell: bash
         run: |
           # GitHub Actions container: overrides Dockerfile ENTRYPOINT, so source export.sh explicitly.
           set +u
           . "${IDF_PATH}/export.sh"
           set -euo pipefail
-          cd examples/basic_external_network
+          cd "${{ matrix.project }}"
           if [ -n "${{ matrix.sdkconfig_extra }}" ]; then
             printf '%s\n' "${{ matrix.sdkconfig_extra }}" >> sdkconfig.defaults
           fi

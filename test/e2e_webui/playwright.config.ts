@@ -1,7 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
 const HOST = process.env.COCKPIT_HOST || 'esp-cockpit-e2e.local';
-const IP = process.env.COCKPIT_IP || '192.168.99.183';
+const IP = process.env.COCKPIT_IP || '';
 const BASE_URL = process.env.COCKPIT_URL || `https://${HOST}`;
 
 export default defineConfig({
@@ -21,9 +21,7 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     viewport: { width: 1280, height: 800 },
     launchOptions: {
-      args: [
-        `--host-resolver-rules=MAP ${HOST} ${IP}`,
-      ],
+      args: IP ? [`--host-resolver-rules=MAP ${HOST} ${IP}`] : [],
     },
   },
 });
