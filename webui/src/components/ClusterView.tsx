@@ -788,16 +788,26 @@ export function ClusterView({
             const writable = a.access.includes('write') && !readOnlyDiag;
             const label = resolveSchemaLabel(locale, cluster.id, a.id, a.label);
             const inputId = `attr-${cluster.id}-${a.id}`;
+            const labelId = `${inputId}-lbl`;
             const errId = `${inputId}-err`;
             const isNullDraft = st.draft === null;
+            const isRadioGroup = a.type === 'enum' && Boolean(a.enumValues && a.enumValues.length <= 5);
+            const hasLabelTarget = writable && !isNullDraft && !isRadioGroup;
 
             return (
               <div key={a.id} class={`attr-row ${st.isDirty ? 'attr-dirty' : ''}`}>
                 <div class="attr-head">
-                  <label for={inputId} class="attr-label">
-                    {label}
-                    {a.unit && <span class="muted"> ({a.unit})</span>}
-                  </label>
+                  {hasLabelTarget ? (
+                    <label for={inputId} class="attr-label">
+                      {label}
+                      {a.unit && <span class="muted"> ({a.unit})</span>}
+                    </label>
+                  ) : (
+                    <span id={labelId} class="attr-label">
+                      {label}
+                      {a.unit && <span class="muted"> ({a.unit})</span>}
+                    </span>
+                  )}
                   <span class="mono muted small">{a.id}</span>
                 </div>
 
@@ -893,7 +903,7 @@ export function ClusterView({
                     )}
                     {!isNullDraft && a.type === 'enum' && a.enumValues && (
                       a.enumValues.length <= 5 ? (
-                        <div role="radiogroup" aria-label={label} class="radio-group">
+                        <div role="radiogroup" aria-labelledby={labelId} class="radio-group">
                           {a.enumValues.map((ev, idx) => (
                             <label key={ev} class="radio-opt">
                               <input
@@ -1081,13 +1091,21 @@ export function ClusterView({
                   const inc = Boolean(arg.required || cst.included[aid]);
                   const val = cst.values[aid];
                   const ctrlId = `cmd-${cmd.id}-${aid}`;
+                  const hasCtrlTarget = inc && val !== null;
                   return (
                     <div key={aid} class="field">
                       <div class="attr-head">
-                        <label for={ctrlId}>
-                          {resolveSchemaLabel(locale, cluster.id, aid, arg.label)}
-                          {arg.unit && <span class="muted"> ({arg.unit})</span>}
-                        </label>
+                        {hasCtrlTarget ? (
+                          <label for={ctrlId}>
+                            {resolveSchemaLabel(locale, cluster.id, aid, arg.label)}
+                            {arg.unit && <span class="muted"> ({arg.unit})</span>}
+                          </label>
+                        ) : (
+                          <span class="attr-label">
+                            {resolveSchemaLabel(locale, cluster.id, aid, arg.label)}
+                            {arg.unit && <span class="muted"> ({arg.unit})</span>}
+                          </span>
+                        )}
                         {!arg.required && (
                           <label class="inline-check">
                             <input

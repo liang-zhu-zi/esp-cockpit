@@ -334,9 +334,10 @@ export function App() {
         <span class="muted small">
           {caps ? `Protocol v${caps.protocolVersion.major}.${caps.protocolVersion.minor}` : 'Offline UI'}
         </span>
-        <label class="lang-switch small">
+        <label for="app-lang-select" class="lang-switch small">
           <span>{t('app.lang')}:</span>
           <select
+            id="app-lang-select"
             value={locale}
             onChange={(e) => setLocale((e.target as HTMLSelectElement).value as Locale)}
           >

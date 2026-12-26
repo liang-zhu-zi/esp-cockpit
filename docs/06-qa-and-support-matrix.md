@@ -80,12 +80,12 @@
 
 | 操作系统 / 浏览器组合 | 精确 OS Build / 浏览器版本 | 根证书安装与指纹核对步骤 | 证书链/SAN/有效期校验、严格 CSP（无 `unsafe-inline` 报错）与初始化结果 | 测试日期 / 证据 / 状态 |
 | :--- | :--- | :--- | :--- | :--- |
-| **Windows / Microsoft Edge** | 待登记 | 待验证 | 未测 | **未验收** |
-| **Windows / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
+| **Windows / Microsoft Edge** | Windows 11 家庭版 26H2 (OS Build `26300.10253`) / Microsoft Edge `159.0.4402.78` (64 位) | 安装 `ESP-Cockpit E2E Test CA` 至“受信任的根证书颁发机构”并核对 SHA-256 指纹 | `https://esp-cockpit-e2e.local` 无 TLS 警告、严格 CSP 0 报错、DevTools Console/Issues 0 告警（首次未登录 `/rpc` `401` 属预分发探测预期行为，登录后刷新 0 告警）、`-32003` 双栏冲突合并与离线 i18n 通过 | `2026-12-26` / 实机人工验收 / **已通过** |
+| **Windows / Google Chrome** | Windows 11 家庭版 26H2 (OS Build `26300.10253`) / Google Chrome `159.0.8154.113` (64 位) | 安装 `ESP-Cockpit E2E Test CA` 至“受信任的根证书颁发机构”并核对 SHA-256 指纹 | `https://esp-cockpit-e2e.local` 无 TLS 警告、严格 CSP 0 报错、修复 `<label for>` 错配后 DevTools Console/Issues 0 告警（首次未登录 `/rpc` `401` 属预分发探测预期行为）、初始化/登录/读写/`-32003` 双栏冲突合并与离线 i18n 通过 | `2026-12-26` / 实机人工验收 / **已通过** |
 | **macOS / Safari** | 待登记 | 待验证 | 未测 | **未验收** |
 | **macOS / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
-| **iOS & iPadOS / Safari** | 待登记 | 待验证 | 未测 | **未验收** |
-| **Android / Google Chrome** | 待登记 | 待验证 | 未测 | **未验收** |
+| **iOS & iPadOS / Safari** | iOS `27.3.1` / Safari（系统内置） | Safari 下载 `.cer` 描述文件安装，并开启“关于本机 → 证书信任设置”完全信任 | `https://esp-cockpit-e2e.local`（mDNS）无 TLS 警告、登录/读写/`-32003` 双栏冲突合并与离线 i18n 通过 | `2026-12-26` / 实机人工验收 / **已通过** |
+| **Android / Google Chrome** | 待登记 | 待验证 | 未测（本轮取消） | **未验收** |
 
 ## 4. 组件首版与产品级信任验收签署表
 
@@ -96,7 +96,7 @@
 | **组件首版门槛** (v1.0 发布阻塞) | **设备证书 API 与本地轮换** | 组件维护者 | 在 Wi-Fi 与 Ethernet 配置下分别验证 ECDSA P-256 私钥不可导出、CSR 导出与 `pending_key` 跨重启/恢复窗口 NVS 持久化、基于 `ca_bundle_pem` 的错误链/SAN/EKU/过期证书拒绝（`-32012`）、成功原子切换并即时重载 HTTPS/WSS 监听上下文（保留活动 RAM 会话）、`ESP_COCKPIT_EVENT_CERT_EXPIRED` 事件派发及常规管理面无明文 HTTP 降级。 | **已验收（组件实机闭环）**（[phase3-e2e-2026-12-25](./evidence/phase3-e2e-2026-12-25/)、[phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)） |
 | **组件首版门槛** (v1.0 发布阻塞) | **可信时间与本地恢复通道** | 组件维护者 | 验证 `trusted_utc=false`（含无电池后备 RTC 冷启动断电场景）时不误报过期且导入跳过当前时钟比对（仍校验 `not_after > not_before`）、时钟前跳/回拨边界安全、`true` 且过期时关闭常规管理端点；物理触发隔离强密码 SoftAP 恢复窗口（`http://192.168.4.1`）仅开放 `/recovery/*`（`/rpc` 与 `/rpc/ws` 返回 `404`），且端口 80 仅绑定 `"esp_cockpit_rec_ap"` 并校验 `Host: 192.168.4.1`（`Config-B` 以太网在线期间以太网 IP:80 不可达）；验证 `POST /rpc` 与 `GET /rpc/ws` 缺失或不匹配 `Origin` 一律返回 `403`。 | **已验收（组件实机闭环）**（[bsp-smoke-2026-12-25-gate2.5](./evidence/bsp-smoke-2026-12-25-gate2.5/)、[phase3-e2e-2026-12-25](./evidence/phase3-e2e-2026-12-25/)、[phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)） |
 | **组件首版门槛** (v1.0 发布阻塞) | **掉电一致性与前端包验签** | 组件维护者 | 验证审计日志环形覆盖（`audit.list` 升序返回）与恢复出厂擦除（清理未消费 `pending_key` 但保留活动证书/私钥）的掉电一致性；验证 Flash 前端资源包 `FEXTRA` ECDSA-SHA256 签名失败、Zip-Bomb 超限及启动加载时 `fs.bundle_version < embedded.bundle_version` 安全回退至内嵌前端，且下发的 CSP 哈希头（含全零摘要 `'none'`）在浏览器零报错通过。 | **已验收（组件实机与 Host FI-05 闭环）**（[bsp-smoke-2026-12-25-gate2.5](./evidence/bsp-smoke-2026-12-25-gate2.5/)、[phase3-e2e-2026-12-25](./evidence/phase3-e2e-2026-12-25/)、[phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)） |
-| **组件首版门槛** (v1.0 发布阻塞) | **无障碍、离线 i18n、示例工程与文档一致性** | 组件维护者 | 在支持矩阵登记的主流桌面与移动浏览器上完成 WCAG 2.2 AA 手动键盘导航与屏幕阅读器实测；验证英文基线及内置多语言完全离线加载（零外网/CDN 请求）；在 Wi-Fi 与 Ethernet 配置下分别跑通端到端参考示例工程完整读写/持久化/冲突合并闭环；验证仓库内文档链接、`esp_cockpit.h` 声明与 34 项 `limits` 字段表 100% 一致且未实测项均标为未验收。 | **部分完成（待 6 平台人工浏览器与读屏实测）**（示例 Config-A/B、Chromium Playwright/axe-core、离线 i18n 与 README/API/34-`limits` 一致性已闭环，见 [phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)） |
+| **组件首版门槛** (v1.0 发布阻塞) | **无障碍、离线 i18n、示例工程与文档一致性** | 组件维护者 | 在支持矩阵登记的主流桌面与移动浏览器上完成 WCAG 2.2 AA 手动键盘导航与屏幕阅读器实测；验证英文基线及内置多语言完全离线加载（零外网/CDN 请求）；在 Wi-Fi 与 Ethernet 配置下分别跑通端到端参考示例工程完整读写/持久化/冲突合并闭环；验证仓库内文档链接、`esp_cockpit.h` 声明与 34 项 `limits` 字段表 100% 一致且未实测项均标为未验收。 | **部分完成（3/6 平台实机通过：Windows Edge/Chrome、iOS Safari；待 macOS Safari/Chrome、Android Chrome 及读屏实测）**（示例 Config-A/B、Chromium Playwright/axe-core、离线 i18n 与 README/API/34-`limits` 一致性已闭环，见 [phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)） |
 | **产品试产门槛** (量产发布阻塞) | **产品 PKI 策略、库存周转与 15 年轮换** | 产品安全/PKI 负责人 | 书面批准证书有效期（须满足私有根浏览器硬上限 $\le 825$ 天，推荐策略 $\le 398$ 天）、到期告警提前量、硬件 RTC/授时源策略及库存超过所选出厂叶证书有效期的设备的开箱激活恢复指引；完成离线 CSR 轮换与中间 CA 轮换演练，支撑 $\ge 15$ 年离线管理目标。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **工厂身份绑定与标签核对** | 制造负责人 / QA | 试产抽检证明 `factory-id` 唯一、Encrypted NVS 已启用、证书 SAN、设备直达二维码与包装根证书指纹一一对应。 | **未验收** |
 | **产品试产门槛** (量产发布阻塞) | **按键 UX、远程恢复与 RMA/报废运营** | 产品 PKI / 客服负责人 | 验证单/多物理按键触发时序无误触；验证远程恢复门户（一次性恢复码 + 购买账户双重核验后签发新证、旧证停用、恢复码作废）与本地恢复 SoftAP 接入凭据（`recovery_ap_password`）的完整衔接闭环、遗失后的授权维修/RMA 闭环及设备报废/二手流转时的密钥彻底销毁流程。 | **未验收** |
@@ -152,7 +152,8 @@
     * **Phase 5 P0 收口实机边界与参考示例闭环（见 [phase5-p0-closure-2026-12-26](./evidence/phase5-p0-closure-2026-12-26/)）**：
       * **P0-1 实机边界（`cockpit_e2e_test/p0_boundary_verify.py`，19 s 全过）**：补齐实时可信 UTC 过期锁定/解锁与 `ESP_COCKPIT_EVENT_CERT_EXPIRED` 派发（`esp_cockpit_pki.c` / `esp_cockpit_security.c` / `esp_cockpit_transport.c`）及启动阶段 Flash FS 前端包校验回退（`esp_cockpit_webui.c`）；实机通过坏签拒收（`0x103`）、合法签名 v2 在线切换（新 ETag + 全零 `'none'` CSP）、低版本降级拦截（`0x10a` = `ESP_ERR_INVALID_VERSION`）、损坏 FS 重启安全回退至内嵌 WebUI、`trusted=0` 超期不误锁、`trusted=1` 30 天到期告警（`warning=1`）、`trusted=1` 超期派发 `CERT_EXPIRED` 并关闭 443 端口、恢复 `trusted=0` 自动解锁并恢复 HTTPS `200`。
       * **P0-2 参考示例工程（`examples/basic_external_network`）**：升级支持 Config-B 以太网（默认）与 Config-A Wi-Fi STA（Kconfig 可选）及应用 NVS 持久化；`ESP-IDF v6.1.1` 全矩阵交叉编译通过（`default 0x13e160`、`minimal-trimmed 0xd5720`、`fault-injection 0x13e2e0`、`config_a_wifi 0x130910`），**Config-B 与 Config-A 均实机通过** `GET /` 200+严格 CSP、`auth.initialize`、读写、陈旧版本 `-32003` 冲突拦截、硬重启 NVS 持久化（`enabled=True, setpoint=77`）。
-    * **仍待执行项**：`esp32s31` `rev v0.0` 多小时长稳异常监控，以及 6 平台桌面/移动浏览器手动兼容与屏幕阅读器矩阵；
+    * **真实浏览器矩阵阶段记录（`2026-12-26`）**：已完成 **Windows 11（Chrome `159.0.8154.113`、Edge `159.0.4402.78`）** 与 **iOS `27.3.1`（Safari）** 3/6 平台实机验收（均无 TLS 警告、严格 CSP 0 报错、`-32003` 双栏冲突合并与离线 i18n 通过）；期间在 Chrome DevTools 捕获并修复了 `<label for=...>` 错配告警（`webui/src/components/ClusterView.tsx`、`webui/src/App.tsx`，重新打包 `assets/webui_default.gz` `74,354 B -> 24,165 B`），修复后 Chrome/Edge 登录后刷新 Console 与 Issues 均为 0 告警。
+    * **仍待执行项**：`esp32s31` `rev v0.0` 多小时长稳异常监控，以及剩余 3 平台（macOS Safari/Chrome、Android Chrome）浏览器兼容与读屏矩阵；
   * **系统验收**：5+5 并发压测（含 5 路突发非对称 TLS 握手、30 分钟持续负载与慢客户端背压断连混合测试）、会话超时（含 WSS Close Code `4401` 主动断连）/CSRF/Origin 渗透测试、冷启动/掉电恢复及 `FI-01..FI-05` 实机验证。
 * **L3 浏览器端到端自动化测试（Phase 4/5 退出门槛）**：使用 **Playwright** 验证严格 CSP（`script-src 'sha256-...'` / `style-src 'sha256-...'`）无控制台违规告警、静态资源 `ETag` / `304` 协商缓存、初始化/登录（`>= 45 s`、`auth.password.change >= 60 s` 超时）/Schema 表单渲染、`-32003` 双栏草稿合并及 WCAG 2.2 AA 自动化扫描。
 
