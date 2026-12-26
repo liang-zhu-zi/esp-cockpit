@@ -49,6 +49,13 @@ esp_err_t cockpit_pki_parse_cert_info(
     int64_t now_utc_sec,
     esp_cockpit_cert_info_t *out_info);
 
+/* Recompute cert_info time flags and https_locked under inst->state_lock.
+ * Resets cert_expired_notified when the certificate is no longer expired;
+ * lifecycle task sets cert_expired_notified after dispatching the event. */
+void cockpit_pki_refresh_time_status_locked(
+    esp_cockpit_handle_t inst,
+    int64_t now_utc_sec);
+
 /* Load active identity (NVS A/B slot preferred, falling back to config.tls.initial_*).
  * Automatically clears any stale pend_key matching the active certificate's public key.
  * Caller frees non-NULL *out_cert_pem / *out_key_pem via cockpit_zeroize + cockpit_free. */

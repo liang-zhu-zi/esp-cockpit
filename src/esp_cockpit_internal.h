@@ -192,6 +192,7 @@ struct esp_cockpit {
     bool recovery_window_open;
     bool https_locked;
     bool identity_usable;
+    bool cert_expired_notified;
     bool has_pending_csr;
     uint64_t cred_gen;
     uint64_t next_conn_gen;

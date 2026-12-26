@@ -185,6 +185,25 @@ static void apply_time_flags(
     }
 }
 
+void cockpit_pki_refresh_time_status_locked(
+    esp_cockpit_handle_t inst,
+    int64_t now_utc_sec)
+{
+    if (inst == NULL) {
+        return;
+    }
+    if (!inst->identity_usable) {
+        inst->https_locked = true;
+        inst->cert_expired_notified = false;
+        return;
+    }
+    apply_time_flags(&inst->cert_info, inst->time_trusted, inst->cfg.tls.expiry_warning_days, now_utc_sec);
+    inst->https_locked = inst->cert_info.is_expired;
+    if (!inst->cert_info.is_expired) {
+        inst->cert_expired_notified = false;
+    }
+}
+
 static esp_err_t read_store_blob_alloc(
     const cockpit_store_ops_t *store,
     const char *key,

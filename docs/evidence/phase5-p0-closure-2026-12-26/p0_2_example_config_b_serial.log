@@ -1,0 +1,95 @@
+I (364) esp_image: segment 3: paddr=0014cd84 vaddr=2f007cec sizeI (8400) example: [EX-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0
+I (8760) esp_https_server: performing session handshake
+I (9080) example: [EX-CMD] INIT_OPEN err=0x0
+I (9250) esp_https_server: performing session handshake
+I (20720) example: event_id=2
+I (20720) example: event_id=6
+I (20810) esp_https_server: performing session handshake
+I (21260) esp_https_server: performing session handshake
+I (21560) esp_https_server: performing session handshake
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x400db15c
+Core1 Saved PC:0x2f006d1a
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Dec 26 2026 09:20:35
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (212) esp_image: segment 0: paddr=00020020 vaddr=400e0020 size=48304h (295684) map
+I (262) esp_image: segment 1: paddr=0006832c vaddr=2f000000 size=07cech ( 31980) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=dcd5ch (904540) map
+I (415) esp_image: segment 3: paddr=0014cd84 vaddr=2f007cec size=0c768h ( 51048) load
+I (426) esp_image: segment 4: paddr=001594f4 vaddr=2f014480 size=04c40h ( 19520) load
+I (436) boot: Loaded app from partition at offset 0x20000
+I (440) oct_psram: vendor id    : 0x0d (AP)
+I (440) oct_psram: Latency      : 0x01 (Fixed)
+I (440) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (440) oct_psram: dev id       : 0x03 (generation 4)
+I (441) oct_psram: density      : 0x05 (128 Mbit)
+I (441) oct_psram: good-die     : 0x06 (Pass)
+I (441) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (442) oct_psram: BurstType    : 0x00 ( Wrap)
+I (442) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (442) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (443) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (443) oct_psram: DriveStrength: 0x00 (1/1)
+I (444) MSPI Timing: Enter psram timing tuning
+I (599) esp_psram: Found 16MB PSRAM device
+I (599) esp_psram: Speed: 200MHz
+I (600) oct_psram: psram CS IO is dedicated
+I (600) cpu_start: Multicore app
+I (963) esp_psram: SPI SRAM memory test OK
+I (972) cpu_start: Pro cpu start user code
+I (972) cpu_start: cpu freq: 320000000 Hz
+I (972) app_init: Application information:
+I (972) app_init: Project name:     esp_cockpit_basic_external_netw
+I (972) app_init: App version:      7b4651d-dirty
+I (973) app_init: Compile time:     Dec 26 2026 09:20:09
+I (973) app_init: ELF file SHA256:  4ad94b441...
+I (973) app_init: ESP-IDF:          v6.1.1
+I (973) efuse_init: Min chip rev:     v0.0
+I (973) efuse_init: Max chip rev:     v0.99 
+I (974) efuse_init: Chip rev:         v0.0
+I (974) heap_init: Initializing. RAM available for dynamic allocation:
+I (974) heap_init: At 2F020010 len 0005AFA0 (363 KiB): RAM
+I (974) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (975) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (975) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (976) spi_flash: detected chip: generic
+I (976) spi_flash: flash io: dio
+I (977) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (978) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (978) oct_psram: psram CS IO is dedicated
+I (978) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (980) main_task: Started on CPU0
+I (980) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (980) main_task: Calling app_main()
+I (1000) nvs: NVS partition "nvs" is encrypted.
+I (1560) esp_eth.netif.netif_glue: <MAC>
+I (1560) esp_eth.netif.netif_glue: ethernet attached to netif
+I (7080) esp_netif_handlers: eth ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (7080) example: ETH got IP: <LAN_IP>
+I (7100) example: state 0 -> 1 (last_error=0x0)
+I (7100) example: state 1 -> 3 (last_error=0x0)
+I (7100) esp_https_server: Starting server
+I (7100) esp_https_server: Server listening on port 443
+I (7100) example: state 3 -> 4 (last_error=0x0)
+I (7100) example: [EX-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0
+I (7100) example: [EX-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0
+I (7100) example: ESP-Cockpit example ready (ip=<LAN_IP>, enabled=1, setpoint=77)
+I (7100) main_task: Returned from app_main()
+I (7310) esp_https_server: performing session handshake
+I (19680) esp_https_server: performing session handshake

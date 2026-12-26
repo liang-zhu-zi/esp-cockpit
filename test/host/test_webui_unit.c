@@ -327,10 +327,101 @@ static void test_frontend_install_atomic_lifecycle(void)
     EVP_PKEY_free(pkey);
 }
 
+static void test_startup_fs_load_and_fallback(void)
+{
+    char pub_pem[512];
+    size_t pub_len = 0u;
+    EVP_PKEY *pkey = gen_p256_key(pub_pem, &pub_len);
+
+    char tmp_dir[] = "/tmp/esp_cockpit_webui_boot_XXXXXX";
+    TEST_ASSERT_NOT_NULL(mkdtemp(tmp_dir));
+    char bundle_path[256];
+    (void)snprintf(bundle_path, sizeof(bundle_path), "%s/webui.gz", tmp_dir);
+
+    size_t emb1_len = 0u, emb3_len = 0u, fs2_len = 0u, bad2_len = 0u;
+    uint8_t *emb1 = build_fextra_bundle("<html>emb-v1</html>", 1u, 1u, NULL, false, false, &emb1_len);
+    uint8_t *emb3 = build_fextra_bundle("<html>emb-v3</html>", 1u, 3u, NULL, false, false, &emb3_len);
+    uint8_t *fs2 = build_fextra_bundle("<html>fs-v2</html>", 1u, 2u, pkey, false, false, &fs2_len);
+    uint8_t *bad2 = (uint8_t *)malloc(fs2_len);
+    TEST_ASSERT_NOT_NULL(bad2);
+    memcpy(bad2, fs2, fs2_len);
+    bad2_len = fs2_len;
+    bad2[10u + 2u + 4u + COCKPIT_FEXTRA_MANIFEST_LEN] ^= 0xFFu;
+
+    static const uint8_t k_ca[] = "DUMMY-CA";
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "esp-webui-boot.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_ca;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_ca);
+    cfg.frontend.fs_bundle_path = bundle_path;
+    cfg.frontend.bundle_pubkey_pem = (const uint8_t *)pub_pem;
+    cfg.frontend.bundle_pubkey_pem_len = pub_len;
+    const esp_cockpit_app_descriptor_t app = {
+        .namespace_id = "com.acme.webui.boot",
+        .clusters = NULL, .cluster_count = 0u,
+        .methods = NULL, .method_count = 0u,
+        .capabilities = NULL, .capability_count = 0u,
+        .app_error_first = 0, .app_error_last = 0,
+    };
+
+    /* 1. Valid signed FS v2 >= embedded v1 is selected at startup. */
+    FILE *fp = fopen(bundle_path, "wb");
+    TEST_ASSERT_NOT_NULL(fp);
+    TEST_ASSERT_EQUAL_size_t(fs2_len, fwrite(fs2, 1u, fs2_len, fp));
+    (void)fclose(fp);
+    esp_cockpit_webui_set_host_embedded_bundle(emb1, emb1_len);
+    esp_cockpit_handle_t h = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &h));
+    bool is_fs = false;
+    const char *etag = NULL, *csp = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_webui_acquire_reader(h, &is_fs, &etag, &csp));
+    TEST_ASSERT_TRUE(is_fs);
+    TEST_ASSERT_EQUAL_UINT32(2u, h->webui_ctx.fs_version);
+    cockpit_webui_release_reader(h, is_fs);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
+
+    /* 2. Bad signature in FS falls back to embedded v1. */
+    fp = fopen(bundle_path, "wb");
+    TEST_ASSERT_NOT_NULL(fp);
+    TEST_ASSERT_EQUAL_size_t(bad2_len, fwrite(bad2, 1u, bad2_len, fp));
+    (void)fclose(fp);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_webui_acquire_reader(h, &is_fs, &etag, &csp));
+    TEST_ASSERT_FALSE(is_fs);
+    TEST_ASSERT_EQUAL_STRING(h->webui_ctx.embedded_etag, etag);
+    cockpit_webui_release_reader(h, is_fs);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
+
+    /* 3. Valid signed FS v2 < embedded v3 is rejected (anti-rollback fallback). */
+    fp = fopen(bundle_path, "wb");
+    TEST_ASSERT_NOT_NULL(fp);
+    TEST_ASSERT_EQUAL_size_t(fs2_len, fwrite(fs2, 1u, fs2_len, fp));
+    (void)fclose(fp);
+    esp_cockpit_webui_set_host_embedded_bundle(emb3, emb3_len);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_webui_acquire_reader(h, &is_fs, &etag, &csp));
+    TEST_ASSERT_FALSE(is_fs);
+    TEST_ASSERT_EQUAL_UINT32(3u, h->webui_ctx.embedded_version);
+    cockpit_webui_release_reader(h, is_fs);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
+
+    esp_cockpit_webui_set_host_embedded_bundle(NULL, 0u);
+    (void)unlink(bundle_path);
+    (void)rmdir(tmp_dir);
+    free(emb1);
+    free(emb3);
+    free(fs2);
+    free(bad2);
+    EVP_PKEY_free(pkey);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_fextra_validation_positive_and_negative);
     RUN_TEST(test_frontend_install_atomic_lifecycle);
+    RUN_TEST(test_startup_fs_load_and_fallback);
     return UNITY_END();
 }

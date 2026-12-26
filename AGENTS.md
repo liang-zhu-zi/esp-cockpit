@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已完成 Phase 0.5（Gate 1）评审闭环与 Gate 2 干净提交 BSP 实机证据归档（`docs v1.0-rc.6` 基线，`07-internal-design.md` 已闭环全部 P0/P1 评审发现，Gate 2 日志归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/`），当前处于 Phase 1 纯逻辑核心模块实现与 L1 Host 测试阶段（`src/core`、`src/rpc`、`src/webui` 校验器与安装器、`src/security` ECWP/审计环/会话状态机）；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/` 与 `examples/basic_external_network/`。
+- 当前仓库已完成 Phase 1–5 核心实现、WebUI、实机 E2E 与双配置 30 分钟 5+5 压测（`docs v1.0-rc.6` 基线，Gate 2/2.5 归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/` 与 `bsp-smoke-2026-12-25-gate2.5/`，Config-A/B 9/9 E2E 归档于 `docs/evidence/phase3-e2e-2026-12-25/`，5+5 30 min 压测与 34 项 `limits` 标定归档于 `docs/evidence/phase5-stress-5x5-2026-12-26/`，Playwright + axe-core L3 套件位于 `test/e2e_webui/`），当前处于 v1.0 首版门槛收口阶段；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/`、`test_apps/cockpit_e2e_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh

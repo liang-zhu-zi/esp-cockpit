@@ -207,13 +207,10 @@ esp_err_t esp_cockpit_get_certificate_info(
         out_info->time_trusted = handle->time_trusted;
         out_info->has_pending_csr = handle->has_pending_csr;
     } else {
+        cockpit_pki_refresh_time_status_locked(handle, cockpit_time_utc_sec());
         *out_info = handle->cert_info;
         out_info->time_trusted = handle->time_trusted;
         out_info->has_pending_csr = handle->has_pending_csr;
-        if (!handle->time_trusted) {
-            out_info->is_expired = false;
-            out_info->expiry_warning = false;
-        }
     }
     cockpit_mutex_unlock(&handle->state_lock);
     return ESP_OK;
@@ -232,6 +229,7 @@ esp_err_t esp_cockpit_set_time_trusted(
         return ESP_ERR_INVALID_STATE;
     }
     handle->time_trusted = trusted_utc;
+    cockpit_pki_refresh_time_status_locked(handle, cockpit_time_utc_sec());
     cockpit_mutex_unlock(&handle->state_lock);
     cockpit_transport_notify_time_trusted(handle, trusted_utc);
     return ESP_OK;

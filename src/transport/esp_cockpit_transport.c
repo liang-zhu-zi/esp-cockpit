@@ -2137,9 +2137,26 @@ static void lifecycle_task_fn(void *arg)
         tp->cmd_exit_recovery = false;
         const esp_cockpit_state_t cur_st = inst->state;
         const bool net_ready = inst->network_ready;
+        if (cur_st != ESP_COCKPIT_STATE_STOPPING) {
+            cockpit_pki_refresh_time_status_locked(inst, cockpit_time_utc_sec());
+        }
         const bool usable = inst->identity_usable;
         const bool locked = inst->https_locked;
+        const bool emit_cert_expired = (cur_st != ESP_COCKPIT_STATE_STOPPING &&
+                                        usable &&
+                                        inst->cert_info.is_expired &&
+                                        !inst->cert_expired_notified);
+        if (emit_cert_expired) {
+            inst->cert_expired_notified = true;
+        }
         cockpit_mutex_unlock(&inst->state_lock);
+
+        if (emit_cert_expired && !do_stop) {
+            esp_cockpit_event_data_t ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.event_id = ESP_COCKPIT_EVENT_CERT_EXPIRED;
+            cockpit_transport_dispatch_event(inst, &ev);
+        }
 
         if (do_stop) {
             drain_and_stop_https(inst, 1012u);
@@ -2325,6 +2342,30 @@ static void lifecycle_task_fn(void *arg)
                 inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
                 cockpit_mutex_unlock(&inst->state_lock);
                 emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
+            }
+        }
+
+        /* Enforce live certificate expiry lock/unlock even without an explicit network toggle. */
+        if (cur_st == ESP_COCKPIT_STATE_READY && net_ready) {
+            if (locked && tp->https_hd != NULL) {
+                drain_and_stop_https(inst, 1012u);
+                if (tp->web_quota_held) {
+                    web_quota_release();
+                    tp->web_quota_held = false;
+                }
+            } else if (!locked && usable && tp->https_hd == NULL) {
+                if (tp->web_quota_held || web_quota_acquire()) {
+                    tp->web_quota_held = true;
+                    const esp_err_t serr = start_https_server(inst);
+                    if (serr != ESP_OK) {
+                        web_quota_release();
+                        tp->web_quota_held = false;
+                        cockpit_mutex_lock(&inst->state_lock);
+                        inst->state = ESP_COCKPIT_STATE_ERROR;
+                        cockpit_mutex_unlock(&inst->state_lock);
+                        emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, serr);
+                    }
+                }
             }
         }
 

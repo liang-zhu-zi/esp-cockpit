@@ -1,0 +1,22 @@
+menu "ESP-Cockpit Example Configuration"
+    choice EXAMPLE_NETWORK_MODE
+        prompt "Primary network interface"
+        default EXAMPLE_NET_ETH_ESP32S31
+
+        config EXAMPLE_NET_ETH_ESP32S31
+            bool "Config-B: RGMII Ethernet (YT8531 on ESP32-S31-Function-CoreBoard-1)"
+
+        config EXAMPLE_NET_WIFI_STA
+            bool "Config-A: Managed Wi-Fi STA"
+    endchoice
+
+    config EXAMPLE_WIFI_SSID
+        string "Wi-Fi STA SSID (Config-A only)"
+        depends on EXAMPLE_NET_WIFI_STA
+        default ""
+
+    config EXAMPLE_WIFI_PASSWORD
+        string "Wi-Fi STA Password (Config-A only)"
+        depends on EXAMPLE_NET_WIFI_STA
+        default ""
+endmenu

@@ -98,6 +98,7 @@ void cockpit_webui_refresh_embedded_meta(esp_cockpit_handle_t inst)
     (void)cockpit_webui_build_etag(meta.uncompressed_sha256, inst->webui_ctx.embedded_etag);
     (void)cockpit_webui_build_csp_header(&meta, inst->webui_ctx.embedded_csp, sizeof(inst->webui_ctx.embedded_csp));
     inst->webui_ctx.has_embedded_meta = true;
+    const uint32_t emb_ver = meta.bundle_version;
     if (!inst->webui_ctx.is_fs_bundle) {
         inst->webui_ctx.active = true;
         inst->webui_ctx.active_meta = meta;
@@ -105,6 +106,56 @@ void cockpit_webui_refresh_embedded_meta(esp_cockpit_handle_t inst)
         memcpy(inst->webui_ctx.active_csp, inst->webui_ctx.embedded_csp, sizeof(inst->webui_ctx.active_csp));
     }
     cockpit_mutex_unlock(&inst->state_lock);
+
+    /* Attempt startup Flash FS bundle load; any failure safely falls back to embedded. */
+    if (inst->cfg.frontend.fs_bundle_path != NULL &&
+        inst->cfg.frontend.bundle_pubkey_pem != NULL &&
+        inst->cfg.frontend.bundle_pubkey_pem_len > 0u) {
+        FILE *fp = fopen(inst->cfg.frontend.fs_bundle_path, "rb");
+        if (fp != NULL) {
+            bool fs_ok = false;
+            cockpit_bundle_meta_t fs_meta;
+            memset(&fs_meta, 0, sizeof(fs_meta));
+            if (fseek(fp, 0, SEEK_END) == 0) {
+                const long fsz = ftell(fp);
+                if (fsz > 0 && fseek(fp, 0, SEEK_SET) == 0) {
+                    file_reader_ctx_t rctx = { .fp = fp };
+                    if (cockpit_webui_validate_stream(
+                            file_read_cb,
+                            &rctx,
+                            (size_t)fsz,
+                            inst->cfg.frontend.max_uncompressed_bytes,
+                            COCKPIT_BUNDLE_PROTOCOL_MAJOR,
+                            (emb_ver > 0u) ? emb_ver : 1u,
+                            inst->cfg.frontend.bundle_pubkey_pem,
+                            inst->cfg.frontend.bundle_pubkey_pem_len,
+                            true,
+                            &fs_meta) == ESP_OK) {
+                        fs_ok = true;
+                    }
+                }
+            }
+            (void)fclose(fp);
+
+            cockpit_mutex_lock(&inst->state_lock);
+            if (fs_ok) {
+                inst->webui_ctx.active = true;
+                inst->webui_ctx.is_fs_bundle = true;
+                inst->webui_ctx.fs_version = fs_meta.bundle_version;
+                inst->webui_ctx.active_meta = fs_meta;
+                (void)cockpit_webui_build_etag(fs_meta.uncompressed_sha256, inst->webui_ctx.active_etag);
+                (void)cockpit_webui_build_csp_header(&fs_meta, inst->webui_ctx.active_csp, sizeof(inst->webui_ctx.active_csp));
+            } else {
+                inst->webui_ctx.is_fs_bundle = false;
+                inst->webui_ctx.fs_version = 0u;
+                inst->webui_ctx.active = true;
+                inst->webui_ctx.active_meta = inst->webui_ctx.embedded_meta;
+                memcpy(inst->webui_ctx.active_etag, inst->webui_ctx.embedded_etag, sizeof(inst->webui_ctx.active_etag));
+                memcpy(inst->webui_ctx.active_csp, inst->webui_ctx.embedded_csp, sizeof(inst->webui_ctx.active_csp));
+            }
+            cockpit_mutex_unlock(&inst->state_lock);
+        }
+    }
 }
 
 esp_err_t cockpit_webui_acquire_reader(

@@ -1,7 +1,15 @@
 idf_component_register(
     SRCS "main.c"
     INCLUDE_DIRS "."
-    EMBED_TXTFILES "certs/ca_cert.pem" "certs/device_cert.pem" "certs/device_key.pem"
+    EMBED_TXTFILES
+        "certs/ca_cert.pem"
+        "certs/device_cert.pem"
+        "certs/device_key.pem"
+        "certs/bundle_pub.pem"
+    EMBED_FILES
+        "certs/webui_v2_valid.gz"
+        "certs/webui_v2_badsig.gz"
+        "certs/webui_v1_downgrade.gz"
     REQUIRES
         esp-cockpit
         esp_eth
@@ -11,6 +19,7 @@ idf_component_register(
         nvs_flash
         esp_timer
         esp_system
+        spiffs
         lwip
         mdns
         driver

@@ -1,0 +1,10 @@
+[EX config_a_wifi] READY: {'ip': '<LAN_IP>', 'state': 4, 'admin': 0, 'init_win': 0}
+[PASS] GET / 200 CSP ok
+[PASS] auth.initialize 200
+[PASS] read initial enabled=False(e1) setpoint=50(s1)
+[PASS] write enabled=true setpoint=77
+[PASS] stale-version write returned -32003 conflict
+[EX] Hard resetting board to verify NVS persistence...
+[PASS] Persisted across reboot: enabled=True setpoint=77
+
+=== EXAMPLE config_a_wifi VERIFICATION PASSED ===

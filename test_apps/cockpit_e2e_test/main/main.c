@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "esp_check.h"
@@ -16,6 +17,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_spiffs.h"
 #include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -36,6 +38,14 @@ extern const uint8_t device_cert_pem_start[] asm("_binary_device_cert_pem_start"
 extern const uint8_t device_cert_pem_end[] asm("_binary_device_cert_pem_end");
 extern const uint8_t device_key_pem_start[] asm("_binary_device_key_pem_start");
 extern const uint8_t device_key_pem_end[] asm("_binary_device_key_pem_end");
+extern const uint8_t bundle_pub_pem_start[] asm("_binary_bundle_pub_pem_start");
+extern const uint8_t bundle_pub_pem_end[] asm("_binary_bundle_pub_pem_end");
+extern const uint8_t webui_v2_valid_gz_start[] asm("_binary_webui_v2_valid_gz_start");
+extern const uint8_t webui_v2_valid_gz_end[] asm("_binary_webui_v2_valid_gz_end");
+extern const uint8_t webui_v2_badsig_gz_start[] asm("_binary_webui_v2_badsig_gz_start");
+extern const uint8_t webui_v2_badsig_gz_end[] asm("_binary_webui_v2_badsig_gz_end");
+extern const uint8_t webui_v1_downgrade_gz_start[] asm("_binary_webui_v1_downgrade_gz_start");
+extern const uint8_t webui_v1_downgrade_gz_end[] asm("_binary_webui_v1_downgrade_gz_end");
 
 #define NET_GOT_IP_BIT BIT0
 #define REC_AP_IF_KEY  "esp_cockpit_rec_ap"
@@ -503,6 +513,8 @@ static void on_cockpit_event(
             xTaskNotifyGive(s_wifi_resume_task);
         }
 #endif
+    } else if (event->event_id == ESP_COCKPIT_EVENT_CERT_EXPIRED) {
+        ESP_LOGI(TAG, "[E2E-EVT] CERT_EXPIRED");
     } else {
         ESP_LOGI(TAG, "[E2E-EVT] event_id=%d", (int)event->event_id);
     }
@@ -800,6 +812,65 @@ static void handle_serial_cmd(const char *cmd)
     } else if (strcmp(cmd, "FACTORY_RESET") == 0) {
         const esp_err_t err = esp_cockpit_factory_reset(s_cockpit);
         ESP_LOGI(TAG, "[E2E-CMD] FACTORY_RESET err=0x%x", (unsigned)err);
+    } else if (strncmp(cmd, "TIME_SET ", 9) == 0) {
+        long long utc_sec = 0;
+        int trusted = 0;
+        if (sscanf(cmd + 9, "%lld %d", &utc_sec, &trusted) == 2) {
+            struct timeval tv = { .tv_sec = (time_t)utc_sec, .tv_usec = 0 };
+            (void)settimeofday(&tv, NULL);
+            (void)esp_cockpit_set_time_trusted(s_cockpit, trusted != 0);
+            esp_cockpit_cert_info_t ci = {0};
+            esp_cockpit_security_status_t sec = {0};
+            (void)esp_cockpit_get_certificate_info(s_cockpit, &ci);
+            (void)esp_cockpit_get_security_status(s_cockpit, &sec);
+            ESP_LOGI(TAG, "[E2E-CMD] TIME_SET utc=%lld trusted=%d locked=%d expired=%d warning=%d",
+                     utc_sec, trusted != 0 ? 1 : 0,
+                     sec.https_locked ? 1 : 0,
+                     ci.is_expired ? 1 : 0,
+                     ci.expiry_warning ? 1 : 0);
+        } else {
+            ESP_LOGE(TAG, "[E2E-CMD] TIME_SET parse error");
+        }
+    } else if (strcmp(cmd, "WEBUI_TEST") == 0) {
+        const struct {
+            const uint8_t *data;
+            size_t len;
+        } cases[3] = {
+            { webui_v2_badsig_gz_start, (size_t)(webui_v2_badsig_gz_end - webui_v2_badsig_gz_start) },
+            { webui_v2_valid_gz_start, (size_t)(webui_v2_valid_gz_end - webui_v2_valid_gz_start) },
+            { webui_v1_downgrade_gz_start, (size_t)(webui_v1_downgrade_gz_end - webui_v1_downgrade_gz_start) },
+        };
+        esp_err_t res[3] = { ESP_FAIL, ESP_FAIL, ESP_FAIL };
+        for (int i = 0; i < 3; i++) {
+            esp_cockpit_frontend_installer_handle_t ih = NULL;
+            esp_err_t err = esp_cockpit_frontend_install_begin(s_cockpit, cases[i].len, &ih);
+            if (err == ESP_OK) {
+                err = esp_cockpit_frontend_install_write(ih, cases[i].data, cases[i].len);
+                if (err == ESP_OK) {
+                    err = esp_cockpit_frontend_install_commit(ih);
+                } else {
+                    (void)esp_cockpit_frontend_install_abort(ih);
+                }
+            }
+            res[i] = err;
+        }
+        ESP_LOGI(TAG, "[E2E-CMD] WEBUI_TEST badsig=0x%x valid=0x%x downgrade=0x%x",
+                 (unsigned)res[0], (unsigned)res[1], (unsigned)res[2]);
+    } else if (strcmp(cmd, "WEBUI_CORRUPT_FS") == 0) {
+        const size_t len = (size_t)(webui_v2_badsig_gz_end - webui_v2_badsig_gz_start);
+        FILE *fp = fopen("/spiffs/webui.gz", "wb");
+        int ok = 0;
+        if (fp != NULL) {
+            if (fwrite(webui_v2_badsig_gz_start, 1u, len, fp) == len) {
+                ok = 1;
+            }
+            (void)fflush(fp);
+            (void)fclose(fp);
+        }
+        ESP_LOGI(TAG, "[E2E-CMD] WEBUI_CORRUPT_FS ok=%d", ok);
+    } else if (strcmp(cmd, "WEBUI_CLEAR_FS") == 0) {
+        (void)unlink("/spiffs/webui.gz");
+        ESP_LOGI(TAG, "[E2E-CMD] WEBUI_CLEAR_FS ok=1");
     } else if (strcmp(cmd, "RECOVERY_OPEN") == 0) {
 #if !CONFIG_E2E_MODE_CONFIG_B_ETH
         s_wifi_paused_for_recovery = true;
@@ -864,6 +935,14 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
+    const esp_vfs_spiffs_conf_t spiffs_cfg = {
+        .base_path = "/spiffs",
+        .partition_label = "spiffs",
+        .max_files = 4,
+        .format_if_mount_failed = true,
+    };
+    ESP_ERROR_CHECK(esp_vfs_spiffs_register(&spiffs_cfg));
+
     s_state.lock = xSemaphoreCreateMutex();
     s_net_events = xEventGroupCreate();
     ESP_ERROR_CHECK((s_state.lock != NULL && s_net_events != NULL) ? ESP_OK : ESP_ERR_NO_MEM);
@@ -888,6 +967,9 @@ void app_main(void)
     cfg.tls.initial_cert_pem_len = (size_t)(device_cert_pem_end - device_cert_pem_start);
     cfg.tls.initial_key_pem = device_key_pem_start;
     cfg.tls.initial_key_pem_len = (size_t)(device_key_pem_end - device_key_pem_start);
+    cfg.frontend.fs_bundle_path = "/spiffs/webui.gz";
+    cfg.frontend.bundle_pubkey_pem = bundle_pub_pem_start;
+    cfg.frontend.bundle_pubkey_pem_len = (size_t)(bundle_pub_pem_end - bundle_pub_pem_start);
 
     ESP_ERROR_CHECK(esp_cockpit_new(&cfg, &k_demo_app, &s_cockpit));
     ESP_ERROR_CHECK(esp_cockpit_register_event_handler(s_cockpit, on_cockpit_event, NULL));

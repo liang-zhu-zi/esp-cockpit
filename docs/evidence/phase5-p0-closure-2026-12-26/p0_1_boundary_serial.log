@@ -1,0 +1,197 @@
+I (39274) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275411 free_psram=16743692 min_int=229232 min_psram=16697936
+I (39464) cockpit_e2e: [E2E-CMD] WEBUI_CLEAR_FS ok=1
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006d1a
+Core1 Saved PC:0x2f006d1a
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Dec 25 2026 15:05:36
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=40100020 size=4a8ech (305388) map
+I (264) esp_image: segment 1: paddr=0006a914 vaddr=2f000000 size=05704h ( 22276) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=f0190h (983440) map
+I (428) esp_image: segment 3: paddr=001601b8 vaddr=2f005704 size=0ed50h ( 60752) load
+I (441) esp_image: segment 4: paddr=0016ef10 vaddr=2f014480 size=04cd8h ( 19672) load
+I (451) boot: Loaded app from partition at offset 0x20000
+I (454) oct_psram: vendor id    : 0x0d (AP)
+I (455) oct_psram: Latency      : 0x01 (Fixed)
+I (455) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (455) oct_psram: dev id       : 0x03 (generation 4)
+I (456) oct_psram: density      : 0x05 (128 Mbit)
+I (456) oct_psram: good-die     : 0x06 (Pass)
+I (456) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (457) oct_psram: BurstType    : 0x00 ( Wrap)
+I (457) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (457) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (458) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (458) oct_psram: DriveStrength: 0x00 (1/1)
+I (458) MSPI Timing: Enter psram timing tuning
+I (614) esp_psram: Found 16MB PSRAM device
+I (614) esp_psram: Speed: 200MHz
+I (615) oct_psram: psram CS IO is dedicated
+I (615) cpu_start: Multicore app
+I (978) esp_psram: SPI SRAM memory test OK
+I (986) cpu_start: Pro cpu start user code
+I (986) cpu_start: cpu freq: 320000000 Hz
+I (987) app_init: Application information:
+I (987) app_init: Project name:     esp_cockpit_e2e_test
+I (987) app_init: App version:      7b4651d-dirty
+I (987) app_init: Compile time:     Dec 26 2026 09:17:49
+I (988) app_init: ELF file SHA256:  20de4287a...
+I (988) app_init: ESP-IDF:          v6.1.1
+I (988) efuse_init: Min chip rev:     v0.0
+I (988) efuse_init: Max chip rev:     v0.99 
+I (988) efuse_init: Chip rev:         v0.0
+I (989) heap_init: Initializing. RAM available for dynamic allocation:
+I (989) heap_init: At 2F020920 len 0005A690 (361 KiB): RAM
+I (989) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (989) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (990) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (991) spi_flash: detected chip: generic
+I (991) spi_flash: flash io: dio
+I (992) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (992) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (993) oct_psram: psram CS IO is dedicated
+I (993) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (994) main_task: Started on CPU0
+I (994) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (994) main_task: Calling app_main()
+I (1034) nvs: NVS partition "nvs" is encrypted.
+I (1604) esp_eth.netif.netif_glue: <MAC>
+I (1604) esp_eth.netif.netif_glue: ethernet attached to netif
+I (6474) esp_netif_handlers: eth ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (6474) cockpit_e2e: [E2E-NET] ETH_IP=<LAN_IP>
+I (6474) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (6474) mdns_mem: mDNS task will be created from internal RAM
+I (6474) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (6494) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (6504) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (6504) esp_https_server: Starting server
+I (6504) esp_https_server: Server listening on port 443
+I (6504) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (6504) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=270951 free_psram=16743692 min_int=238920 min_psram=16697936
+I (6504) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=270951 free_psram=16743692 min_int=238920 min_psram=16697936
+I (6504) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=270951 free_psram=16743692
+I (6504) main_task: Returned from app_main()
+I (6634) esp_https_server: performing session handshake
+I (7334) cockpit_e2e: [E2E-CMD] WEBUI_TEST badsig=0x103 valid=0x0 downgrade=0x10a
+I (7474) esp_https_server: performing session handshake
+I (7804) cockpit_e2e: [E2E-CMD] WEBUI_CORRUPT_FS ok=1
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006d1a
+Core1 Saved PC:0x2f006d1a
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Dec 25 2026 15:05:36
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=40100020 size=4a8ech (305388) map
+I (264) esp_image: segment 1: paddr=0006a914 vaddr=2f000000 size=05704h ( 22276) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=f0190h (983440) map
+I (428) esp_image: segment 3: paddr=001601b8 vaddr=2f005704 size=0ed50h ( 60752) load
+I (441) esp_image: segment 4: paddr=0016ef10 vaddr=2f014480 size=04cd8h ( 19672) load
+I (451) boot: Loaded app from partition at offset 0x20000
+I (454) oct_psram: vendor id    : 0x0d (AP)
+I (455) oct_psram: Latency      : 0x01 (Fixed)
+I (455) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (455) oct_psram: dev id       : 0x03 (generation 4)
+I (456) oct_psram: density      : 0x05 (128 Mbit)
+I (456) oct_psram: good-die     : 0x06 (Pass)
+I (456) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (457) oct_psram: BurstType    : 0x00 ( Wrap)
+I (457) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (457) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (458) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (458) oct_psram: DriveStrength: 0x00 (1/1)
+I (458) MSPI Timing: Enter psram timing tuning
+I (616) esp_psram: Found 16MB PSRAM device
+I (616) esp_psram: Speed: 200MHz
+I (617) oct_psram: psram CS IO is dedicated
+I (617) cpu_start: Multicore app
+I (980) esp_psram: SPI SRAM memory test OK
+I (989) cpu_start: Pro cpu start user code
+I (989) cpu_start: cpu freq: 320000000 Hz
+I (989) app_init: Application information:
+I (989) app_init: Project name:     esp_cockpit_e2e_test
+I (990) app_init: App version:      7b4651d-dirty
+I (990) app_init: Compile time:     Dec 26 2026 09:17:49
+I (990) app_init: ELF file SHA256:  20de4287a...
+I (990) app_init: ESP-IDF:          v6.1.1
+I (990) efuse_init: Min chip rev:     v0.0
+I (991) efuse_init: Max chip rev:     v0.99 
+I (991) efuse_init: Chip rev:         v0.0
+I (991) heap_init: Initializing. RAM available for dynamic allocation:
+I (991) heap_init: At 2F020920 len 0005A690 (361 KiB): RAM
+I (992) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (992) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (992) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (993) spi_flash: detected chip: generic
+I (993) spi_flash: flash io: dio
+I (994) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (995) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (995) oct_psram: psram CS IO is dedicated
+I (995) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (997) main_task: Started on CPU0
+I (997) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (997) main_task: Calling app_main()
+I (1037) nvs: NVS partition "nvs" is encrypted.
+I (1607) esp_eth.netif.netif_glue: <MAC>
+I (1607) esp_eth.netif.netif_glue: ethernet attached to netif
+I (7107) esp_netif_handlers: eth ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (7107) cockpit_e2e: [E2E-NET] ETH_IP=<LAN_IP>
+I (7107) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (7107) mdns_mem: mDNS task will be created from internal RAM
+I (7107) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (7127) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (7127) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (7137) esp_https_server: Starting server
+I (7137) esp_https_server: Server listening on port 443
+I (7137) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (7137) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=270951 free_psram=16743692 min_int=238920 min_psram=16697936
+I (7137) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=270951 free_psram=16743692 min_int=238920 min_psram=16697936
+I (7137) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=270951 free_psram=16743692
+I (7137) main_task: Returned from app_main()
+I (7567) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275175 free_psram=16743692 min_int=238920 min_psram=16697936
+I (7777) esp_https_server: performing session handshake
+I (8077) cockpit_e2e: [E2E-CMD] WEBUI_CLEAR_FS ok=1
+I (8187) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=0 locked=0 expired=0 warning=0
+I (8817) esp_https_server: performing session handshake
+I (9217) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829660136 trusted=1 locked=0 expired=0 warning=1
+I (9887) esp_https_server: performing session handshake
+I (10257) cockpit_e2e: [E2E-EVT] CERT_EXPIRED
+I (10257) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=1 locked=1 expired=1 warning=0
+I (10357) esp_https_server: Server shuts down, releasing SSL context
+I (10367) esp_https_server: Starting server
+I (10367) esp_https_server: Server listening on port 443
+I (10367) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=0 locked=0 expired=0 warning=0
+I (10457) esp_https_server: performing session handshake
+I (10807) cockpit_e2e: [E2E-CMD] TIME_SET utc=1798276794 trusted=0 locked=0 expired=0 warning=0

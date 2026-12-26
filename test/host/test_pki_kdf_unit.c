@@ -401,6 +401,59 @@ static void test_fi05_ab_cert_swap_power_loss_and_stale_pend_cleanup(void)
     free_test_ca(&ca);
 }
 
+static void test_trusted_time_expiry_and_https_lock(void)
+{
+    test_ca_t ca;
+    make_test_ca(&ca, "Time CA");
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_pki_instance(&ms, &ca);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_set_time_trusted(inst, false));
+
+    char csr[2048], leaf[4096];
+    size_t csr_len = 0u, leaf_len = 0u;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_generate_csr(inst, csr, sizeof(csr), &csr_len));
+    sign_leaf_from_csr(&ca, csr, NULL, "cockpit-test.local", true, false, -3600, 86400, leaf, sizeof(leaf), &leaf_len);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_import_certificate(inst, (const uint8_t *)leaf, leaf_len));
+
+    esp_cockpit_cert_info_t info;
+    esp_cockpit_security_status_t st;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_certificate_info(inst, &info));
+    TEST_ASSERT_FALSE(info.is_expired);
+    TEST_ASSERT_TRUE(info.not_after_unix > 0);
+
+    /* Simulate trusted UTC well past not_after_unix via internal locked refresh helper. */
+    cockpit_mutex_lock(&inst->state_lock);
+    inst->time_trusted = true;
+    cockpit_pki_refresh_time_status_locked(inst, info.not_after_unix + 3600);
+    const bool locked_when_expired = inst->https_locked;
+    const bool expired_flag = inst->cert_info.is_expired;
+    cockpit_mutex_unlock(&inst->state_lock);
+    TEST_ASSERT_TRUE(expired_flag);
+    TEST_ASSERT_TRUE(locked_when_expired);
+
+    /* Warning window before expiry. */
+    cockpit_mutex_lock(&inst->state_lock);
+    cockpit_pki_refresh_time_status_locked(inst, info.not_after_unix - 86400);
+    const bool warn_flag = inst->cert_info.expiry_warning;
+    const bool locked_when_warn = inst->https_locked;
+    cockpit_mutex_unlock(&inst->state_lock);
+    TEST_ASSERT_TRUE(warn_flag);
+    TEST_ASSERT_FALSE(locked_when_warn);
+
+    /* Clearing trusted_utc unlocks HTTPS even when expired wall-clock was set. */
+    cockpit_mutex_lock(&inst->state_lock);
+    cockpit_pki_refresh_time_status_locked(inst, info.not_after_unix + 3600);
+    TEST_ASSERT_TRUE(inst->https_locked);
+    inst->time_trusted = false;
+    cockpit_pki_refresh_time_status_locked(inst, info.not_after_unix + 3600);
+    cockpit_mutex_unlock(&inst->state_lock);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_security_status(inst, &st));
+    TEST_ASSERT_FALSE(st.https_locked);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+    free_test_ca(&ca);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -408,5 +461,6 @@ int main(void)
     RUN_TEST(test_cert_meta_codec_and_crc);
     RUN_TEST(test_csr_reuse_and_cert_import_validation);
     RUN_TEST(test_fi05_ab_cert_swap_power_loss_and_stale_pend_cleanup);
+    RUN_TEST(test_trusted_time_expiry_and_https_lock);
     return UNITY_END();
 }
