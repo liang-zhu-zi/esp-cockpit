@@ -181,3 +181,30 @@ export function isNewerSequence(nextSeq: string, lastSeq: string | null): boolea
   }
   return next > BigInt(lastSeq);
 }
+
+/**
+ * Client-side password policy pre-check matching device normalization:
+ * trim leading/trailing ASCII space (0x20) only, require printable ASCII (0x20..0x7E)
+ * and length 12..128 bytes.
+ */
+export function validatePasswordPolicy(raw: string): 'ok' | 'length' | 'ascii' {
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw.charCodeAt(start) === 0x20) {
+    start++;
+  }
+  while (end > start && raw.charCodeAt(end - 1) === 0x20) {
+    end--;
+  }
+  const len = end - start;
+  for (let i = start; i < end; i++) {
+    const code = raw.charCodeAt(i);
+    if (code < 0x20 || code > 0x7e) {
+      return 'ascii';
+    }
+  }
+  if (len < 12 || len > 128) {
+    return 'length';
+  }
+  return 'ok';
+}

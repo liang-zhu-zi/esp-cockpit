@@ -1,6 +1,6 @@
 export type Locale = 'en' | 'zh';
 
-const DICTS: Record<Locale, Record<string, string>> = {
+export const DICTS: Record<Locale, Record<string, string>> = {
   en: {
     'app.title': 'ESP-Cockpit',
     'app.subtitle': 'Local Device Management Console',
@@ -33,6 +33,9 @@ const DICTS: Record<Locale, Record<string, string>> = {
     'auth.submitLogin': 'Sign In',
     'auth.submitting': 'Verifying on device (may take up to 45 s)...',
     'auth.passwordMismatch': 'Passwords do not match.',
+    'auth.passwordPolicyHint': '12-128 printable ASCII characters (common weak passwords are rejected).',
+    'auth.passwordPolicyLength': 'Password must be between 12 and 128 characters after trimming outer spaces.',
+    'auth.passwordPolicyAscii': 'Password must contain printable ASCII characters only.',
     'auth.weakPassword': 'Password is too weak or does not meet policy requirements.',
     'auth.invalidCredentials': 'Incorrect password.',
     'auth.rateLimited': 'Too many attempts. Please wait before trying again.',
@@ -100,7 +103,9 @@ const DICTS: Record<Locale, Record<string, string>> = {
     'sec.importSubmit': 'Import Certificate',
     'sec.importOk': 'Certificate imported. Device reloaded TLS while keeping your session.',
     'sec.importReloading': 'Waiting for device TLS reload...',
+    'sec.importPollTimeout': 'Certificate imported, but post-reload verification timed out. Please refresh to confirm.',
     'sec.importError': 'Certificate import failed.',
+    'sec.copyFailed': 'Could not access clipboard. Select and copy the CSR text manually.',
     'sec.auditTitle': 'Security Audit Log',
     'sec.auditRefresh': 'Reload Log',
     'sec.auditLoadMore': 'Load Older',
@@ -144,6 +149,9 @@ const DICTS: Record<Locale, Record<string, string>> = {
     'auth.submitLogin': '登录',
     'auth.submitting': '正在设备端验证（最多可能需要 45 秒）...',
     'auth.passwordMismatch': '两次输入的密码不一致。',
+    'auth.passwordPolicyHint': '12–128 个可打印 ASCII 字符（拒绝常见弱密码）。',
+    'auth.passwordPolicyLength': '去除首尾空格后，密码长度须为 12 至 128 个字符。',
+    'auth.passwordPolicyAscii': '密码仅允许可打印 ASCII 字符。',
     'auth.weakPassword': '密码过弱或不符合安全策略。',
     'auth.invalidCredentials': '密码错误。',
     'auth.rateLimited': '尝试次数过多，请稍后再试。',
@@ -211,7 +219,9 @@ const DICTS: Record<Locale, Record<string, string>> = {
     'sec.importSubmit': '导入证书',
     'sec.importOk': '证书已导入，设备已完成 TLS 重载并保留当前会话。',
     'sec.importReloading': '等待设备重载 TLS...',
+    'sec.importPollTimeout': '证书已导入，但重载后自动确认超时，请手动刷新页面以核验状态。',
     'sec.importError': '证书导入失败。',
+    'sec.copyFailed': '无法访问剪贴板，请手动选中并复制 CSR 内容。',
     'sec.auditTitle': '安全审计日志',
     'sec.auditRefresh': '重新加载',
     'sec.auditLoadMore': '加载更早记录',

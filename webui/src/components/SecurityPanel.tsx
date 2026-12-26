@@ -8,6 +8,7 @@ import type {
   CertInfoResult,
   CsrResult,
 } from '../types';
+import { validatePasswordPolicy } from '../validation';
 
 interface SecurityPanelProps {
   locale: Locale;
@@ -57,7 +58,6 @@ export function SecurityPanel({
 
   // Audit state
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
-  const [auditNextSeq, setAuditNextSeq] = useState<string | null>(null);
   const [auditDropped, setAuditDropped] = useState('0');
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditErr, setAuditErr] = useState<string | null>(null);
@@ -74,24 +74,39 @@ export function SecurityPanel({
     }
   };
 
-  const loadAudit = async (startSeq?: string) => {
+  const loadAudit = async () => {
     if (!canAudit) return;
     setAuditBusy(true);
     setAuditErr(null);
     try {
       const limit = Math.max(1, Math.min(20, maxSchemaPageItems));
-      const params: Record<string, unknown> = { limit };
-      if (startSeq) params.startSeq = startSeq;
-      const res = await rpc.call<AuditListResult>('esp_cockpit.audit.list', params);
-      setAuditDropped(res.droppedCount);
-      setAuditNextSeq(res.nextStartSeq);
-      // Protocol returns ascending recordSeq; display newest-first locally.
-      const sorted = [...res.items].reverse();
-      if (startSeq) {
-        setAuditEntries((prev) => [...prev, ...sorted]);
-      } else {
-        setAuditEntries(sorted);
+      const bySeq = new Map<string, AuditEntry>();
+      let cursor: string | null = null;
+      let dropped = '0';
+
+      // Device returns ascending recordSeq pages; fetch all pages (bounded) and sort newest-first.
+      for (let page = 0; page < 64; page++) {
+        const params: Record<string, unknown> = { limit };
+        if (cursor !== null) params.startSeq = cursor;
+        const res = await rpc.call<AuditListResult>('esp_cockpit.audit.list', params);
+        dropped = res.droppedCount;
+        for (const item of res.items) {
+          bySeq.set(item.recordSeq, item);
+        }
+        if (!res.nextStartSeq || res.nextStartSeq === cursor || res.items.length === 0) {
+          break;
+        }
+        cursor = res.nextStartSeq;
       }
+
+      const sorted = Array.from(bySeq.values()).sort((a, b) => {
+        const sa = BigInt(a.recordSeq);
+        const sb = BigInt(b.recordSeq);
+        if (sa === sb) return 0;
+        return sa < sb ? 1 : -1;
+      });
+      setAuditDropped(dropped);
+      setAuditEntries(sorted);
     } catch (err) {
       setAuditErr(err instanceof Error ? err.message : 'Failed to load audit log');
     } finally {
@@ -111,6 +126,15 @@ export function SecurityPanel({
       setPwMsg({ kind: 'error', text: t('auth.passwordMismatch') });
       return;
     }
+    const policy = validatePasswordPolicy(newPw);
+    if (policy === 'ascii') {
+      setPwMsg({ kind: 'error', text: t('auth.passwordPolicyAscii') });
+      return;
+    }
+    if (policy === 'length') {
+      setPwMsg({ kind: 'error', text: t('auth.passwordPolicyLength') });
+      return;
+    }
     setPwBusy(true);
     try {
       await rpc.call('esp_cockpit.auth.password.change', {
@@ -124,7 +148,9 @@ export function SecurityPanel({
       onPasswordChanged();
     } catch (err) {
       if (err instanceof RpcClientError) {
-        if (err.code === -32001) {
+        if (err.httpStatus === 429 || err.code === -32007) {
+          setPwMsg({ kind: 'error', text: t('auth.rateLimited') });
+        } else if (err.code === -32001) {
           setPwMsg({ kind: 'error', text: t('auth.invalidCredentials') });
         } else if (err.code === -32602) {
           setPwMsg({ kind: 'error', text: t('auth.weakPassword') });
@@ -166,13 +192,20 @@ export function SecurityPanel({
     a.href = url;
     a.download = 'device.csr.pem';
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleCopyCsr = async () => {
-    if (!csrPem || !navigator.clipboard) return;
-    await navigator.clipboard.writeText(csrPem);
-    setCertMsg({ kind: 'ok', text: t('app.copied') });
+    if (!csrPem || !navigator.clipboard) {
+      setCertMsg({ kind: 'error', text: t('sec.copyFailed') });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(csrPem);
+      setCertMsg({ kind: 'ok', text: t('app.copied') });
+    } catch {
+      setCertMsg({ kind: 'error', text: t('sec.copyFailed') });
+    }
   };
 
   const handleImportCert = async (ev: Event) => {
@@ -192,7 +225,7 @@ export function SecurityPanel({
         try {
           const info = await rpc.call<CertInfoResult>('esp_cockpit.cert.info.get');
           setCertInfo(info);
-          setCertMsg({ kind: 'ok', text: t('sec.importOk') });
+          setCertMsg({ kind: 'warn', text: t('sec.importPollTimeout') });
           return;
         } catch (pollErr) {
           if (pollErr instanceof RpcClientError && pollErr.httpStatus === 401) {
@@ -200,7 +233,7 @@ export function SecurityPanel({
           }
         }
       }
-      setCertMsg({ kind: 'ok', text: t('sec.importOk') });
+      setCertMsg({ kind: 'warn', text: t('sec.importPollTimeout') });
     } catch (err) {
       setCertMsg({
         kind: 'error',
@@ -217,7 +250,11 @@ export function SecurityPanel({
         <section class="card" aria-labelledby="sec-pw-title">
           <h2 id="sec-pw-title">{t('sec.passwordTitle')}</h2>
           {pwMsg && (
-            <div class={`alert ${pwMsg.kind === 'ok' ? 'alert-ok' : 'alert-error'}`} role="alert">
+            <div
+              id="sec-pw-msg"
+              class={`alert ${pwMsg.kind === 'ok' ? 'alert-ok' : 'alert-error'}`}
+              role="alert"
+            >
               {pwMsg.text}
             </div>
           )}
@@ -231,6 +268,8 @@ export function SecurityPanel({
                 required
                 disabled={pwBusy || readOnlyDiag}
                 value={curPw}
+                aria-invalid={pwMsg?.kind === 'error' ? 'true' : undefined}
+                aria-describedby={pwMsg?.kind === 'error' ? 'sec-pw-msg' : undefined}
                 onInput={(e) => setCurPw((e.target as HTMLInputElement).value)}
               />
             </div>
@@ -243,8 +282,11 @@ export function SecurityPanel({
                 required
                 disabled={pwBusy || readOnlyDiag}
                 value={newPw}
+                aria-invalid={pwMsg?.kind === 'error' ? 'true' : undefined}
+                aria-describedby={pwMsg?.kind === 'error' ? 'sec-new-pw-hint sec-pw-msg' : 'sec-new-pw-hint'}
                 onInput={(e) => setNewPw((e.target as HTMLInputElement).value)}
               />
+              <p class="small muted" id="sec-new-pw-hint">{t('auth.passwordPolicyHint')}</p>
             </div>
             <div class="field">
               <label for="sec-conf-pw">{t('auth.confirmPassword')}</label>
@@ -255,6 +297,8 @@ export function SecurityPanel({
                 required
                 disabled={pwBusy || readOnlyDiag}
                 value={confPw}
+                aria-invalid={pwMsg?.kind === 'error' ? 'true' : undefined}
+                aria-describedby={pwMsg?.kind === 'error' ? 'sec-pw-msg' : undefined}
                 onInput={(e) => setConfPw((e.target as HTMLInputElement).value)}
               />
             </div>
@@ -404,18 +448,6 @@ export function SecurityPanel({
                   ))}
                 </tbody>
               </table>
-            </div>
-          )}
-          {auditNextSeq && (
-            <div class="actions">
-              <button
-                type="button"
-                class="btn btn-sm"
-                disabled={auditBusy}
-                onClick={() => void loadAudit(auditNextSeq)}
-              >
-                {t('sec.auditLoadMore')}
-              </button>
             </div>
           )}
         </section>

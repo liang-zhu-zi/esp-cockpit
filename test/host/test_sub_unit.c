@@ -232,7 +232,25 @@ static void test_attribute_changed_validation_and_fi03_fault(void)
     esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_REFRESH_SIGNAL_FAILED, true);
     TEST_ASSERT_EQUAL(ESP_FAIL, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
     TEST_ASSERT_TRUE(inst->refresh_fault.faulted);
+    esp_cockpit_refresh_fault_info_t finfo;
+    memset(&finfo, 0, sizeof(finfo));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_refresh_fault(inst, &finfo));
+    TEST_ASSERT_TRUE(finfo.faulted);
     TEST_ASSERT_EQUAL_UINT32(1u, s_fault_events);
+
+    /* Subscription terminated formatter produces valid JSON-RPC notification. */
+    size_t tlen = 0u;
+    char *tjson = cockpit_sub_format_terminated(inst, 2u, 9u, "resource_limit", &tlen);
+    TEST_ASSERT_NOT_NULL(tjson);
+    TEST_ASSERT_GREATER_THAN_size_t(0u, tlen);
+    cJSON *troot = cJSON_Parse(tjson);
+    TEST_ASSERT_NOT_NULL(troot);
+    TEST_ASSERT_EQUAL_STRING("esp_cockpit.subscription.terminated",
+                             cJSON_GetObjectItem(troot, "method")->valuestring);
+    TEST_ASSERT_EQUAL_STRING("resource_limit",
+                             cJSON_GetObjectItem(cJSON_GetObjectItem(troot, "params"), "reason")->valuestring);
+    cJSON_Delete(troot);
+    cockpit_free(tjson);
 
     char out[1024];
     cockpit_rpc_resp_t resp;

@@ -581,3 +581,80 @@ esp_err_t cockpit_audit_factory_reset_wipe(
     }
     return finish_factory_reset_wipe(ctx, false, time_valid, utc_ts, now_us);
 }
+
+static esp_err_t finish_creds_only_reset_wipe(const cockpit_store_ops_t *store, bool skip_step1)
+{
+    esp_err_t err = ESP_OK;
+
+    if (!skip_step1) {
+        const uint8_t one = 1u;
+        err = store->set_blob(store->ctx, AUDIT_KEY_RST, &one, 1u);
+        if (err != ESP_OK) {
+            return err;
+        }
+        err = store->erase_key(store->ctx, AUDIT_KEY_KDF);
+        if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+            return err;
+        }
+        err = store->commit(store->ctx);
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (esp_cockpit_fi_trigger(
+                ESP_COCKPIT_FI_ID_NVS_POWER_LOSS,
+                ESP_COCKPIT_FI_SUB_NVS_FACTORY_RESET,
+                (void *)store)) {
+            return ESP_FAIL;
+        }
+    } else {
+        err = store->erase_key(store->ctx, AUDIT_KEY_KDF);
+        if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+            return err;
+        }
+    }
+
+    err = store->erase_key(store->ctx, AUDIT_KEY_PEND);
+    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+        return err;
+    }
+    err = store->commit(store->ctx);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (esp_cockpit_fi_trigger(
+            ESP_COCKPIT_FI_ID_NVS_POWER_LOSS,
+            ESP_COCKPIT_FI_SUB_NVS_FACTORY_RESET,
+            (void *)store)) {
+        return ESP_FAIL;
+    }
+
+    err = store->erase_key(store->ctx, AUDIT_KEY_RST);
+    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+        return err;
+    }
+    return store->commit(store->ctx);
+}
+
+esp_err_t cockpit_store_factory_reset_wipe_creds(const cockpit_store_ops_t *store)
+{
+    if (store == NULL || store->get_blob == NULL || store->set_blob == NULL ||
+        store->erase_key == NULL || store->commit == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return finish_creds_only_reset_wipe(store, false);
+}
+
+esp_err_t cockpit_store_recover_pending_reset(const cockpit_store_ops_t *store)
+{
+    if (store == NULL || store->get_blob == NULL || store->set_blob == NULL ||
+        store->erase_key == NULL || store->commit == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t rst_flag = 0u;
+    size_t rst_len = sizeof(rst_flag);
+    if (store->get_blob(store->ctx, AUDIT_KEY_RST, &rst_flag, &rst_len) == ESP_OK &&
+        rst_len == 1u && rst_flag == 1u) {
+        return finish_creds_only_reset_wipe(store, true);
+    }
+    return ESP_OK;
+}

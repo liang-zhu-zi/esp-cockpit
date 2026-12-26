@@ -230,6 +230,10 @@ struct esp_cockpit {
 /* Core maintenance lock & value validation helpers. */
 esp_err_t cockpit_maint_acquire_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner);
 esp_err_t cockpit_maint_release_internal(esp_cockpit_handle_t inst, cockpit_maint_owner_t owner);
+esp_err_t cockpit_maint_transfer_internal(
+    esp_cockpit_handle_t inst,
+    cockpit_maint_owner_t from_owner,
+    cockpit_maint_owner_t to_owner);
 bool cockpit_validate_value_for_desc(
     const esp_cockpit_parameter_descriptor_t *desc,
     const esp_cockpit_value_t *val,
@@ -267,6 +271,8 @@ esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst);
 esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst);
 void cockpit_transport_notify_network_ready(esp_cockpit_handle_t inst, bool ready);
 void cockpit_transport_notify_reload_tls(esp_cockpit_handle_t inst);
+void cockpit_transport_notify_reload_tls_owned(esp_cockpit_handle_t inst);
+bool cockpit_transport_is_internal_task(esp_cockpit_handle_t inst);
 esp_err_t cockpit_transport_enter_recovery(
     esp_cockpit_handle_t inst,
     const esp_cockpit_recovery_window_config_t *config);

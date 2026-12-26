@@ -24,24 +24,31 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
   const t = (k: string) => translate(locale, k);
   const opsRef = useRef(operations);
   opsRef.current = operations;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
+  const hasActive = operations.some((o) => o.state === 'queued' || o.state === 'running');
 
   useEffect(() => {
-    const active = operations.some((o) => o.state === 'queued' || o.state === 'running');
-    if (!active) return;
+    if (!hasActive) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    const timer = setInterval(async () => {
+    const pollOnce = async () => {
       for (const op of opsRef.current) {
+        if (cancelled) return;
         if (op.state !== 'queued' && op.state !== 'running') continue;
         try {
           const res = await rpc.call<OperationResult>('esp_cockpit.operation.get', {
             operationId: op.operationId,
           });
+          if (cancelled) return;
           if (res.state === 'succeeded') {
             onUpdate({
               ...op,
               state: 'succeeded',
               progress: res.progress,
-              resultText: res.result === null ? t('cluster.voidResult') : String(res.result),
+              resultText:
+                res.result === null ? translate(localeRef.current, 'cluster.voidResult') : String(res.result),
             });
           } else if (res.state === 'failed') {
             onUpdate({
@@ -58,19 +65,34 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
             });
           }
         } catch (err) {
+          if (cancelled) return;
           if (err instanceof RpcClientError && err.code === -32004) {
             onUpdate({
               ...op,
               state: 'lost',
-              errorText: t('ops.lostOnReboot'),
+              errorText: translate(localeRef.current, 'ops.lostOnReboot'),
             });
           }
         }
       }
+      if (!cancelled) {
+        timer = setTimeout(() => {
+          void pollOnce();
+        }, 1000);
+      }
+    };
+
+    timer = setTimeout(() => {
+      void pollOnce();
     }, 1000);
 
-    return () => clearInterval(timer);
-  }, [operations.length, rpc]);
+    return () => {
+      cancelled = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [hasActive, rpc]);
 
   if (operations.length === 0) return null;
 

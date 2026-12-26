@@ -248,6 +248,96 @@ uint32_t cockpit_session_revoke_all(cockpit_session_mgr_t *mgr)
     return count;
 }
 
+uint32_t cockpit_session_reap_expired(cockpit_session_mgr_t *mgr, int64_t now_us)
+{
+    if (mgr == NULL || mgr->sessions == NULL) {
+        return 0u;
+    }
+    uint32_t count = 0u;
+    for (uint32_t i = 0u; i < mgr->max_sessions; i++) {
+        if (mgr->sessions[i].active && session_is_expired(&mgr->sessions[i], now_us)) {
+            session_clear_slot(&mgr->sessions[i]);
+            count++;
+        }
+    }
+    return count;
+}
+
+static bool is_hex_char(char c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+bool cockpit_parse_cookie_session_header(
+    const char *hdr,
+    char out_hex[COCKPIT_SESSION_HEX_LEN + 1u])
+{
+    static const char k_name[] = "esp_cockpit_session";
+    static const size_t k_name_len = sizeof(k_name) - 1u;
+
+    if (hdr == NULL || out_hex == NULL) {
+        return false;
+    }
+
+    size_t match_count = 0u;
+    const char *matched_val = NULL;
+    const char *p = hdr;
+
+    while (*p != '\0') {
+        const char *semi = strchr(p, ';');
+        const char *tok_end = (semi != NULL) ? semi : (p + strlen(p));
+        const char *tok_start = p;
+
+        while (tok_start < tok_end && (*tok_start == ' ' || *tok_start == '\t')) {
+            tok_start++;
+        }
+        while (tok_end > tok_start && (tok_end[-1] == ' ' || tok_end[-1] == '\t')) {
+            tok_end--;
+        }
+
+        const char *eq = (const char *)memchr(tok_start, '=', (size_t)(tok_end - tok_start));
+        if (eq != NULL) {
+            const char *name_end = eq;
+            while (name_end > tok_start && (name_end[-1] == ' ' || name_end[-1] == '\t')) {
+                name_end--;
+            }
+            const size_t name_len = (size_t)(name_end - tok_start);
+            if (name_len == k_name_len && memcmp(tok_start, k_name, k_name_len) == 0) {
+                match_count++;
+                if (match_count > 1u) {
+                    return false;
+                }
+                const char *val_start = eq + 1;
+                while (val_start < tok_end && (*val_start == ' ' || *val_start == '\t')) {
+                    val_start++;
+                }
+                const size_t val_len = (size_t)(tok_end - val_start);
+                if (val_len != COCKPIT_SESSION_HEX_LEN) {
+                    return false;
+                }
+                for (size_t i = 0u; i < COCKPIT_SESSION_HEX_LEN; i++) {
+                    if (!is_hex_char(val_start[i])) {
+                        return false;
+                    }
+                }
+                matched_val = val_start;
+            }
+        }
+
+        if (semi == NULL) {
+            break;
+        }
+        p = semi + 1;
+    }
+
+    if (match_count != 1u || matched_val == NULL) {
+        return false;
+    }
+    memcpy(out_hex, matched_val, COCKPIT_SESSION_HEX_LEN);
+    out_hex[COCKPIT_SESSION_HEX_LEN] = '\0';
+    return true;
+}
+
 bool cockpit_login_allow_attempt(cockpit_session_mgr_t *mgr, int64_t now_us)
 {
     if (mgr == NULL || mgr->attempt_ring_us == NULL) {

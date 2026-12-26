@@ -561,7 +561,8 @@ static bool bind_numbers_preorder(
         return true;
     }
     if (cJSON_IsNumber(node)) {
-        if (*num_idx >= ctx->num_count || ctx->binding_count >= COCKPIT_JSON_MAX_TOKENS) {
+        if (!isfinite(node->valuedouble) ||
+            *num_idx >= ctx->num_count || ctx->binding_count >= COCKPIT_JSON_MAX_TOKENS) {
             return false;
         }
         ctx->bindings[ctx->binding_count].node = node;

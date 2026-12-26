@@ -2,6 +2,9 @@
 
 #include <string.h>
 #include "security/esp_cockpit_pki.h"
+#ifdef ESP_PLATFORM
+#include "security/esp_cockpit_store_nvs.h"
+#endif
 
 #ifdef ESP_PLATFORM
 /* Fixed linker symbols emitted by target_add_binary_data() for ECWP v1 table. */
@@ -55,6 +58,11 @@ esp_err_t esp_cockpit_open_init_window(esp_cockpit_handle_t handle)
     handle->init_window_open = true;
     handle->init_window_deadline_us = cockpit_time_us() + (10LL * 60LL * 1000000LL);
     cockpit_mutex_unlock(&handle->state_lock);
+
+    esp_cockpit_event_data_t ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.event_id = ESP_COCKPIT_EVENT_INIT_WINDOW_OPENED;
+    cockpit_transport_dispatch_event(handle, &ev);
     return ESP_OK;
 }
 
@@ -103,18 +111,56 @@ esp_err_t esp_cockpit_factory_reset(esp_cockpit_handle_t handle)
     handle->admin_initialized = false;
     handle->init_window_open = false;
     handle->init_window_deadline_us = 0;
+    handle->has_pending_csr = false;
     const bool time_trusted = handle->time_trusted;
 
     cockpit_mutex_lock(&handle->session_lock);
     (void)cockpit_session_revoke_all(&handle->session_mgr);
 
     cockpit_mutex_lock(&handle->nvs_audit_lock);
-    if (handle->has_store && handle->audit_ctx.initialized) {
-        err = cockpit_audit_factory_reset_wipe(
-            &handle->audit_ctx,
-            time_trusted,
-            time_trusted ? cockpit_time_utc_sec() : 0,
-            cockpit_time_us());
+    if (handle->has_store) {
+#if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+        if (handle->audit_ctx.initialized) {
+            err = cockpit_audit_factory_reset_wipe(
+                &handle->audit_ctx,
+                time_trusted,
+                time_trusted ? cockpit_time_utc_sec() : 0,
+                cockpit_time_us());
+        } else {
+            err = cockpit_store_factory_reset_wipe_creds(&handle->store);
+        }
+#else
+        (void)time_trusted;
+        err = cockpit_store_factory_reset_wipe_creds(&handle->store);
+#endif
+    } else {
+#ifdef ESP_PLATFORM
+        cockpit_nvs_store_t tmp_nvs;
+        cockpit_store_ops_t tmp_ops;
+        const esp_err_t oerr = cockpit_nvs_store_open(
+            &tmp_nvs, handle->cfg.tls.storage_partition, handle->cfg.tls.storage_namespace, &tmp_ops);
+        if (oerr == ESP_OK) {
+#if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+            cockpit_audit_ctx_t tmp_audit;
+            if (cockpit_audit_init(&tmp_audit, &tmp_ops, CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY) == ESP_OK) {
+                err = cockpit_audit_factory_reset_wipe(
+                    &tmp_audit,
+                    time_trusted,
+                    time_trusted ? cockpit_time_utc_sec() : 0,
+                    cockpit_time_us());
+            } else {
+                err = cockpit_store_factory_reset_wipe_creds(&tmp_ops);
+            }
+#else
+            err = cockpit_store_factory_reset_wipe_creds(&tmp_ops);
+#endif
+            cockpit_nvs_store_close(&tmp_nvs);
+        } else {
+            err = oerr;
+        }
+#else
+        (void)time_trusted;
+#endif
     }
     cockpit_mutex_unlock(&handle->nvs_audit_lock);
     cockpit_mutex_unlock(&handle->session_lock);
@@ -182,9 +228,15 @@ esp_err_t esp_cockpit_import_certificate(
         return err;
     }
     err = cockpit_pki_import_certificate(handle, cert_pem, cert_pem_len);
-    (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
-    if (err == ESP_OK && st == ESP_COCKPIT_STATE_READY) {
-        cockpit_transport_notify_reload_tls(handle);
+    if (err == ESP_OK && st == ESP_COCKPIT_STATE_READY && handle->transport != NULL) {
+        if (cockpit_maint_transfer_internal(
+                handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC, COCKPIT_MAINT_OWNER_TLS_RELOAD) == ESP_OK) {
+            cockpit_transport_notify_reload_tls_owned(handle);
+        } else {
+            (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+        }
+    } else {
+        (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
     }
     return err;
 #endif

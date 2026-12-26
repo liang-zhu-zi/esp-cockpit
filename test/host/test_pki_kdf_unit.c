@@ -440,6 +440,15 @@ static void test_trusted_time_expiry_and_https_lock(void)
     TEST_ASSERT_TRUE(warn_flag);
     TEST_ASSERT_FALSE(locked_when_warn);
 
+    /* Not-yet-valid certificate (now < not_before) must also lock HTTPS when trusted. */
+    cockpit_mutex_lock(&inst->state_lock);
+    cockpit_pki_refresh_time_status_locked(inst, info.not_before_unix - 3600);
+    const bool not_before_expired = inst->cert_info.is_expired;
+    const bool not_before_locked = inst->https_locked;
+    cockpit_mutex_unlock(&inst->state_lock);
+    TEST_ASSERT_TRUE(not_before_expired);
+    TEST_ASSERT_TRUE(not_before_locked);
+
     /* Clearing trusted_utc unlocks HTTPS even when expired wall-clock was set. */
     cockpit_mutex_lock(&inst->state_lock);
     cockpit_pki_refresh_time_status_locked(inst, info.not_after_unix + 3600);

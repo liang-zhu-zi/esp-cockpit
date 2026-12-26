@@ -1035,3 +1035,17 @@ bool cockpit_sub_step_refresh(
     cockpit_free(json);
     return true;
 }
+
+char *cockpit_sub_format_terminated(
+    esp_cockpit_handle_t inst,
+    uint32_t sub_slot,
+    uint64_t sub_gen,
+    const char *reason,
+    size_t *out_len)
+{
+    if (inst == NULL || reason == NULL) {
+        return NULL;
+    }
+    return build_terminated_json(
+        sub_slot, sub_gen, reason, inst->cfg.limits.max_response_bytes, out_len);
+}

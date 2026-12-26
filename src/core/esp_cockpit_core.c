@@ -1022,12 +1022,16 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle)
     if (handle == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (cockpit_transport_is_internal_task(handle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
     cockpit_mutex_lock(&handle->state_lock);
     const esp_cockpit_state_t st = handle->state;
+    const bool transport_active = (handle->transport != NULL);
     const bool release_wifi = (handle->cfg.mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI);
     cockpit_mutex_unlock(&handle->state_lock);
 
-    if (st != ESP_COCKPIT_STATE_CREATED && st != ESP_COCKPIT_STATE_STOPPED) {
+    if ((st != ESP_COCKPIT_STATE_CREATED && st != ESP_COCKPIT_STATE_STOPPED) || transport_active) {
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -1185,6 +1189,24 @@ esp_err_t cockpit_maint_release_internal(esp_cockpit_handle_t inst, cockpit_main
         return ESP_ERR_INVALID_STATE;
     }
     inst->maint_owner = COCKPIT_MAINT_OWNER_NONE;
+    cockpit_mutex_unlock(&inst->state_lock);
+    return ESP_OK;
+}
+
+esp_err_t cockpit_maint_transfer_internal(
+    esp_cockpit_handle_t inst,
+    cockpit_maint_owner_t from_owner,
+    cockpit_maint_owner_t to_owner)
+{
+    if (inst == NULL || from_owner == COCKPIT_MAINT_OWNER_NONE || to_owner == COCKPIT_MAINT_OWNER_NONE) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&inst->state_lock);
+    if (inst->state == ESP_COCKPIT_STATE_STOPPING || inst->maint_owner != from_owner) {
+        cockpit_mutex_unlock(&inst->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    inst->maint_owner = to_owner;
     cockpit_mutex_unlock(&inst->state_lock);
     return ESP_OK;
 }

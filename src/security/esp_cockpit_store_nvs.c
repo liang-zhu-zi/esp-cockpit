@@ -3,10 +3,11 @@
 #ifdef ESP_PLATFORM
 
 #include <string.h>
-#include "esp_log.h"
 #include "sdkconfig.h"
-
+#if !CONFIG_NVS_ENCRYPTION
+#include "esp_log.h"
 static const char *TAG = "esp_cockpit_nvs";
+#endif
 
 static esp_err_t nvs_get_cb(void *ctx, const char *key, void *out, size_t *inout_len)
 {

@@ -188,6 +188,8 @@ export class WsClient {
 
   disconnect(): void {
     this.closedByApp = true;
+    this.hasConnectedOnce = false;
+    this.backoffMs = 500;
     this.clearReconnectTimer();
     this.rejectAllPending(new RpcClientError('WebSocket disconnected', { isNetwork: true }));
     if (this.ws) {

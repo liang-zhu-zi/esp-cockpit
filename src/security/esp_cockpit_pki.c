@@ -175,7 +175,7 @@ static void apply_time_flags(
         return;
     }
     if (now_utc_sec > info->not_after_unix || now_utc_sec < info->not_before_unix) {
-        info->is_expired = (now_utc_sec > info->not_after_unix);
+        info->is_expired = true;
     }
     if (expiry_warning_days > 0u && !info->is_expired) {
         const int64_t warn_sec = (int64_t)expiry_warning_days * 86400LL;

@@ -330,6 +330,8 @@ void cockpit_rpc_resp_clear_secrets(cockpit_rpc_resp_t *resp)
     }
     cockpit_zeroize(resp->kdf_pw_primary, sizeof(resp->kdf_pw_primary));
     cockpit_zeroize(resp->kdf_pw_secondary, sizeof(resp->kdf_pw_secondary));
+    cockpit_free(resp->kdf_req_id);
+    resp->kdf_req_id = NULL;
     resp->kdf_pw_primary_len = 0u;
     resp->kdf_pw_secondary_len = 0u;
     resp->kdf_kind = COCKPIT_KDF_NONE;
@@ -791,6 +793,20 @@ static void add_item_error(cJSON *item_out, int32_t code, const char *msg)
     cJSON_AddStringToObject(eo, "message", (msg != NULL) ? msg : "error");
 }
 
+static const char *bounded_callback_error_msg(
+    esp_cockpit_handle_t inst,
+    esp_cockpit_text_t msg)
+{
+    if (msg.data == NULL || msg.length == 0u || inst->err_buf == NULL) {
+        return "error";
+    }
+    const size_t max_len = inst->cfg.limits.max_error_message_bytes;
+    const size_t copy_len = (msg.length < max_len) ? msg.length : max_len;
+    memmove(inst->err_buf, msg.data, copy_len);
+    inst->err_buf[copy_len] = '\0';
+    return inst->err_buf;
+}
+
 static int32_t map_app_error_code(const esp_cockpit_app_descriptor_t *app, int32_t raw_code)
 {
     if (app != NULL && app->app_error_first >= 1 &&
@@ -900,7 +916,7 @@ static void handle_read(
             add_item_error(io, -32005, "resource_limit");
         } else if (st == ESP_COCKPIT_CALLBACK_ERROR) {
             add_item_error(io, map_app_error_code(inst->app, cerr.code),
-                           (cerr.message.data != NULL && cerr.message.length > 0u) ? cerr.message.data : "error");
+                           bounded_callback_error_msg(inst, cerr.message));
         } else if (st != ESP_COCKPIT_CALLBACK_OK) {
             add_item_error(io, -32000, "internal_error");
         } else if (version_only &&
@@ -1072,7 +1088,7 @@ static void handle_write(
             add_item_error(io, -32005, "resource_limit");
         } else if (st == ESP_COCKPIT_CALLBACK_ERROR) {
             add_item_error(io, map_app_error_code(inst->app, cerr.code),
-                           (cerr.message.data != NULL && cerr.message.length > 0u) ? cerr.message.data : "error");
+                           bounded_callback_error_msg(inst, cerr.message));
         } else if (st != ESP_COCKPIT_CALLBACK_OK ||
                    wres.version.data == NULL || wres.version.length == 0u ||
                    wres.version.length > inst->cfg.limits.max_value_version_bytes) {
@@ -1232,7 +1248,7 @@ static void execute_invoke(
         emit_error(inst, id, -32005, "resource_limit", resp);
     } else if (st == ESP_COCKPIT_CALLBACK_ERROR) {
         emit_error(inst, id, map_app_error_code(inst->app, cerr.code),
-                   (cerr.message.data != NULL && cerr.message.length > 0u) ? cerr.message.data : "error",
+                   bounded_callback_error_msg(inst, cerr.message),
                    resp);
     } else {
         emit_error(inst, id, -32000, "internal_error", resp);
@@ -1732,13 +1748,19 @@ esp_err_t cockpit_rpc_process_request(
                     emit_error(inst, id, -32602, "weak_password", resp);
                 } else {
                     /* Passes Step 5; caller dispatches to Context B KDF worker. */
-                    resp->kdf_kind = COCKPIT_KDF_INIT;
-                    (void)snprintf(resp->kdf_req_id, sizeof(resp->kdf_req_id), "%s", id);
-                    memcpy(resp->kdf_pw_primary, norm, norm_len);
-                    resp->kdf_pw_primary[norm_len] = '\0';
-                    resp->kdf_pw_primary_len = norm_len;
-                    cockpit_zeroize(norm, sizeof(norm));
-                    resp->http_status = 202u;
+                    char *id_copy = (char *)cockpit_memdup(id, strlen(id) + 1u);
+                    if (id_copy == NULL) {
+                        cockpit_zeroize(norm, sizeof(norm));
+                        emit_error(inst, id, -32000, "internal_error", resp);
+                    } else {
+                        resp->kdf_kind = COCKPIT_KDF_INIT;
+                        resp->kdf_req_id = id_copy;
+                        memcpy(resp->kdf_pw_primary, norm, norm_len);
+                        resp->kdf_pw_primary[norm_len] = '\0';
+                        resp->kdf_pw_primary_len = norm_len;
+                        cockpit_zeroize(norm, sizeof(norm));
+                        resp->http_status = 202u;
+                    }
                 }
             }
         }
@@ -1760,13 +1782,19 @@ esp_err_t cockpit_rpc_process_request(
                 emit_error(inst, id, -32602, "invalid_params", resp);
             } else {
                 /* Weak-password list MUST NOT apply to login. */
-                resp->kdf_kind = COCKPIT_KDF_LOGIN;
-                (void)snprintf(resp->kdf_req_id, sizeof(resp->kdf_req_id), "%s", id);
-                memcpy(resp->kdf_pw_primary, norm, norm_len);
-                resp->kdf_pw_primary[norm_len] = '\0';
-                resp->kdf_pw_primary_len = norm_len;
-                cockpit_zeroize(norm, sizeof(norm));
-                resp->http_status = 202u;
+                char *id_copy = (char *)cockpit_memdup(id, strlen(id) + 1u);
+                if (id_copy == NULL) {
+                    cockpit_zeroize(norm, sizeof(norm));
+                    emit_error(inst, id, -32000, "internal_error", resp);
+                } else {
+                    resp->kdf_kind = COCKPIT_KDF_LOGIN;
+                    resp->kdf_req_id = id_copy;
+                    memcpy(resp->kdf_pw_primary, norm, norm_len);
+                    resp->kdf_pw_primary[norm_len] = '\0';
+                    resp->kdf_pw_primary_len = norm_len;
+                    cockpit_zeroize(norm, sizeof(norm));
+                    resp->http_status = 202u;
+                }
             }
         }
     } else if (strcmp(method, "esp_cockpit.auth.logout") == 0) {
@@ -1780,11 +1808,11 @@ esp_err_t cockpit_rpc_process_request(
             }
             cockpit_mutex_unlock(&inst->session_lock);
 #if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+            cockpit_mutex_lock(&inst->state_lock);
+            const bool trusted = inst->time_trusted;
+            cockpit_mutex_unlock(&inst->state_lock);
             cockpit_mutex_lock(&inst->nvs_audit_lock);
             if (inst->audit_ctx.initialized) {
-                cockpit_mutex_lock(&inst->state_lock);
-                const bool trusted = inst->time_trusted;
-                cockpit_mutex_unlock(&inst->state_lock);
                 (void)cockpit_audit_record(
                     &inst->audit_ctx,
                     ESP_COCKPIT_AUDIT_LOGOUT,
@@ -1838,17 +1866,24 @@ esp_err_t cockpit_rpc_process_request(
                     cockpit_zeroize(new_norm, sizeof(new_norm));
                     emit_error(inst, id, -32602, "weak_password", resp);
                 } else {
-                    resp->kdf_kind = COCKPIT_KDF_PW_CHANGE;
-                    (void)snprintf(resp->kdf_req_id, sizeof(resp->kdf_req_id), "%s", id);
-                    memcpy(resp->kdf_pw_primary, cur_norm, cur_len);
-                    resp->kdf_pw_primary[cur_len] = '\0';
-                    resp->kdf_pw_primary_len = cur_len;
-                    memcpy(resp->kdf_pw_secondary, new_norm, new_len);
-                    resp->kdf_pw_secondary[new_len] = '\0';
-                    resp->kdf_pw_secondary_len = new_len;
-                    cockpit_zeroize(cur_norm, sizeof(cur_norm));
-                    cockpit_zeroize(new_norm, sizeof(new_norm));
-                    resp->http_status = 202u;
+                    char *id_copy = (char *)cockpit_memdup(id, strlen(id) + 1u);
+                    if (id_copy == NULL) {
+                        cockpit_zeroize(cur_norm, sizeof(cur_norm));
+                        cockpit_zeroize(new_norm, sizeof(new_norm));
+                        emit_error(inst, id, -32000, "internal_error", resp);
+                    } else {
+                        resp->kdf_kind = COCKPIT_KDF_PW_CHANGE;
+                        resp->kdf_req_id = id_copy;
+                        memcpy(resp->kdf_pw_primary, cur_norm, cur_len);
+                        resp->kdf_pw_primary[cur_len] = '\0';
+                        resp->kdf_pw_primary_len = cur_len;
+                        memcpy(resp->kdf_pw_secondary, new_norm, new_len);
+                        resp->kdf_pw_secondary[new_len] = '\0';
+                        resp->kdf_pw_secondary_len = new_len;
+                        cockpit_zeroize(cur_norm, sizeof(cur_norm));
+                        cockpit_zeroize(new_norm, sizeof(new_norm));
+                        resp->http_status = 202u;
+                    }
                 }
             }
         }
@@ -1963,11 +1998,27 @@ esp_err_t cockpit_rpc_process_request(
             emit_error(inst, id, -32602, "invalid_params", resp);
         } else {
             const size_t pem_len = strlen(pem_n->valuestring) + 1u;
+            bool transferred_tls_reload = false;
             esp_err_t err = cockpit_maint_acquire_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
             if (err == ESP_OK) {
                 err = cockpit_pki_import_certificate(
                     inst, (const uint8_t *)pem_n->valuestring, pem_len);
-                (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+                if (err == ESP_OK && inst->transport != NULL) {
+                    cockpit_mutex_lock(&inst->state_lock);
+                    const bool is_ready = (inst->state == ESP_COCKPIT_STATE_READY);
+                    cockpit_mutex_unlock(&inst->state_lock);
+                    if (is_ready &&
+                        cockpit_maint_transfer_internal(
+                            inst,
+                            COCKPIT_MAINT_OWNER_INTERNAL_SYNC,
+                            COCKPIT_MAINT_OWNER_TLS_RELOAD) == ESP_OK) {
+                        transferred_tls_reload = true;
+                    } else {
+                        (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+                    }
+                } else {
+                    (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+                }
             }
             if (err == ESP_ERR_NOT_FOUND) {
                 emit_error(inst, id, -32013, "no_pending_csr", resp);
@@ -1987,8 +2038,8 @@ esp_err_t cockpit_rpc_process_request(
                 cJSON_AddStringToObject(res, "notBeforeUnix", numbuf);
                 (void)snprintf(numbuf, sizeof(numbuf), "%" PRId64, info.not_after_unix);
                 cJSON_AddStringToObject(res, "notAfterUnix", numbuf);
-                /* Defer TLS reload until outbound_drain_cb sends the RPC reply. */
-                resp->trigger_tls_reload = true;
+                /* Defer TLS reload until outbound_drain_cb sends the RPC reply; L1 is already held as TLS_RELOAD. */
+                resp->trigger_tls_reload = transferred_tls_reload;
                 emit_result(inst, id, res, resp);
             }
         }

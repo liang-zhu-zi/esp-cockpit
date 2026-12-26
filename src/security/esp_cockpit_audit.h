@@ -72,6 +72,10 @@ esp_err_t cockpit_audit_factory_reset_wipe(
     int64_t utc_ts,
     int64_t now_us);
 
+/* Audit-independent 3-commit credential wipe (kdf_cred + pend_key) and boot recovery. */
+esp_err_t cockpit_store_factory_reset_wipe_creds(const cockpit_store_ops_t *store);
+esp_err_t cockpit_store_recover_pending_reset(const cockpit_store_ops_t *store);
+
 /* Serialization helpers exposed for unit testing. */
 void cockpit_audit_encode_meta(
     uint32_t boot_id,

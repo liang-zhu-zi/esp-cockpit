@@ -87,6 +87,15 @@ bool cockpit_session_revoke(
 /* Remove all active sessions (password change or factory reset). Returns count revoked. */
 uint32_t cockpit_session_revoke_all(cockpit_session_mgr_t *mgr);
 
+/* Reap sessions that have exceeded idle (30 min) or absolute (24 h) lifetime. */
+uint32_t cockpit_session_reap_expired(cockpit_session_mgr_t *mgr, int64_t now_us);
+
+/* Parse HTTP Cookie header strictly: exact name match for esp_cockpit_session,
+ * reject duplicate Cookie Tossing, and require exact 64 hex characters. */
+bool cockpit_parse_cookie_session_header(
+    const char *hdr,
+    char out_hex[COCKPIT_SESSION_HEX_LEN + 1u]);
+
 /* Check global per-minute rate limit and progressive cooldown window without sleeping. */
 bool cockpit_login_allow_attempt(cockpit_session_mgr_t *mgr, int64_t now_us);
 

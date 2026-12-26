@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include <string.h>
 #include "unity.h"
 #include "esp_cockpit_internal.h"
@@ -210,6 +211,132 @@ static void test_session_lru_expiry_and_cooldown(void)
     cockpit_session_mgr_deinit(&mgr);
 }
 
+static void test_cookie_parser_strict_and_reap(void)
+{
+    static const char k_sid_a[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    static const char k_sid_b[] = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+    char out[COCKPIT_SESSION_HEX_LEN + 1u];
+    char hdr[512];
+
+    /* Valid cookie with surrounding cookies and optional whitespace. */
+    (void)snprintf(hdr, sizeof(hdr), "foo=bar ; \tesp_cockpit_session=%s ; theme=dark", k_sid_a);
+    TEST_ASSERT_TRUE(cockpit_parse_cookie_session_header(hdr, out));
+    TEST_ASSERT_EQUAL_STRING(k_sid_a, out);
+
+    /* Reject substring spoofing prefix. */
+    (void)snprintf(hdr, sizeof(hdr), "evil_esp_cockpit_session=%s", k_sid_a);
+    TEST_ASSERT_FALSE(cockpit_parse_cookie_session_header(hdr, out));
+
+    /* Reject duplicate esp_cockpit_session cookies (Cookie Tossing). */
+    (void)snprintf(hdr, sizeof(hdr), "esp_cockpit_session=%s; esp_cockpit_session=%s", k_sid_a, k_sid_b);
+    TEST_ASSERT_FALSE(cockpit_parse_cookie_session_header(hdr, out));
+
+    /* Reject wrong length and non-hex characters. */
+    TEST_ASSERT_FALSE(cockpit_parse_cookie_session_header("esp_cockpit_session=abcd", out));
+    (void)snprintf(hdr, sizeof(hdr), "esp_cockpit_session=z%s", k_sid_a + 1);
+    TEST_ASSERT_FALSE(cockpit_parse_cookie_session_header(hdr, out));
+
+    /* Verify cockpit_session_reap_expired clears idle and absolute expired sessions. */
+    cockpit_session_mgr_t mgr;
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_session_mgr_init(&mgr, 4u, 5u, 60000u, 5000u));
+    char s1[65], c1[65], s2[65], c2[65];
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_session_create(&mgr, 1000, s1, c1, NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_session_create(&mgr, 2000, s2, c2, NULL, NULL));
+    TEST_ASSERT_EQUAL_UINT32(0u, cockpit_session_reap_expired(&mgr, 1000 + COCKPIT_SESSION_IDLE_US - 100));
+    TEST_ASSERT_EQUAL_UINT32(1u, cockpit_session_reap_expired(&mgr, 1000 + COCKPIT_SESSION_IDLE_US));
+    TEST_ASSERT_EQUAL_UINT32(1u, cockpit_session_reap_expired(&mgr, 2000 + COCKPIT_SESSION_IDLE_US));
+    cockpit_session_mgr_deinit(&mgr);
+}
+
+static uint32_t s_init_opened_events = 0u;
+
+static void on_sec_event(
+    esp_cockpit_handle_t handle,
+    const esp_cockpit_event_data_t *evt,
+    void *user_ctx)
+{
+    (void)handle;
+    (void)user_ctx;
+    if (evt->event_id == ESP_COCKPIT_EVENT_INIT_WINDOW_OPENED) {
+        s_init_opened_events++;
+    }
+}
+
+static void test_factory_reset_wipes_without_audit_and_open_init_event(void)
+{
+    mock_store_t ms;
+    mock_store_init(&ms);
+    cockpit_store_ops_t ops = mock_store_ops(&ms);
+
+    const uint8_t kdf[4] = { 1, 2, 3, 4 };
+    const uint8_t pend[4] = { 5, 6, 7, 8 };
+    const uint8_t cert[4] = { 9, 10, 11, 12 };
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "kdf_cred", kdf, sizeof(kdf)));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "pend_key", pend, sizeof(pend)));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "cert_a", cert, sizeof(cert)));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.commit(ops.ctx));
+
+    /* Interrupted factory reset recovery clears stale creds when rst_pend==1. */
+    const uint8_t one = 1u;
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "rst_pend", &one, 1u));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.commit(ops.ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_store_recover_pending_reset(&ops));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "kdf_cred"));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "pend_key"));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "rst_pend"));
+    TEST_ASSERT_TRUE(mock_store_has_key(&ms, "cert_a"));
+
+    /* Full API test: open_init_window emits event; factory_reset wipes without audit_ctx. */
+    static const uint8_t k_ca_pem[] = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
+    static const esp_cockpit_app_descriptor_t k_app = {
+        .namespace_id = "com.acme.sectest",
+        .clusters = NULL,
+        .cluster_count = 0u,
+        .methods = NULL,
+        .method_count = 0u,
+        .capabilities = NULL,
+        .capability_count = 0u,
+        .app_error_first = 0,
+        .app_error_last = 0,
+    };
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "cockpit-sec.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_ca_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_ca_pem);
+
+    esp_cockpit_handle_t inst = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &k_app, &inst));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_store_ops(inst, &ops));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_READY));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_security_flags(inst, false, false, true, false));
+    s_init_opened_events = 0u;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_register_event_handler(inst, on_sec_event, NULL));
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_open_init_window(inst));
+    TEST_ASSERT_EQUAL_UINT32(1u, s_init_opened_events);
+
+    /* Re-seed kdf_cred/pend_key and confirm factory_reset wipes with audit_ctx uninitialized. */
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "kdf_cred", kdf, sizeof(kdf)));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.set_blob(ops.ctx, "pend_key", pend, sizeof(pend)));
+    TEST_ASSERT_EQUAL(ESP_OK, ops.commit(ops.ctx));
+    cockpit_mutex_lock(&inst->state_lock);
+    inst->has_pending_csr = true;
+    cockpit_mutex_unlock(&inst->state_lock);
+    TEST_ASSERT_FALSE(inst->audit_ctx.initialized);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_factory_reset(inst));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "kdf_cred"));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "pend_key"));
+    TEST_ASSERT_FALSE(mock_store_has_key(&ms, "rst_pend"));
+    TEST_ASSERT_TRUE(mock_store_has_key(&ms, "cert_a"));
+    TEST_ASSERT_FALSE(inst->has_pending_csr);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -217,5 +344,7 @@ int main(void)
     RUN_TEST(test_ecwp_v1_reference_vectors);
     RUN_TEST(test_audit_ring_coalesce_and_fi05_power_loss);
     RUN_TEST(test_session_lru_expiry_and_cooldown);
+    RUN_TEST(test_cookie_parser_strict_and_reap);
+    RUN_TEST(test_factory_reset_wipes_without_audit_and_open_init_event);
     return UNITY_END();
 }

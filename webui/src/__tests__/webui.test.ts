@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { detectLocale, resolveEnumLabel, resolveSchemaLabel } from '../i18n';
+import { detectLocale, DICTS, resolveEnumLabel, resolveSchemaLabel } from '../i18n';
 import {
   AUTH_LOGIN_TIMEOUT_MS,
   AUTH_PW_CHANGE_TIMEOUT_MS,
   getMethodTimeoutMs,
   RpcClient,
+  RpcClientError,
+  WsClient,
 } from '../rpc';
 import type { SchemaItem } from '../types';
 import {
@@ -12,6 +14,7 @@ import {
   isClusterSchemaValid,
   isNewerSequence,
   utf8ByteLength,
+  validatePasswordPolicy,
   validateRawInput,
 } from '../validation';
 
@@ -117,5 +120,91 @@ describe('rpc client contracts', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
 
     vi.unstubAllGlobals();
+  });
+
+  it('validates password policy boundaries and maintains en/zh dictionary parity', () => {
+    expect(validatePasswordPolicy('short')).toBe('length');
+    expect(validatePasswordPolicy('12345678901')).toBe('length');
+    expect(validatePasswordPolicy('   12345678901   ')).toBe('length');
+    expect(validatePasswordPolicy('123456789012')).toBe('ok');
+    expect(validatePasswordPolicy('a'.repeat(128))).toBe('ok');
+    expect(validatePasswordPolicy('a'.repeat(129))).toBe('length');
+    expect(validatePasswordPolicy('validPass123中文')).toBe('ascii');
+    expect(validatePasswordPolicy('validPass\t123')).toBe('ascii');
+
+    expect(Object.keys(DICTS.en).sort()).toEqual(Object.keys(DICTS.zh).sort());
+  });
+
+  it('surfaces HTTP 429 status and attaches X-CSRF-Token header', async () => {
+    const client = new RpcClient();
+    client.setCsrfToken('csrf-abc');
+    const fetchMock = vi.fn().mockResolvedValue(new Response('', { status: 429 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      await client.call('esp_cockpit.auth.login', { password: 'example-password-123' });
+      expect.unreachable('should have thrown');
+    } catch (err) {
+      expect(err).toBeInstanceOf(RpcClientError);
+      expect((err as RpcClientError).httpStatus).toBe(429);
+    }
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe('csrf-abc');
+    vi.unstubAllGlobals();
+  });
+
+  it('resets hasConnectedOnce on disconnect and skips reconnect on 4401', () => {
+    vi.useFakeTimers();
+    const instances: MockWs[] = [];
+    class MockWs {
+      static OPEN = 1;
+      readyState = 1;
+      private listeners = new Map<string, Array<(ev?: unknown) => void>>();
+      constructor(_url: string) {
+        instances.push(this);
+      }
+      addEventListener(type: string, cb: (ev?: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(cb);
+        this.listeners.set(type, list);
+      }
+      emit(type: string, ev?: unknown) {
+        for (const cb of this.listeners.get(type) ?? []) {
+          cb(ev);
+        }
+      }
+      close() {}
+      send() {}
+    }
+    vi.stubGlobal('WebSocket', MockWs as unknown as typeof WebSocket);
+    vi.stubGlobal('window', { location: { protocol: 'https:', host: 'esp.local' } });
+
+    const onOpen = vi.fn();
+    const onAuthRevoked = vi.fn();
+    const ws = new WsClient({ onOpen, onAuthRevoked });
+
+    ws.connect();
+    instances[0].emit('open');
+    expect(onOpen).toHaveBeenLastCalledWith(false);
+
+    ws.disconnect();
+    ws.connect();
+    instances[1].emit('open');
+    expect(onOpen).toHaveBeenLastCalledWith(false);
+
+    // 1012 triggers reconnect.
+    instances[1].emit('close', { code: 1012 });
+    vi.advanceTimersByTime(600);
+    expect(instances.length).toBe(3);
+
+    // 4401 triggers auth revocation and does not reconnect.
+    instances[2].emit('close', { code: 4401 });
+    expect(onAuthRevoked).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(20_000);
+    expect(instances.length).toBe(3);
+
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 });

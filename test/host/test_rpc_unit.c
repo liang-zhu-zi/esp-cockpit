@@ -95,6 +95,14 @@ static esp_cockpit_callback_status_t demo_invoke(
         error->message.length = 8u;
         return ESP_COCKPIT_CALLBACK_ERROR;
     }
+    if (arg_count == 1u && args[0].present && args[0].value.as.int32 == 77) {
+        /* Non-NUL-terminated slice inside a larger buffer. */
+        static const char k_slice[] = "shortTRAILING_GARBAGE_DO_NOT_LEAK";
+        error->code = 15;
+        error->message.data = k_slice;
+        error->message.length = 5u;
+        return ESP_COCKPIT_CALLBACK_ERROR;
+    }
     if (arg_count == 1u && args[0].present && args[0].value.as.int32 == 88) {
         error->code = 999; /* Out of app range -> mapped to -32000 */
         return ESP_COCKPIT_CALLBACK_ERROR;
@@ -342,6 +350,7 @@ static void test_pipeline_origin_auth_csrf_and_notif(void)
             "{\"jsonrpc\":\"2.0\",\"id\":\"3\",\"method\":\"esp_cockpit.auth.login\",\"params\":{\"password\":\"password123456\"}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_EQUAL_UINT16(202u, resp.http_status);
+    cockpit_rpc_resp_clear_secrets(&resp);
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(h, ESP_COCKPIT_STATE_STOPPED));
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
@@ -603,6 +612,52 @@ static void test_schema_read_write_fi04_and_operations(void)
     TEST_ASSERT_TRUE(resp.revoke_caller_ws);
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"loggedOut\":true"));
     TEST_ASSERT_FALSE(cockpit_session_validate(&h->session_mgr, sid, COCKPIT_SESSION_HEX_LEN, false, cockpit_time_us(), NULL));
+
+    /* FI-04: arm real fault-injection hook on write-only read -> -32000 with no leak. */
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_WRITE_ONLY_VALUE_LEAK, true);
+    run_rpc(h, false, true, NULL,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"r2fi\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "-32000"));
+    TEST_ASSERT_NULL(strstr(buf, "1234"));
+    esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_WRITE_ONLY_VALUE_LEAK, false);
+
+    /* Bounded callback error message slice (non-NUL-terminated). */
+    s_async_mode = false;
+    run_rpc(h, false, true, k_valid_csrf,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i_slice\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":77}}}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"message\":\"short\""));
+    TEST_ASSERT_NULL(strstr(buf, "TRAILING_GARBAGE"));
+
+    /* KDF req_id preserves escaped quotes cleanly without truncation. */
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_security_flags(h, true, false, true, false));
+    run_rpc(h, false, false, NULL,
+            "{\"jsonrpc\":\"2.0\",\"id\":\"a\\\"b\\\\c\",\"method\":\"esp_cockpit.auth.login\",\"params\":{\"password\":\"CorrectHorseBattery\"}}",
+            &resp, buf, sizeof(buf));
+    TEST_ASSERT_EQUAL_UINT16(202u, resp.http_status);
+    TEST_ASSERT_EQUAL_INT(COCKPIT_KDF_LOGIN, resp.kdf_kind);
+    TEST_ASSERT_NOT_NULL(resp.kdf_req_id);
+    TEST_ASSERT_EQUAL_STRING("a\"b\\c", resp.kdf_req_id);
+    cockpit_rpc_resp_clear_secrets(&resp);
+    TEST_ASSERT_NULL(resp.kdf_req_id);
+
+    /* Strict JSON rejects >512 tokens and non-finite overflow numbers. */
+    char many_toks[2048];
+    size_t pos = 0u;
+    many_toks[pos++] = '[';
+    for (int i = 0; i < 600 && pos + 4u < sizeof(many_toks); i++) {
+        if (i > 0) many_toks[pos++] = ',';
+        many_toks[pos++] = '1';
+    }
+    many_toks[pos++] = ']';
+    many_toks[pos] = '\0';
+    cJSON *parsed = NULL;
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, cockpit_json_parse_strict(h->json_scan, many_toks, pos, &parsed));
+    TEST_ASSERT_NULL(parsed);
+    const char *huge_num = "{\"jsonrpc\":\"2.0\",\"id\":\"n1\",\"method\":\"x\",\"params\":{\"v\":1e400}}";
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, cockpit_json_parse_strict(h->json_scan, huge_num, strlen(huge_num), &parsed));
+    TEST_ASSERT_NULL(parsed);
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(h, ESP_COCKPIT_STATE_STOPPED));
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));

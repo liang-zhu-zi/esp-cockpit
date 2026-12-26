@@ -39,6 +39,8 @@ interface AttrState {
   draft: string | boolean | null;
   isDirty: boolean;
   bgHint: JsonPrimitive | undefined;
+  latestRemoteValue?: JsonPrimitive;
+  latestRemoteVersion?: string;
   fieldError: string | null;
   conflict: {
     isWriteOnly: boolean;
@@ -129,6 +131,9 @@ export function ClusterView({
   const [subFault, setSubFault] = useState(false);
   const activeSubIdRef = useRef<string | null>(null);
   const schemaRef = useRef<AttributeSchema[]>([]);
+  const loadGenRef = useRef(0);
+  const subscribingRef = useRef(false);
+  const lastHandledReconnectTickRef = useRef(wsReconnectTick);
 
   const attrSchemas = items.filter((i): i is AttributeSchema => i.kind === 'attribute');
   const cmdSchemas = items.filter(
@@ -149,15 +154,24 @@ export function ClusterView({
     }
   };
 
-  const subscribeReadable = async (readableAttrs: AttributeSchema[]) => {
-    if (readableAttrs.length === 0 || !ws.isOpen()) return;
+  const subscribeReadable = async (readableAttrs: AttributeSchema[], expectedGen: number) => {
+    if (readableAttrs.length === 0 || !ws.isOpen() || subscribingRef.current) return;
+    subscribingRef.current = true;
     const batch = readableAttrs.slice(0, limits.maxSubscriptionPaths);
     try {
+      await unsubscribeCurrent();
+      if (loadGenRef.current !== expectedGen || !ws.isOpen()) return;
       const res = await ws.call<SubscribeResult>('esp_cockpit.subscribe', {
         items: batch.map((a) => ({
           path: { clusterId: cluster.id, attributeId: a.id },
         })),
       });
+      if (loadGenRef.current !== expectedGen) {
+        if (ws.isOpen()) {
+          void ws.call('esp_cockpit.unsubscribe', { subscriptionId: res.subscriptionId }).catch(() => {});
+        }
+        return;
+      }
       activeSubIdRef.current = res.subscriptionId;
       setSubActive(true);
       setSubFault(false);
@@ -172,34 +186,43 @@ export function ClusterView({
           const seq = it.sequence ?? '0';
           if (cur.lastSeq !== null && !isNewerSequence(seq, cur.lastSeq)) continue;
           const val = it.value ?? null;
+          const ver = it.version ?? cur.deviceVersion;
           next[aid] = {
             ...cur,
             // Preserve draft baseline version/value so background updates never bypass -32003 checks.
             deviceValue: cur.isDirty ? cur.deviceValue : val,
-            deviceVersion: cur.isDirty ? cur.deviceVersion : (it.version ?? cur.deviceVersion),
+            deviceVersion: cur.isDirty ? cur.deviceVersion : ver,
             hasDeviceValue: true,
             lastSeq: seq,
             draft: cur.isDirty ? cur.draft : primitiveToDraft(val, ad),
             bgHint: cur.isDirty ? val : undefined,
+            latestRemoteValue: cur.isDirty ? val : undefined,
+            latestRemoteVersion: cur.isDirty ? ver : undefined,
           };
         }
         return next;
       });
     } catch (err) {
-      setSubActive(false);
-      if (err instanceof RpcClientError && (err.code === -32010 || err.code === -32005)) {
-        setSubFault(true);
+      if (loadGenRef.current === expectedGen) {
+        setSubActive(false);
+        if (err instanceof RpcClientError && (err.code === -32010 || err.code === -32005)) {
+          setSubFault(true);
+        }
       }
+    } finally {
+      subscribingRef.current = false;
     }
   };
 
   const loadSchemaAndBaseline = async () => {
+    const myGen = ++loadGenRef.current;
     setLoading(true);
     setIsolated(false);
     setLoadError(null);
     setSaveNotice(null);
     setSubFault(false);
     await unsubscribeCurrent();
+    if (loadGenRef.current !== myGen) return;
 
     let allItems: SchemaItem[] = [];
     let expectedVersion = cluster.schemaVersion;
@@ -218,6 +241,7 @@ export function ClusterView({
             params.cursor = cursor;
           }
           const page = await rpc.call<SchemaPageResult>('esp_cockpit.schema.list', params);
+          if (loadGenRef.current !== myGen) return;
           if (cursor === null) {
             expectedVersion = page.schemaVersion;
           } else if (page.schemaVersion !== expectedVersion) {
@@ -228,9 +252,11 @@ export function ClusterView({
         } while (cursor !== null);
         break;
       } catch (err) {
+        if (loadGenRef.current !== myGen) return;
         if (err instanceof RpcClientError && err.code === -32009 && !retried) {
           retried = true;
           await onCapabilitiesRefresh();
+          if (loadGenRef.current !== myGen) return;
           continue;
         }
         setLoadError(err instanceof Error ? err.message : t('cluster.loadError'));
@@ -263,6 +289,8 @@ export function ClusterView({
         draft: initialDraftForAttr(a),
         isDirty: false,
         bgHint: undefined,
+        latestRemoteValue: undefined,
+        latestRemoteVersion: undefined,
         fieldError: null,
         conflict: null,
       };
@@ -277,6 +305,7 @@ export function ClusterView({
             path: { clusterId: cluster.id, attributeId: a.id },
           })),
         });
+        if (loadGenRef.current !== myGen) return;
         for (const it of rd.items) {
           if (it.status !== 'ok') continue;
           const aid = it.path.attributeId;
@@ -291,6 +320,7 @@ export function ClusterView({
           }
         }
       } catch {
+        if (loadGenRef.current !== myGen) return;
         // Leave baseline blank if initial read fails; save/refresh surfaces errors.
       }
     }
@@ -321,29 +351,29 @@ export function ClusterView({
     }
     setCmdDrafts(initCmds);
     setLoading(false);
-
-    const readableAttrs = aSchemas.filter((a) => a.access.includes('read'));
-    await subscribeReadable(readableAttrs);
   };
 
   useEffect(() => {
     void loadSchemaAndBaseline();
     return () => {
+      loadGenRef.current++;
       void unsubscribeCurrent();
     };
   }, [cluster.id]);
 
-  // Subscribe once the WS handshake opens and re-subscribe after reconnects (e.g., TLS reload 1012).
+  // Single subscription owner: subscribe once after load completes and re-subscribe only on new reconnect ticks.
   useEffect(() => {
+    const needsReconnect = wsReconnectTick !== lastHandledReconnectTickRef.current;
     if (
       wsConnected &&
       !loading &&
       !isolated &&
       !subFault &&
-      (wsReconnectTick > 0 || activeSubIdRef.current === null)
+      (needsReconnect || activeSubIdRef.current === null)
     ) {
+      lastHandledReconnectTickRef.current = wsReconnectTick;
       const readableAttrs = schemaRef.current.filter((a) => a.access.includes('read'));
-      void subscribeReadable(readableAttrs);
+      void subscribeReadable(readableAttrs, loadGenRef.current);
     }
   }, [wsReconnectTick, wsConnected, loading, isolated, subFault]);
 
@@ -372,6 +402,8 @@ export function ClusterView({
             lastSeq: u.sequence,
             draft: cur.isDirty ? cur.draft : primitiveToDraft(u.value, ad),
             bgHint: cur.isDirty ? u.value : undefined,
+            latestRemoteValue: cur.isDirty ? u.value : undefined,
+            latestRemoteVersion: cur.isDirty ? u.version : undefined,
           };
         }
         return changed ? next : prev;
@@ -438,6 +470,7 @@ export function ClusterView({
     setSaveBusy(true);
     let okCount = 0;
     let errCount = 0;
+    let hasUnknownOutcome = false;
     const conflictIds: AttributeSchema[] = [];
 
     const batches = chunkItems(validated, limits.maxMultiPathItems);
@@ -449,41 +482,58 @@ export function ClusterView({
       }));
       try {
         const res = await rpc.call<WriteResult>('esp_cockpit.write', { items: reqItems });
+        const okUpdates: { entry: { attr: AttributeSchema; value: JsonPrimitive }; version?: string }[] = [];
+        const errUpdates: { aid: string; message: string }[] = [];
+        for (const it of res.items) {
+          const aid = it.path.attributeId;
+          const entry = batch.find((b) => b.attr.id === aid);
+          if (!entry) continue;
+          if (it.status === 'ok') {
+            okCount++;
+            okUpdates.push({ entry, version: it.version });
+          } else {
+            errCount++;
+            if (it.error?.code === -32003) {
+              conflictIds.push(entry.attr);
+            }
+            errUpdates.push({ aid, message: it.error?.message ?? 'Write failed' });
+          }
+        }
         setAttrs((prev) => {
           const next = { ...prev };
-          for (const it of res.items) {
-            const aid = it.path.attributeId;
-            const entry = batch.find((b) => b.attr.id === aid);
+          for (const upd of okUpdates) {
+            const aid = upd.entry.attr.id;
             const cur = next[aid];
-            if (!entry || !cur) continue;
-            if (it.status === 'ok') {
-              okCount++;
-              next[aid] = {
-                ...cur,
-                deviceValue: entry.value,
-                deviceVersion: it.version ?? cur.deviceVersion,
-                hasDeviceValue: entry.attr.access.includes('read'),
-                isDirty: false,
-                bgHint: undefined,
-                fieldError: null,
-                conflict: null,
-                draft: entry.attr.access.includes('read') ? cur.draft : '',
-              };
-            } else {
-              errCount++;
-              if (it.error?.code === -32003) {
-                conflictIds.push(entry.attr);
-              }
-              next[aid] = {
-                ...cur,
-                fieldError: it.error?.message ?? 'Write failed',
-              };
-            }
+            if (!cur) continue;
+            next[aid] = {
+              ...cur,
+              deviceValue: upd.entry.value,
+              deviceVersion: upd.version ?? cur.deviceVersion,
+              hasDeviceValue: upd.entry.attr.access.includes('read'),
+              isDirty: false,
+              bgHint: undefined,
+              latestRemoteValue: undefined,
+              latestRemoteVersion: undefined,
+              fieldError: null,
+              conflict: null,
+              draft: upd.entry.attr.access.includes('read') ? cur.draft : initialDraftForAttr(upd.entry.attr),
+            };
+          }
+          for (const eu of errUpdates) {
+            const cur = next[eu.aid];
+            if (!cur) continue;
+            next[eu.aid] = {
+              ...cur,
+              fieldError: eu.message,
+            };
           }
           return next;
         });
       } catch (err) {
         errCount += batch.length;
+        if (err instanceof RpcClientError && (err.isTimeout || err.isNetwork)) {
+          hasUnknownOutcome = true;
+        }
         setSaveNotice({
           kind: 'error',
           text:
@@ -496,41 +546,49 @@ export function ClusterView({
       }
     }
 
-    // Fetch latest versions/values for any -32003 conflicts to populate dual-column merge UI.
+    // Fetch latest versions/values for any -32003 conflicts in bounded batches.
     if (conflictIds.length > 0) {
-      try {
-        const rd = await rpc.call<ReadResult>('esp_cockpit.read', {
-          items: conflictIds.map((a) => ({
-            path: { clusterId: cluster.id, attributeId: a.id },
-          })),
-        });
-        setAttrs((prev) => {
-          const next = { ...prev };
-          for (const it of rd.items) {
-            if (it.status !== 'ok') continue;
-            const aid = it.path.attributeId;
-            const ad = conflictIds.find((a) => a.id === aid);
-            const cur = next[aid];
-            if (!ad || !cur) continue;
-            const isWriteOnly = !ad.access.includes('read');
-            next[aid] = {
-              ...cur,
-              conflict: {
-                isWriteOnly,
-                remoteValue: isWriteOnly ? undefined : it.value,
-                remoteVersion: it.version ?? cur.deviceVersion,
-              },
-            };
-          }
-          return next;
-        });
-      } catch {
-        // Keep conflict error message visible if follow-up read fails.
+      const readBatches = chunkItems(conflictIds, limits.maxMultiPathItems);
+      for (const rBatch of readBatches) {
+        try {
+          const rd = await rpc.call<ReadResult>('esp_cockpit.read', {
+            items: rBatch.map((a) => ({
+              path: { clusterId: cluster.id, attributeId: a.id },
+            })),
+          });
+          setAttrs((prev) => {
+            const next = { ...prev };
+            for (const it of rd.items) {
+              if (it.status !== 'ok') continue;
+              const aid = it.path.attributeId;
+              const ad = rBatch.find((a) => a.id === aid);
+              const cur = next[aid];
+              if (!ad || !cur) continue;
+              const isWriteOnly = !ad.access.includes('read');
+              next[aid] = {
+                ...cur,
+                conflict: {
+                  isWriteOnly,
+                  remoteValue: isWriteOnly ? undefined : it.value,
+                  remoteVersion: it.version ?? cur.deviceVersion,
+                },
+              };
+            }
+            return next;
+          });
+        } catch {
+          // Keep conflict error message visible if follow-up read fails.
+        }
       }
     }
 
     setSaveBusy(false);
-    if (okCount > 0 || errCount > 0) {
+    if (hasUnknownOutcome) {
+      setSaveNotice({
+        kind: 'error',
+        text: `${t('cluster.unknownOutcome')} (${okCount} ${t('cluster.savedOk')}, ${errCount} ${t('cluster.savedErr')}.)`,
+      });
+    } else if (okCount > 0 || errCount > 0) {
       setSaveNotice({
         kind: errCount === 0 ? 'ok' : okCount > 0 ? 'warn' : 'error',
         text: `${t('cluster.partialSuccess')} ${okCount} ${t('cluster.savedOk')}, ${errCount} ${t('cluster.savedErr')}.`,
@@ -545,11 +603,17 @@ export function ClusterView({
       for (const a of attrSchemas) {
         const cur = next[a.id];
         if (!cur) continue;
+        const nextVal = cur.latestRemoteValue !== undefined ? cur.latestRemoteValue : cur.deviceValue;
+        const nextVer = cur.latestRemoteVersion !== undefined ? cur.latestRemoteVersion : cur.deviceVersion;
         next[a.id] = {
           ...cur,
-          draft: a.access.includes('read') ? primitiveToDraft(cur.deviceValue, a) : initialDraftForAttr(a),
+          deviceValue: a.access.includes('read') ? nextVal : cur.deviceValue,
+          deviceVersion: nextVer,
+          draft: a.access.includes('read') ? primitiveToDraft(nextVal, a) : initialDraftForAttr(a),
           isDirty: false,
           bgHint: undefined,
+          latestRemoteValue: undefined,
+          latestRemoteVersion: undefined,
           fieldError: null,
           conflict: null,
         };
@@ -747,7 +811,12 @@ export function ClusterView({
               <button
                 type="button"
                 class="btn btn-sm"
-                onClick={() => void subscribeReadable(attrSchemas.filter((a) => a.access.includes('read')))}
+                onClick={() =>
+                  void subscribeReadable(
+                    attrSchemas.filter((a) => a.access.includes('read')),
+                    loadGenRef.current,
+                  )
+                }
               >
                 {t('cluster.resubscribe')}
               </button>
@@ -817,7 +886,9 @@ export function ClusterView({
 
                 {!writable ? (
                   <div class="ro-value">
-                    {a.type === 'boolean' ? (
+                    {st.deviceValue === null ? (
+                      <span class="mono muted">null</span>
+                    ) : a.type === 'boolean' ? (
                       <span class={`badge ${st.deviceValue ? 'badge-live' : 'badge-muted'}`}>
                         {st.deviceValue ? 'On' : 'Off'}
                       </span>
@@ -827,8 +898,8 @@ export function ClusterView({
                           locale,
                           cluster.id,
                           a.id,
-                          String(st.deviceValue ?? ''),
-                          a.enumLabels?.[a.enumValues.indexOf(String(st.deviceValue ?? ''))],
+                          String(st.deviceValue),
+                          a.enumLabels?.[a.enumValues.indexOf(String(st.deviceValue))],
                         )}
                       </span>
                     ) : (
@@ -903,7 +974,13 @@ export function ClusterView({
                     )}
                     {!isNullDraft && a.type === 'enum' && a.enumValues && (
                       a.enumValues.length <= 5 ? (
-                        <div role="radiogroup" aria-labelledby={labelId} class="radio-group">
+                        <div
+                          role="radiogroup"
+                          aria-labelledby={labelId}
+                          aria-invalid={st.fieldError ? 'true' : undefined}
+                          aria-describedby={st.fieldError ? errId : undefined}
+                          class="radio-group"
+                        >
                           {a.enumValues.map((ev, idx) => (
                             <label key={ev} class="radio-opt">
                               <input
@@ -923,6 +1000,8 @@ export function ClusterView({
                         <select
                           id={inputId}
                           value={String(st.draft ?? '')}
+                          aria-invalid={st.fieldError ? 'true' : undefined}
+                          aria-describedby={st.fieldError ? errId : undefined}
                           onChange={(e) => updateDraft(a.id, (e.target as HTMLSelectElement).value)}
                         >
                           {a.enumValues.map((ev, idx) => (
@@ -1226,7 +1305,13 @@ export function ClusterView({
                                       ...prev[cmd.id],
                                       values: {
                                         ...prev[cmd.id].values,
-                                        [aid]: checked ? null : arg.type === 'boolean' ? false : '',
+                                        [aid]: checked
+                                          ? null
+                                          : arg.type === 'boolean'
+                                            ? false
+                                            : arg.type === 'enum'
+                                              ? (arg.enumValues?.[0] ?? '')
+                                              : '',
                                       },
                                     },
                                   }));

@@ -4,6 +4,7 @@
   --surface: #ffffff;
   --surface-alt: #f0f2f5;
   --border: #cbd2d9;
+  --input-border: #738290;
   --text: #1f2933;
   --muted: #52606d;
   --primary: #0b5cad;
@@ -27,6 +28,7 @@
     --surface: #1b222a;
     --surface-alt: #242d37;
     --border: #3b4652;
+    --input-border: #6e7b8b;
     --text: #e6edf3;
     --muted: #a8b3be;
     --primary: #58a6ff;
@@ -244,7 +246,7 @@ select,
 textarea {
   width: 100%;
   padding: 0.45rem 0.6rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: 0.35rem;
   background: var(--surface);
   color: var(--text);
@@ -256,8 +258,8 @@ textarea.mono {
 }
 
 input[type="checkbox"][role="switch"] {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.5rem;
+  height: 1.5rem;
   accent-color: var(--primary);
 }
 

@@ -143,6 +143,15 @@ bool cockpit_sub_step_refresh(
     void *emit_ctx,
     uint32_t *out_next_wait_ms);
 
+/* Format an esp_cockpit.subscription.terminated JSON-RPC notification.
+ * Caller frees returned buffer via cockpit_free(). */
+char *cockpit_sub_format_terminated(
+    esp_cockpit_handle_t inst,
+    uint32_t sub_slot,
+    uint64_t sub_gen,
+    const char *reason,
+    size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

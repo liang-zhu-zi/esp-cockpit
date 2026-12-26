@@ -28,8 +28,14 @@ export function App() {
 
   const wsReportCbRef = useRef<((p: SubscriptionReportParams) => void) | null>(null);
   const wsTermCbRef = useRef<(() => void) | null>(null);
+  const localeRef = useRef<Locale>(locale);
+  localeRef.current = locale;
   const rpcRef = useRef<RpcClient | null>(null);
   const wsRef = useRef<WsClient | null>(null);
+
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   if (!rpcRef.current) {
     rpcRef.current = new RpcClient();
@@ -44,6 +50,8 @@ export function App() {
       rpc.clearSession();
       setCaps(null);
       setWsConnected(false);
+      setOperations([]);
+      setSelectedView('');
       if (notice) {
         setAuthNotice(notice);
       }
@@ -94,7 +102,7 @@ export function App() {
         setWsConnected(false);
       },
       onAuthRevoked: () => {
-        void routeByAuthStatus(translate(locale, 'auth.sessionExpired'));
+        void routeByAuthStatus(translate(localeRef.current, 'auth.sessionExpired'));
       },
       onReport: (p) => wsReportCbRef.current?.(p),
       onTerminated: () => wsTermCbRef.current?.(),
@@ -222,7 +230,11 @@ export function App() {
         )}
 
         {mode === 'init_wait' && (
-          <InitWaitingView locale={locale} onRefresh={() => void routeByAuthStatus()} />
+          <InitWaitingView
+            locale={locale}
+            notice={authNotice}
+            onRefresh={() => void routeByAuthStatus()}
+          />
         )}
 
         {mode === 'init_form' && (
@@ -231,7 +243,7 @@ export function App() {
             rpc={rpc}
             notice={authNotice}
             onAuthenticated={(tok) => void enterAuthenticated(tok)}
-            onInitUnavailable={() => void routeByAuthStatus()}
+            onInitUnavailable={(msg) => void routeByAuthStatus(msg)}
           />
         )}
 
@@ -241,6 +253,7 @@ export function App() {
             rpc={rpc}
             notice={authNotice}
             onAuthenticated={(tok) => void enterAuthenticated(tok)}
+            onInitUnavailable={(msg) => void routeByAuthStatus(msg)}
           />
         )}
 
@@ -272,6 +285,7 @@ export function App() {
                         <button
                           type="button"
                           class={`nav-item ${selectedView === c.id ? 'active' : ''}`}
+                          aria-current={selectedView === c.id ? 'page' : undefined}
                           onClick={() => setSelectedView(c.id)}
                         >
                           <span class="mono">{c.id}</span>
@@ -288,6 +302,7 @@ export function App() {
                         <button
                           type="button"
                           class={`nav-item ${selectedView === '__security__' ? 'active' : ''}`}
+                          aria-current={selectedView === '__security__' ? 'page' : undefined}
                           onClick={() => setSelectedView('__security__')}
                         >
                           {t('nav.security')}

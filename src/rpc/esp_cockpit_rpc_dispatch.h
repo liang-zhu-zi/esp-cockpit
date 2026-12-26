@@ -45,7 +45,7 @@ typedef struct {
     bool revoke_caller_ws;          /* Close caller session WSS conns with 4401 */
     bool renew_session_idle;        /* True only on successful user business/op RPC */
     cockpit_kdf_handoff_kind_t kdf_kind;
-    char kdf_req_id[65];
+    char *kdf_req_id;
     char kdf_pw_primary[129];
     size_t kdf_pw_primary_len;
     char kdf_pw_secondary[129];
