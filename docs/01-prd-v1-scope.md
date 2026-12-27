@@ -86,7 +86,7 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
 ### 4.2 可访问性与国际化
 
 - **离线多语言（i18n）**：英文（`en`）为强制内置基线语言，随固件离线打包，严禁联网请求翻译或 CDN 资源。
-- **无障碍标准（WCAG 2.2 AA）**：核心管理与表单流程须通过键盘全导航、可见焦点、标签/错误关联、颜色对比度（`>= 4.5:1`）及主流屏幕阅读器实测。
+- **无障碍标准（WCAG 2.2 AA）**：核心管理与表单流程须通过键盘全导航、可见焦点、标签/错误关联、颜色对比度（`>= 4.5:1`）及自动化 axe-core 扫描（`wcag2a`/`wcag2aa`/`wcag21a`/`wcag21aa`/`wcag22aa`）；主流屏幕阅读器手动实测因不具备测试条件在 v1.0 中取消。
 
 ---
 
@@ -132,5 +132,5 @@ ESP-Cockpit 是一个独立、低耦合、可裁剪的 ESP-IDF 组件，用于�
    - 核心 WebUI、JSON-RPC 读写/订阅/长操作、示例工程端到端验收；
    - 首版安全核心验收（初始化窗口、KDF 限速压测、CSR 签发导入回滚、可信时间边界、物理恢复通道、审计日志覆盖与恢复出厂）；
    - 正式 **5+5 并发与 30 分钟持续负载基线测试**（含背压慢客户端混合压测），并冻结公布两条配置的 `limits` 生产默认值。
-3. **浏览器与无障碍门禁**：在支持矩阵登记的桌面与移动主流浏览器稳定版（Windows Edge/Chrome、macOS Safari/Chrome、iOS Safari、Android Chrome）上，使用测试根证书完成零警告链验证、严格 CSP 兼容验证与 WCAG 2.2 AA 手动验收。
+3. **浏览器与无障碍门禁**：在具备测试条件的桌面与移动主流浏览器稳定版（Windows Edge、Windows Chrome、iOS Safari）上使用测试根证书完成零警告链验证与严格 CSP 兼容验证，并通过双配置实机 Chromium Playwright + axe-core WCAG 2.2 AA 自动化验收；macOS Safari/Chrome、Android Chrome 及手动屏幕阅读器实测因不具备测试条件在 v1.0 中取消（已同步记录于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）。
 4. **文档一致性门禁**：仓库内所有规范文档链接有效，`esp_cockpit.h` 声明与 `limits` 字段表 100% 一致，未完成实测的配置均明确标注“未验收”。
