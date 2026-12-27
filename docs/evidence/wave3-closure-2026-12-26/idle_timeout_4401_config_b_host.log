@@ -1,0 +1,12 @@
+[IDLE] Sending NVS_CLEAN and resetting board to capture clean boot banner...
+[IDLE] READY ip=<LAN_IP> admin=0
+[IDLE t=0.0s] Session initialized (cookie obtained)
+[IDLE] WSS subscribed on 0/demo/setpoint; entering 30-min idle watch (PING/PONG + auth.session.get every 300s)...
+  [IDLE t= 308.2s] auth.session.get=200 authenticated=true | pings_replied=21
+  [IDLE t= 608.2s] auth.session.get=200 authenticated=true | pings_replied=41
+  [IDLE t= 908.4s] auth.session.get=200 authenticated=true | pings_replied=61
+  [IDLE t=1208.3s] auth.session.get=200 authenticated=true | pings_replied=81
+  [IDLE t=1508.3s] auth.session.get=200 authenticated=true | pings_replied=101
+  [IDLE t=1800.7s] RECEIVED WS CLOSE code=4401 pings_replied=120
+[SUMMARY] elapsed_s=1800.7 server_pings_replied=120 session_get_polls=5 ws_close_code=4401 post_expiry_http_status=401
+=== IDLE TIMEOUT 4401 VERIFICATION PASSED ===
