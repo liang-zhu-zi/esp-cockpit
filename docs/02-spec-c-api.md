@@ -1,6 +1,6 @@
 # ESP-Cockpit 嵌入式 C 集成与生命周期规范
 
-> **文档状态**：候选冻结（RC）（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
+> **文档状态**：冻结规范（v1.0）（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`；已通过 v1.0.0 组件首版发布门禁正式冻结，破坏性变更须升主版本）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 固件侧 C/ESP-IDF 集成的**唯一权威参考**，合并了原分散在《最小互操作基线》《公共 C API 补充规范》与《网络生命周期设计补充》中的所有公共头文件声明、内存所有权规则、实例生命周期状态机、线程上下文与物理安全窗口行为。
 >
@@ -1155,3 +1155,5 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * **修复 `initial_cert_pem`/`initial_key_pem` 成对 `NULL` 矛盾（B-1）**：明确允许两者同时为 `NULL`（且 `*_len == 0`）以支持 NVS 轮换复用与 `https_locked` 恢复优先启动，仅拒绝单侧 `NULL` 或长度/NUL 结尾不合法；同步更新 `include/esp_cockpit.h` 对应注释。
   * **补齐规范化校验与状态矩阵（M-1/M-4/M-5）**：新增 §2.4 规范化标识符词法、`device_hostname` 64 字节/RFC 1123 约束、`app_descriptor`/`config`/`recovery_window_config` 静态不变量、`invoke_fn` 参数布局、`Operation` 状态转换与 `INT32_MAX` 上界约束；修正 §3.1 状态图旧文案并补齐 30 个公共 API 允许状态矩阵。
   * **补齐 `frontend_install_*` 错误码与 `RECOVERY_AP` 依赖（M-3/M-6）**：在 §5 补全 `ESP_ERR_INVALID_SIZE` / `ESP_ERR_INVALID_CRC` / `ESP_ERR_NO_MEM` / `ESP_ERR_INVALID_STATE` / `ESP_ERR_INVALID_VERSION` 映射；§6 为 `ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` 补充 `select MBEDTLS_X509_CREATE_C`、`PEM_WRITE_C`/`PK_WRITE_C` 校验与最小 `limits`/CA 约束。
+* **v1.0（正式冻结发布，2026-12-27）**：
+  * 通过 `esp32s31`（`ESP-IDF v6.1.1`）双配置（`Config-A` Wi-Fi 与 `Config-B` Ethernet）组件首版发布门禁，文档状态由“候选冻结（RC）”正式晋升为“冻结规范（v1.0）”，与 `idf_component.yml` `1.0.0` 同步发布。

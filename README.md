@@ -2,7 +2,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: Wave 1 (C runtime P0/P1 + WebUI P1 fixes), Wave 2 (plugin guards, docs alignment, CI hardening), and Wave 3 clean-commit hardware regression on both **Config-A (Wi-Fi STA)** and **Config-B (Ethernet)** (`esp32s31` / `ESP32-S31-Function-CoreBoard-1`, `ESP-IDF v6.1.1`) are complete—including on-target `FI-01..FI-05`, hardened 9/9 E2E, P0-1 boundary checks, Playwright + axe-core L3, a 4h pre-fix soak that uncovered and fixed the WS `ping_sent_us` keepalive timeout bug (`bb9e19d`), post-fix 1h 5+5 soaks + 3-round Test D on both interfaces (`0` drops, `0` leaks, `0` `ctrl socket queue full`), and reference example verification. Host L1 tests pass `15/15` (ASan/UBSan) and WebUI Vitest passes `12/12`. Browser verification passed on Windows Edge/Chrome and iOS Safari; **macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**. Configurations remain labeled **Candidate** in `docs/06-qa-and-support-matrix.md` pending Wave 4 spec freeze, `1.0.0` version bump, and release sign-off.
+> **Current Status**: **v1.0.0 Released (Component Supported on `esp32s31` Config-A Wi-Fi & Config-B Ethernet)**. Wave 1–4 are complete, specifications `02`/`03`/`04` are frozen at `v1.0`, Host L1 tests pass `15/15` (ASan/UBSan), WebUI Vitest passes `12/12`, and both Config-A (Wi-Fi STA) and Config-B (Ethernet) passed clean-commit `FI-01..FI-05`, hardened 9/9 E2E, P0-1 boundary checks, Playwright + axe-core L3, 4h pre-fix + post-fix 1h 5+5 soaks + 3-round Test D (`0` drops, `0` leaks, `0` `ctrl socket queue full`), live 30-minute idle-timeout WSS `4401` verification, and reference example verification. Browser verification passed on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
 
 ## Target Baseline
 
@@ -25,7 +25,7 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 - `test/include/esp_cockpit_test_fi.h` — Private white-box fault injection header (test builds only)
 - `test/host/` — Linux host tests (Unity, ASan/UBSan, FI hooks, gnu17/gnu23/gnu++20/gnu++26, CMake validator, packager, and ECWP generator tests)
 - `test/e2e_webui/` — Playwright + axe-core live-board browser L3 test suite
-- `docs/` — Governance, PRD, RC specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
+- `docs/` — Governance, PRD, frozen v1.0 specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
 
 ## Installation
 
@@ -34,7 +34,7 @@ Add `esp-cockpit` to your component's `idf_component.yml`:
 ```yaml
 dependencies:
   esp-cockpit:
-    version: "^0.1.0-alpha.1"
+    version: "^1.0.0"
 ```
 
 ### Required Upstream `sdkconfig` Options

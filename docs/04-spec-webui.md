@@ -1,6 +1,6 @@
 # ESP-Cockpit 通用 WebUI 交互与资源打包规范
 
-> **文档状态**：候选冻结（RC）（统一整合版，适用于首版通用 WebUI 及前端构建工具；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
+> **文档状态**：冻结规范（v1.0）（统一整合版，适用于首版通用 WebUI 及前端构建工具；已通过 v1.0.0 组件首版发布门禁正式冻结，含 `v1.0-rc.5.1` 认证超时补录）。
 >
 > **文档定位**：本文档是 ESP-Cockpit Web 前端开发与构建打包的**唯一权威参考**，合并了原《通用 WebUI 交互与 Schema 渲染补充规范》与《需求与初步设计》第 6.4 节中的前端加载优先级、单文件 Gzip `FEXTRA` 签名格式、解压防炸弹保护及版本兼容回退规则。
 >
@@ -155,3 +155,5 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * **认证客户端超时要求（m-1）**：原要求 `>= 25 s`（后经实机双路并发 PBKDF2 基准复核于下方 `v1.0-rc.5.1` 上调）。
 * **v1.0-rc.5.1（Phase 5 / Wave 2 规范与实现同步补录）**：
   * **上调认证客户端超时（§5）**：依据 `esp32s31` 实机双路并发 100k PBKDF2 耗时基准（见 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)），将 `auth.login`/`auth.initialize` 客户端超时下限上调至 `>= 45 s`、`auth.password.change`（双次 PBKDF2）上调至 `>= 60 s`，与 `webui/src/rpc.ts` 保持一致。
+* **v1.0（正式冻结发布，2026-12-27）**：
+  * 通过双配置实机 Playwright + axe-core WCAG 2.2 AA L3 与 Windows Edge/Chrome、iOS Safari 实机验收（macOS Safari/Chrome、Android Chrome 及手动读屏实测因不具备测试条件在 v1.0 取消），文档状态正式晋升为“冻结规范（v1.0）”。

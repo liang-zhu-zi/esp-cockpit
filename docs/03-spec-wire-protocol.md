@@ -1,6 +1,6 @@
-# ESP-Cockpit 线协议与错误码契约（v1.0 RC）
+# ESP-Cockpit 线协议与错误码契约（v1.0）
 
-> **文档状态**：候选冻结（RC）（统一整合版，适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`；骨架与首个实现阶段允许不升主版本修订并记录变更日志，通过 v1.0 发布门禁后正式冻结）。
+> **文档状态**：冻结规范（v1.0）（统一整合版，适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`；已通过 v1.0.0 组件首版发布门禁正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 前后端联调、通用 WebUI 及外部客户端实现的**唯一权威线协议参考**，合并了原《最小互操作基线》《JSON-RPC 协议契约》与《设备身份、恢复与审计线协议契约》中的所有传输规则、方法定义、通知信封、稳定错误码与 `limits` 字典。
 >
@@ -210,3 +210,5 @@
 * **v1.0-rc.5（Phase 0.5 评审门禁闭环修订）**：
   * **修复 `POST /rpc` Step 2 vs Step 3 通道绑定冲突（M-2）**：将 HTTP 通道绑定检查后移至 Step 5（Cookie `401` 与 CSRF `403` 门禁之后），杜绝未认证请求绕过 `401` 返回 `-32600`。
   * **补齐 Phase 1 `src/rpc` 与安全边界细节（M-4/m-1）**：明确 0 参数方法可省略 `params`、`Operation` 非终态/终态字段互斥、`schema.list` 错误码与 `maxBytes`/`enum` 输出、`capabilities.get` 字典序确定性、全路径密码去首尾 `0x20` 与 `0x20..0x7E` 校验、`subscribe` 未知路径 `-32004`、`audit.list.startSeq` 格式与恢复 `422` JSON 结构，并同步启用 `ENABLE_IDENTITY_RECOVERY_AP=y` 时的 `maxStringBytes >= 4096` / `maxRequestBytes >= 8192` 约束。
+* **v1.0（正式冻结发布，2026-12-27）**：
+  * 通过 `esp32s31`（`ESP-IDF v6.1.1`）双配置组件首版发布门禁（含 31 分钟实机空闲超时主动 `4401` 验证），文档状态由“候选冻结（RC）”正式晋升为“冻结规范（v1.0）”。

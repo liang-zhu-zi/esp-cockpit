@@ -35,9 +35,9 @@
 | :--- | :--- | :--- | :--- |
 | [**00-architecture-and-governance.md**](./00-architecture-and-governance.md) | 治理与架构 | 全体研发与审阅者 | 文档地图、状态定义、冲突裁决、系统分层图、职责边界与架构决策记录（ADR）。 |
 | [**01-prd-v1-scope.md**](./01-prd-v1-scope.md) | 需求基线 | 产品、QA、硬件与合规 | 首版（v1.0）硬件范围、非目标（Non-Goals）、5+5 并发压测基准、信任责任划分与发布门槛。 |
-| [**02-spec-c-api.md**](./02-spec-c-api.md) | 候选冻结（RC） | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
-| [**03-spec-wire-protocol.md**](./03-spec-wire-protocol.md) | 候选冻结（RC） | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
-| [**04-spec-webui.md**](./04-spec-webui.md) | 候选冻结（RC） | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
+| [**02-spec-c-api.md**](./02-spec-c-api.md) | 冻结规范（v1.0） | 嵌入式 C / ESP-IDF 开发者 | 完整 `esp_cockpit.h` 声明、内存所有权矩阵、实例生命周期状态机、单工作线程调度及 C 错误码。 |
+| [**03-spec-wire-protocol.md**](./03-spec-wire-protocol.md) | 冻结规范（v1.0） | 前后端联调与客户端开发者 | HTTPS/WSS 端点映射、Cookie/CSRF 会话规则、全部 JSON-RPC 方法与通知、本地恢复端点、错误码总表与 `limits` 字典。 |
+| [**04-spec-webui.md**](./04-spec-webui.md) | 冻结规范（v1.0） | Web 前端与构建工具开发者 | WebUI 启动加载状态机、Schema 控件映射、`-32003` 版本冲突草稿合并、i18n/WCAG 2.2 AA 规则及单文件 Gzip `FEXTRA` 签名打包。 |
 | [**05-plugins-and-roadmap.md**](./05-plugins-and-roadmap.md) | 扩展规范 | 插件开发者与远期规划 | 非首版交付的 HTTP OTA 两阶段安装/回滚、托管 Wi-Fi SoftAP 配网状态机、Captive Portal 边界及未来 NVS `persist_id` 辅助模块。 |
 | [**06-qa-and-support-matrix.md**](./06-qa-and-support-matrix.md) | 验收记录 | 测试、集成与发布负责人 | 逐板卡/网络配置实测记录、`limits` 生产默认值、浏览器信任矩阵、产品信任签署表及白盒故障注入桩清单。 |
 | [**07-internal-design.md**](./07-internal-design.md) | 内部设计（已冻结） | 组件核心开发者 | 组件目录/模块拆分、Context A/B/C/D 并发与锁全序、无死锁异步回包/KDF/热重载、TLS/NVS/PKI 细节、`ECWP` v1 字节序与完整 SRAM/PSRAM 预算（不构成外部兼容契约）。 |
@@ -122,4 +122,4 @@
 | **ODI-05** | 内部并发与模块设计 | `07-internal-design.md` 已完成 Phase 0.5 评审门禁闭环修订并重新冻结（统一 Context D 串行生命周期与主动泵排空、`conn_gen` 防 FD 复用、`cred_gen` 防 KDF TOCTOU、L6→L4 锁序、控制帧/关连隔离、`cJSON` 预扫绑定表、`aud_meta` CRC 与断电自愈、5+5 内存预算与 `cJSON` SRAM、`FI-04`/分层测试接缝及 6 子模块核心结构体）。 | [07-internal-design.md](./07-internal-design.md) | **已关闭（Phase 0.5 重新冻结）** |
 | **ODI-06** | 软硬件基线锁定 | 已锁定 `ESP-IDF v6.1.1`（commit `051e4c4eb20346e043cdd47bc388fde75ff8af63`）、`ESP32-S31NRV16 rev v0.0`、`YT8531` RGMII PHY（`APLL`）、`48 KiB` HMAC NVS（`BLOCK_KEY3`）与 `espressif/mdns 1.16.1`；**Gate 2**（`docs/evidence/bsp-smoke-2026-12-25-gate2/`）与 **Gate 2.5**（`docs/evidence/bsp-smoke-2026-12-25-gate2.5/`，含外部 Wi-Fi STA 射频直连 SoftAP、Case 2 物理拔电冷启与双配置 Keep-Alive LRU `ws_evicted=0`）均已归档闭环。仍需在 Wave 3 干净提交上完成多小时长稳压测以监控 `rev v0.0` 偶发时序/异常。 | [06-qa-and-support-matrix.md §1](./06-qa-and-support-matrix.md) | **已锁定（Gate 2 / 2.5 闭环归档）** |
 
-> **下一阶段推进约定**：Phase 1–5 核心实现、WebUI、**Wave 1**（C 运行时 11 项 P0 + WebUI P1 修复）、**Wave 2**（治理纠偏、插件护栏与 CI 加固）及 **Wave 3**（双配置 `Config-A` Wi-Fi 与 `Config-B` Ethernet 干净提交实机 `FI-01..FI-05`、加固版 9/9 E2E、P0-1 边界、Playwright+axe-core L3、4h 预修复长稳定位并修复 WS `ping_sent_us` 误断、`1h` 修复后长稳及示例工程实机）均已完成。因不具备测试条件，macOS Safari/Chrome、Android Chrome 与手动读屏实测已在 v1.0 中取消；项目现待 **Wave 4** 放行步骤（RC 规范晋升冻结、`idf_component.yml` 升版 `1.0.0`、`docs/06-qa-and-support-matrix.md` 签署与打 tag）及产品级签署。
+> **v1.0.0 发布状态**：Phase 1–5、Wave 1（C 运行时 11 项 P0 + WebUI P1 修复）、Wave 2（治理纠偏、插件护栏与 CI 加固）、Wave 3（双配置 `Config-A` Wi-Fi 与 `Config-B` Ethernet 干净提交实机 `FI-01..FI-05`、加固版 9/9 E2E、P0-1 边界、Playwright+axe-core L3、4h 预修复长稳定位并修复 WS `ping_sent_us` 误断、双配置各 1h 修复后长稳、31 分钟实机空闲超时主动 `4401` 及示例工程实机）与 Wave 4（`02/03/04` 晋升冻结规范、`idf_component.yml` 升版 `1.0.0`、`docs/06-qa-and-support-matrix.md` 组件首版门槛签署与 `v1.0.0` tag）均已完成。因不具备测试条件，macOS Safari/Chrome、Android Chrome 与手动读屏实测已在 v1.0 中取消；产品试产与量产运营门槛仍按 §2.2 由产品厂商独立签署。

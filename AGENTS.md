@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已完成 Phase 1–5 核心实现、WebUI、实机 E2E、双配置 30 分钟 5+5 压测、Wave 1 代码 P0/P1 修复、Wave 2 插件/文档/CI 加固及 Wave 3 双配置（`Config-A` Wi-Fi 与 `Config-B` Ethernet）干净提交全量闭环（规范处于 `v1.0-rc.5` 候选冻结基线，含 `04-spec-webui.md` `v1.0-rc.5.1` 超时补录；Gate 2/2.5 归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/` 与 `bsp-smoke-2026-12-25-gate2.5/`，Config-A/B 9/9 E2E 归档于 `docs/evidence/phase3-e2e-2026-12-25/`，5+5 30 min 压测与 34 项 `limits` 标定归档于 `docs/evidence/phase5-stress-5x5-2026-12-26/`，Wave 3 双配置干净提交 `FI-01..FI-05`/E2E/P0-1/Playwright L3/4h 预修复长稳/1h 修复后长稳/示例归档于 `docs/evidence/wave3-closure-2026-12-26/`，Playwright + axe-core L3 套件位于 `test/e2e_webui/`），当前处于 v1.0 首版门槛收口阶段（不具备测试条件的 macOS Safari/Chrome、Android Chrome 与手动读屏实测已取消，仅待 Wave 4 规范冻结/升版放行及产品级签署）；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/`、`test_apps/cockpit_e2e_test/` 与 `examples/basic_external_network/`。
+- 当前仓库已发布 **`v1.0.0` 组件首版**（`idf_component.yml` `1.0.0`，规范 `02/03/04` 已晋升为“冻结规范（v1.0）”，`docs/06-qa-and-support-matrix.md` 中 `Config-A` Wi-Fi 与 `Config-B` Ethernet 均已标记为“组件支持（Supported — v1.0.0）”，产品试产与量产运营门槛仍由产品厂商独立签署）。证据归档位于 `docs/evidence/`（`bsp-smoke-2026-12-25-gate2/`、`bsp-smoke-2026-12-25-gate2.5/`、`phase3-e2e-2026-12-25/`、`phase5-stress-5x5-2026-12-26/`、`phase5-p0-closure-2026-12-26/`、`wave3-closure-2026-12-26/`，含实机 `FI-01..FI-05`、E2E、P0-1、Playwright L3、4h 预修复 + 双配置 1h 修复后长稳、31 min 空闲超时 `4401` 与双配置示例验证）；Playwright + axe-core L3 套件位于 `test/e2e_webui/`；macOS Safari/Chrome、Android Chrome 与手动读屏实测因不具备测试条件已在 v1.0 取消；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/`、`test_apps/cockpit_e2e_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh
@@ -40,7 +40,7 @@
 
 - 当前仓库未配置格式化或 Lint 规则文件（如 `.clang-format`、`.editorconfig` 等）；后续引入配置后以配置文件为准。
 - 文档治理以 `docs/00-architecture-and-governance.md` 为唯一入口与冲突裁决依据，避免跨文档复制规范细节；严禁在无实测证据前于 `docs/06-qa-and-support-matrix.md` 填入猜测数据或标记为“生产支持（Supported）”。
-- C 代码遵循 ESP-IDF 风格与 `docs/02-spec-c-api.md` 候选冻结（RC）契约（`esp_cockpit_*` / `ESP_COCKPIT_*` 命名、返回 `esp_err_t`；大尺寸 TLS 缓冲与 KDF 工作区优先从 PSRAM 分配；禁止在回调内阻塞或调用 `esp_cockpit_stop()` / `esp_cockpit_del()`）。
+- C 代码遵循 ESP-IDF 风格与 `docs/02-spec-c-api.md` 冻结规范（v1.0）契约（`esp_cockpit_*` / `ESP_COCKPIT_*` 命名、返回 `esp_err_t`；大尺寸 TLS 缓冲与 KDF 工作区优先从 PSRAM 分配；禁止在回调内阻塞或调用 `esp_cockpit_stop()` / `esp_cockpit_del()`）。
 - WebUI 代码遵循 `docs/04-spec-webui.md` 严格 CSP 约束（至多单一内联 `<script>` 与 `<style>`，禁止内联事件/样式属性及 `innerHTML` 等不安全注入）。
 
 ## 参考资料
