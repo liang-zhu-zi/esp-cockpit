@@ -1,0 +1,14 @@
+[P0-1] Device cert notAfterUnix=1829746536 (2027-12-25T14:55:36+00:00)
+[P0-1] Rebooting cleanly onto embedded WebUI (ip=<LAN_IP>)...
+[PASS] 1. Embedded GET / 200 etag="ae70ce0e925abf4c9b711209ff38af9c84fb5381d2624f8f7b7f47c8eb6ff2aa" len=79212
+[P0-1] WEBUI_TEST badsig=0x103 valid=0x0 downgrade=0x10a
+[PASS] 2. Flash FS v2 served live etag="212b599116a6c56fe842e0ad34bd0e68b060dcfd8b8e982ebca22b6c45f227b2" csp=default-src 'none'; script-src 'none'; style-src 'none'; img-src 'self' data:; connect-src 'self' wss:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'
+[PASS] 3. Corrupt FS safely fell back to embedded WebUI etag="ae70ce0e925abf4c9b711209ff38af9c84fb5381d2624f8f7b7f47c8eb6ff2aa"
+[PASS] 4a. Untrusted clock past notAfter stays unlocked: I (5297) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=0 locked=0 expired=0 warning=0
+[PASS] 4b. Trusted clock within warning window: I (6237) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829660136 trusted=1 locked=0 expired=0 warning=1
+[PASS] 4c. Trusted expired cert emitted CERT_EXPIRED and closed port 443: I (7247) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=1 locked=1 expired=1 warning=0
+[PASS] 4d. Clearing trusted_utc restored HTTPS GET / 200: I (7417) cockpit_e2e: [E2E-CMD] TIME_SET utc=1829750136 trusted=0 locked=0 expired=0 warning=0
+[PASS] 4e. Trusted clock before notBefore locked HTTPS and closed port 443: I (7947) cockpit_e2e: [E2E-CMD] TIME_SET utc=946684800 trusted=1 locked=1 expired=1 warning=0
+[PASS] 4f. Restored untrusted UTC and HTTPS GET / 200: I (8137) cockpit_e2e: [E2E-CMD] TIME_SET utc=1798378500 trusted=0 locked=0 expired=0 warning=0
+
+=== ALL P0-1 BOUNDARY CHECKS PASSED ===
