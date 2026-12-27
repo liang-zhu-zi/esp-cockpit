@@ -117,6 +117,7 @@ typedef struct {
     uint16_t pending_close_code;
     bool pending_ping;
     bool awaiting_pong;
+    int64_t ping_sent_us;
     int64_t last_pong_us;
     bool ws_reasm_active;
     uint8_t *ws_reasm_buf;
@@ -602,6 +603,9 @@ static void outbound_drain_cb(void *arg)
                 ctrl_fd = c->fd;
                 do_ping = true;
                 c->pending_ping = false;
+                /* Measure pong timeout from actual send time, not the prior pong timestamp. */
+                c->awaiting_pong = true;
+                c->ping_sent_us = cockpit_time_us();
                 break;
             }
         }
@@ -2854,7 +2858,7 @@ static void lifecycle_task_fn(void *arg)
                                 COCKPIT_SESSION_HEX_LEN, false, now_us, NULL)) {
                             c->pending_close_code = 4401u;
                             need_drain = true;
-                        } else if (c->awaiting_pong && (now_us - c->last_pong_us) >= pong_us) {
+                        } else if (c->awaiting_pong && (now_us - c->ping_sent_us) >= pong_us) {
                             c->pending_close_code = 1001u;
                             need_drain = true;
                         }
@@ -2869,13 +2873,15 @@ static void lifecycle_task_fn(void *arg)
                 for (uint32_t i = 0u; i < tp->max_conns; i++) {
                     tp_conn_t *c = &tp->conns[i];
                     if (c->active && c->is_ws && !c->ws_closing && c->pending_close_code == 0u) {
-                        if (c->awaiting_pong && (now_us - c->last_pong_us) >= pong_us) {
-                            c->pending_close_code = 1001u;
-                        } else {
+                        if (c->awaiting_pong) {
+                            if ((now_us - c->ping_sent_us) >= pong_us) {
+                                c->pending_close_code = 1001u;
+                                need_drain = true;
+                            }
+                        } else if (!c->pending_ping) {
                             c->pending_ping = true;
-                            c->awaiting_pong = true;
+                            need_drain = true;
                         }
-                        need_drain = true;
                     }
                 }
                 cockpit_mutex_unlock(&inst->session_lock);
