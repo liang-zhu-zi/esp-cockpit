@@ -1,0 +1,272 @@
+[STRESS] Resetting board to capture clean boot banner...
+[STRESS] Waiting for device READY (config_b_eth)...
+  READY: {'ip': '<LAN_IP>', 'state': 4, 'admin': 0, 'init_win': 0, 'rec_win': 0, 'free_int': 275259, 'free_psram': 16742796, 'min_int': 239008, 'min_psram': 16697936}
+[TEST A] 5-way concurrent full asymmetric TLS handshake burst
+  {'ok': 5, 'fail': 0, 'errors': [], 'burst_wall_ms': 1111.0, 'tls_p50_ms': 599.7, 'tls_max_ms': 1019.0, 'total_p50_ms': 1079.0, 'total_max_ms': 1103.6}
+[TEST B] 5-way short HTTP Keep-Alive burst (5x10 = 50 read requests)
+  {'ok': 50, 'http_503': 0, 'fail': 0, 'errors': [], 'p50_ms': 119.4, 'p95_ms': 156.4, 'p99_ms': 163.4, 'max_ms': 163.4}
+[TEST C] 5 HTTP (1 RPS each) + 5 WSS (1 Hz, 2 paths) sustained for 14400s
+  [C t=  60s] http=302/0 p95=38.1ms p99=247.1ms ws_msgs=599 drops=0 int=236927 min_int=192556 psram=16491652
+  [C t= 120s] http=603/0 p95=37.5ms p99=79.6ms ws_msgs=1200 drops=0 int=237383 min_int=192556 psram=16491696
+  [C t= 180s] http=902/0 p95=37.8ms p99=63.1ms ws_msgs=1798 drops=0 int=237383 min_int=192556 psram=16491696
+  [C t= 240s] http=1202/0 p95=37.5ms p99=58.8ms ws_msgs=2399 drops=0 int=237383 min_int=192556 psram=16491696
+  [C t= 300s] http=1502/0 p95=37.6ms p99=58.8ms ws_msgs=2997 drops=0 int=232359 min_int=192556 psram=16474940
+  [C t= 360s] http=1803/0 p95=37.6ms p99=57.3ms ws_msgs=3600 drops=0 int=237383 min_int=192556 psram=16491696
+  [C t= 420s] http=2102/0 p95=37.8ms p99=63.1ms ws_msgs=4198 drops=0 int=236103 min_int=189376 psram=16474624
+  [C t= 480s] http=2402/0 p95=37.8ms p99=60.5ms ws_msgs=4799 drops=0 int=236947 min_int=189376 psram=16491652
+  [C t= 540s] http=2702/0 p95=38.0ms p99=58.9ms ws_msgs=5399 drops=0 int=232647 min_int=188796 psram=16474752
+  [C t= 600s] http=3001/0 p95=38.2ms p99=65.1ms ws_msgs=5997 drops=0 int=233091 min_int=188796 psram=16474748
+  [C t= 660s] http=3302/0 p95=38.4ms p99=65.8ms ws_msgs=6599 drops=0 int=237383 min_int=188796 psram=16491696
+  [C t= 720s] http=3602/0 p95=38.4ms p99=65.8ms ws_msgs=7200 drops=0 int=237383 min_int=188796 psram=16491696
+  [C t= 780s] http=3901/0 p95=38.2ms p99=63.5ms ws_msgs=7793 drops=0 int=235811 min_int=188796 psram=16491696
+  [C t= 840s] http=4203/0 p95=38.2ms p99=61.6ms ws_msgs=8400 drops=0 int=236159 min_int=188796 psram=16491652
+  [C t= 900s] http=4502/0 p95=38.3ms p99=63.0ms ws_msgs=9000 drops=0 int=236947 min_int=188796 psram=16491652
+  [C t= 960s] http=4802/0 p95=38.3ms p99=61.0ms ws_msgs=9600 drops=0 int=237383 min_int=188796 psram=16474752
+  [C t=1020s] http=5101/0 p95=38.3ms p99=60.9ms ws_msgs=9816 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1080s] http=5401/0 p95=38.2ms p99=61.0ms ws_msgs=9936 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1140s] http=5701/0 p95=38.2ms p99=63.0ms ws_msgs=10056 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1200s] http=6001/0 p95=38.4ms p99=67.8ms ws_msgs=10176 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1260s] http=6304/0 p95=38.4ms p99=73.0ms ws_msgs=10296 drops=4 int=248203 min_int=188796 psram=16573720
+  [C t=1320s] http=6602/0 p95=38.3ms p99=68.3ms ws_msgs=10416 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=1380s] http=6903/0 p95=38.3ms p99=67.4ms ws_msgs=10536 drops=4 int=251323 min_int=188796 psram=16573380
+  [C t=1440s] http=7203/0 p95=38.3ms p99=66.0ms ws_msgs=10656 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1500s] http=7502/0 p95=38.4ms p99=67.0ms ws_msgs=10776 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1560s] http=7801/0 p95=38.3ms p99=66.2ms ws_msgs=10896 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1620s] http=8103/0 p95=38.2ms p99=65.8ms ws_msgs=11016 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=1680s] http=8402/0 p95=38.1ms p99=65.1ms ws_msgs=11136 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1740s] http=8702/0 p95=38.1ms p99=64.7ms ws_msgs=11256 drops=4 int=252363 min_int=188796 psram=16590620
+  [C t=1800s] http=9001/0 p95=38.1ms p99=64.5ms ws_msgs=11375 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=1860s] http=9303/0 p95=38.0ms p99=64.9ms ws_msgs=11496 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1920s] http=9601/0 p95=38.0ms p99=65.0ms ws_msgs=11616 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=1980s] http=9901/0 p95=38.1ms p99=67.0ms ws_msgs=11736 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2040s] http=10202/0 p95=38.0ms p99=67.0ms ws_msgs=11856 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=2100s] http=10503/0 p95=38.0ms p99=66.0ms ws_msgs=11976 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2160s] http=10803/0 p95=37.9ms p99=65.9ms ws_msgs=12096 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2220s] http=11101/0 p95=37.9ms p99=65.8ms ws_msgs=12216 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2280s] http=11403/0 p95=38.0ms p99=67.0ms ws_msgs=12336 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2340s] http=11702/0 p95=37.9ms p99=66.5ms ws_msgs=12456 drops=4 int=252059 min_int=188796 psram=16590404
+  [C t=2400s] http=12001/0 p95=37.9ms p99=66.0ms ws_msgs=12576 drops=4 int=252059 min_int=188796 psram=16590404
+  [C t=2460s] http=12301/0 p95=37.8ms p99=65.9ms ws_msgs=12696 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2520s] http=12601/0 p95=37.8ms p99=65.9ms ws_msgs=12816 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2580s] http=12902/0 p95=37.9ms p99=67.1ms ws_msgs=12936 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2640s] http=13203/0 p95=38.0ms p99=68.5ms ws_msgs=13056 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2700s] http=13501/0 p95=38.0ms p99=67.8ms ws_msgs=13175 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2760s] http=13802/0 p95=37.9ms p99=67.4ms ws_msgs=13296 drops=4 int=252127 min_int=188796 psram=16590280
+  [C t=2820s] http=14101/0 p95=37.8ms p99=66.7ms ws_msgs=13415 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=2880s] http=14401/0 p95=37.8ms p99=67.0ms ws_msgs=13535 drops=4 int=248203 min_int=188796 psram=16573720
+  [C t=2940s] http=14703/0 p95=37.8ms p99=66.2ms ws_msgs=13656 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3000s] http=15001/0 p95=37.8ms p99=66.5ms ws_msgs=13775 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3060s] http=15302/0 p95=37.8ms p99=66.0ms ws_msgs=13896 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3120s] http=15602/0 p95=37.7ms p99=65.9ms ws_msgs=14016 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3180s] http=15902/0 p95=37.8ms p99=67.1ms ws_msgs=14136 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3240s] http=16203/0 p95=37.8ms p99=67.5ms ws_msgs=14256 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3300s] http=16502/0 p95=37.8ms p99=67.5ms ws_msgs=14376 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3360s] http=16803/0 p95=37.8ms p99=68.3ms ws_msgs=14496 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3420s] http=17102/0 p95=37.8ms p99=67.8ms ws_msgs=14616 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3480s] http=17403/0 p95=37.8ms p99=67.5ms ws_msgs=14736 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3540s] http=17702/0 p95=37.9ms p99=69.9ms ws_msgs=14856 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3600s] http=18003/0 p95=37.9ms p99=68.9ms ws_msgs=14976 drops=4 int=251247 min_int=188796 psram=16573720
+  [C t=3660s] http=18302/0 p95=37.8ms p99=69.8ms ws_msgs=15096 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3720s] http=18601/0 p95=37.8ms p99=68.9ms ws_msgs=15215 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3780s] http=18901/0 p95=37.8ms p99=68.3ms ws_msgs=15335 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3840s] http=19202/0 p95=37.8ms p99=68.5ms ws_msgs=15456 drops=4 int=252059 min_int=188796 psram=16590404
+  [C t=3900s] http=19502/0 p95=37.8ms p99=67.9ms ws_msgs=15576 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=3960s] http=19802/0 p95=37.8ms p99=67.5ms ws_msgs=15696 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4020s] http=20102/0 p95=37.7ms p99=67.4ms ws_msgs=15816 drops=4 int=248203 min_int=188796 psram=16573720
+  [C t=4080s] http=20402/0 p95=37.7ms p99=67.2ms ws_msgs=15936 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4140s] http=20701/0 p95=37.7ms p99=67.2ms ws_msgs=16055 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4200s] http=21002/0 p95=37.8ms p99=67.4ms ws_msgs=16176 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4260s] http=21302/0 p95=37.9ms p99=70.2ms ws_msgs=16296 drops=4 int=251575 min_int=188796 psram=16590620
+  [C t=4320s] http=21602/0 p95=38.0ms p99=70.4ms ws_msgs=16416 drops=4 int=252059 min_int=188796 psram=16590404
+  [C t=4380s] http=21903/0 p95=38.0ms p99=69.9ms ws_msgs=16536 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=4440s] http=22202/0 p95=38.0ms p99=70.0ms ws_msgs=16656 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4500s] http=22501/0 p95=38.0ms p99=70.2ms ws_msgs=16775 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4560s] http=22803/0 p95=38.0ms p99=70.0ms ws_msgs=16896 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4620s] http=23102/0 p95=38.0ms p99=69.7ms ws_msgs=17016 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4680s] http=23401/0 p95=38.0ms p99=68.7ms ws_msgs=17136 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4740s] http=23702/0 p95=38.0ms p99=68.9ms ws_msgs=17256 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4800s] http=24002/0 p95=38.0ms p99=68.7ms ws_msgs=17376 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4860s] http=24302/0 p95=38.0ms p99=68.3ms ws_msgs=17496 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=4920s] http=24601/0 p95=38.0ms p99=67.8ms ws_msgs=17614 drops=4 int=249375 min_int=188796 psram=16590452
+  [C t=4980s] http=24901/0 p95=38.0ms p99=67.9ms ws_msgs=17734 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5040s] http=25201/0 p95=38.0ms p99=67.5ms ws_msgs=17856 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5100s] http=25502/0 p95=38.0ms p99=67.5ms ws_msgs=17976 drops=4 int=247767 min_int=188796 psram=16573720
+  [C t=5160s] http=25803/0 p95=38.1ms p99=68.0ms ws_msgs=18096 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5220s] http=26102/0 p95=38.1ms p99=68.3ms ws_msgs=18216 drops=4 int=249375 min_int=188796 psram=16590452
+  [C t=5280s] http=26401/0 p95=38.1ms p99=67.8ms ws_msgs=18336 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5340s] http=26702/0 p95=38.0ms p99=67.4ms ws_msgs=18456 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5400s] http=27003/0 p95=38.0ms p99=67.1ms ws_msgs=18576 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5460s] http=27301/0 p95=38.0ms p99=66.7ms ws_msgs=18694 drops=4 int=249463 min_int=188796 psram=16573168
+  [C t=5520s] http=27603/0 p95=38.0ms p99=66.7ms ws_msgs=18816 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5580s] http=27902/0 p95=38.0ms p99=67.0ms ws_msgs=18936 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5640s] http=28203/0 p95=38.0ms p99=67.1ms ws_msgs=19056 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5700s] http=28503/0 p95=38.0ms p99=67.2ms ws_msgs=19176 drops=4 int=252363 min_int=188796 psram=16590620
+  [C t=5760s] http=28801/0 p95=38.0ms p99=67.5ms ws_msgs=19295 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5820s] http=29101/0 p95=38.0ms p99=67.2ms ws_msgs=19416 drops=4 int=252059 min_int=188796 psram=16590404
+  [C t=5880s] http=29403/0 p95=38.0ms p99=67.1ms ws_msgs=19536 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=5940s] http=29702/0 p95=38.0ms p99=67.1ms ws_msgs=19656 drops=4 int=250935 min_int=188796 psram=16590476
+  [C t=6000s] http=30003/0 p95=38.0ms p99=67.1ms ws_msgs=19776 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=6060s] http=30302/0 p95=38.0ms p99=66.7ms ws_msgs=19896 drops=4 int=249375 min_int=188796 psram=16590452
+  [C t=6120s] http=30602/0 p95=38.0ms p99=66.6ms ws_msgs=20016 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=6180s] http=30902/0 p95=38.0ms p99=66.6ms ws_msgs=20136 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=6240s] http=31204/0 p95=38.0ms p99=66.4ms ws_msgs=20256 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=6300s] http=31502/0 p95=38.0ms p99=66.2ms ws_msgs=20376 drops=4 int=248807 min_int=188796 psram=16590620
+  [C t=6360s] http=31803/0 p95=38.0ms p99=66.5ms ws_msgs=20496 drops=4 int=252495 min_int=188796 psram=16590452
+  [C t=6420s] http=32101/0 p95=38.0ms p99=66.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6480s] http=32405/0 p95=38.0ms p99=66.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6540s] http=32701/0 p95=38.0ms p99=66.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6600s] http=33003/0 p95=38.0ms p99=66.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6660s] http=33302/0 p95=38.0ms p99=67.1ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=6720s] http=33602/0 p95=38.0ms p99=67.1ms ws_msgs=20554 drops=5 int=253431 min_int=188796 psram=16598400
+  [C t=6780s] http=33903/0 p95=38.0ms p99=67.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6840s] http=34203/0 p95=38.0ms p99=67.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6900s] http=34502/0 p95=38.0ms p99=66.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=6960s] http=34803/0 p95=38.0ms p99=68.3ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7020s] http=35102/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=7080s] http=35403/0 p95=38.1ms p99=68.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7140s] http=35702/0 p95=38.0ms p99=67.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7200s] http=36004/0 p95=38.0ms p99=67.4ms ws_msgs=20554 drops=5 int=252379 min_int=188796 psram=16581500
+  [C t=7260s] http=36301/0 p95=38.1ms p99=68.9ms ws_msgs=20554 drops=5 int=253683 min_int=188796 psram=16597552
+  [C t=7320s] http=36602/0 p95=38.1ms p99=68.7ms ws_msgs=20554 drops=5 int=251939 min_int=188796 psram=16581500
+  [C t=7380s] http=36902/0 p95=38.1ms p99=68.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7440s] http=37202/0 p95=38.1ms p99=68.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7500s] http=37501/0 p95=38.1ms p99=67.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7560s] http=37803/0 p95=38.1ms p99=67.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7620s] http=38103/0 p95=38.1ms p99=69.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7680s] http=38402/0 p95=38.1ms p99=70.1ms ws_msgs=20554 drops=5 int=253231 min_int=188796 psram=16597852
+  [C t=7740s] http=38703/0 p95=38.1ms p99=70.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7800s] http=39001/0 p95=38.1ms p99=69.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7860s] http=39302/0 p95=38.0ms p99=69.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=7920s] http=39601/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=253231 min_int=188796 psram=16597852
+  [C t=7980s] http=39902/0 p95=38.0ms p99=69.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8040s] http=40201/0 p95=38.0ms p99=69.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8100s] http=40503/0 p95=38.0ms p99=69.7ms ws_msgs=20554 drops=5 int=250819 min_int=188796 psram=16581500
+  [C t=8160s] http=40803/0 p95=38.0ms p99=68.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8220s] http=41101/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8280s] http=41402/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=254743 min_int=188796 psram=16614960
+  [C t=8340s] http=41702/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8400s] http=42003/0 p95=38.0ms p99=69.9ms ws_msgs=20554 drops=5 int=253231 min_int=188796 psram=16597852
+  [C t=8460s] http=42302/0 p95=38.0ms p99=69.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8520s] http=42603/0 p95=38.0ms p99=68.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8580s] http=42901/0 p95=38.0ms p99=68.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8640s] http=43202/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8700s] http=43503/0 p95=38.0ms p99=68.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8760s] http=43801/0 p95=38.0ms p99=69.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8820s] http=44102/0 p95=38.0ms p99=69.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8880s] http=44402/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=8940s] http=44703/0 p95=38.0ms p99=68.7ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9000s] http=45003/0 p95=38.0ms p99=68.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9060s] http=45303/0 p95=38.1ms p99=70.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9120s] http=45601/0 p95=38.1ms p99=70.2ms ws_msgs=20554 drops=5 int=255035 min_int=188796 psram=16598060
+  [C t=9180s] http=45903/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=9240s] http=46202/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=251991 min_int=188796 psram=16598400
+  [C t=9300s] http=46501/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9360s] http=46802/0 p95=38.1ms p99=70.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9420s] http=47103/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=252643 min_int=188796 psram=16598400
+  [C t=9480s] http=47402/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9540s] http=47702/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9600s] http=48002/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=252011 min_int=188796 psram=16598400
+  [C t=9660s] http=48302/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9720s] http=48601/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9780s] http=48903/0 p95=38.1ms p99=71.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9840s] http=49203/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9900s] http=49502/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=9960s] http=49802/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10020s] http=50102/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10080s] http=50403/0 p95=38.1ms p99=71.0ms ws_msgs=20554 drops=5 int=253231 min_int=188796 psram=16597852
+  [C t=10140s] http=50702/0 p95=38.1ms p99=71.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10200s] http=51003/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10260s] http=51302/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=255035 min_int=188796 psram=16598400
+  [C t=10320s] http=51602/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256155 min_int=188796 psram=16615300
+  [C t=10380s] http=51903/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10440s] http=52202/0 p95=38.1ms p99=70.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10500s] http=52502/0 p95=38.1ms p99=70.4ms ws_msgs=20554 drops=5 int=255919 min_int=188796 psram=16615300
+  [C t=10560s] http=52802/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256155 min_int=188796 psram=16615300
+  [C t=10620s] http=53103/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10680s] http=53403/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10740s] http=53702/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10800s] http=54001/0 p95=38.1ms p99=70.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10860s] http=54303/0 p95=38.1ms p99=70.3ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10920s] http=54602/0 p95=38.1ms p99=70.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=10980s] http=54902/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11040s] http=55203/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11100s] http=55503/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11160s] http=55803/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=254727 min_int=188796 psram=16615132
+  [C t=11220s] http=56103/0 p95=38.1ms p99=70.5ms ws_msgs=20554 drops=5 int=255035 min_int=188796 psram=16598400
+  [C t=11280s] http=56401/0 p95=38.1ms p99=70.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11340s] http=56703/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=253231 min_int=188796 psram=16597852
+  [C t=11400s] http=57002/0 p95=38.1ms p99=71.0ms ws_msgs=20554 drops=5 int=255719 min_int=188796 psram=16615300
+  [C t=11460s] http=57303/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11520s] http=57602/0 p95=38.1ms p99=71.0ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11580s] http=57901/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11640s] http=58203/0 p95=38.1ms p99=70.7ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=11700s] http=58502/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11760s] http=58801/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11820s] http=59103/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11880s] http=59403/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=11940s] http=59701/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12000s] http=60002/0 p95=38.1ms p99=70.8ms ws_msgs=20554 drops=5 int=251991 min_int=188796 psram=16598400
+  [C t=12060s] http=60301/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256299 min_int=188796 psram=16615132
+  [C t=12120s] http=60601/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12180s] http=60902/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12240s] http=61201/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12300s] http=61503/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615156
+  [C t=12360s] http=61801/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12420s] http=62100/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12480s] http=62401/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12540s] http=62703/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12600s] http=63002/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12660s] http=63301/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12720s] http=63602/0 p95=38.0ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12780s] http=63901/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12840s] http=64201/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=12900s] http=64502/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=12960s] http=64802/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=255499 min_int=188796 psram=16615132
+  [C t=13020s] http=65103/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13080s] http=65400/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13140s] http=65701/0 p95=38.1ms p99=71.1ms ws_msgs=20554 drops=5 int=254991 min_int=188796 psram=16598060
+  [C t=13200s] http=66003/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13260s] http=66303/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13320s] http=66602/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13380s] http=66901/0 p95=38.1ms p99=71.2ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13440s] http=67202/0 p95=38.0ms p99=71.2ms ws_msgs=20554 drops=5 int=255111 min_int=188796 psram=16598400
+  [C t=13500s] http=67501/0 p95=38.1ms p99=71.4ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13560s] http=67801/0 p95=38.1ms p99=71.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13620s] http=68104/0 p95=38.1ms p99=71.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13680s] http=68401/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13740s] http=68702/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13800s] http=69003/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13860s] http=69302/0 p95=38.1ms p99=71.9ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13920s] http=69603/0 p95=38.1ms p99=71.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=13980s] http=69903/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=14040s] http=70202/0 p95=38.1ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=14100s] http=70503/0 p95=38.1ms p99=71.6ms ws_msgs=20554 drops=5 int=253551 min_int=188796 psram=16598400
+  [C t=14160s] http=70801/0 p95=38.0ms p99=71.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=14220s] http=71101/0 p95=38.0ms p99=71.5ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  [C t=14280s] http=71403/0 p95=38.1ms p99=71.9ms ws_msgs=20554 drops=5 int=251555 min_int=188796 psram=16598400
+  [C t=14340s] http=71702/0 p95=38.0ms p99=71.6ms ws_msgs=20554 drops=5 int=256287 min_int=188796 psram=16615132
+  DONE: http=72001 ok/0 fail p50=31.8 p95=38.0 p99=71.5 ws_msgs=20554 drops=5 seq_err=0 post_int=275259 min_int=188796
+[TEST D] Round 1/3
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed', 'healthy_msgs': [82, 81, 81, 77], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 1, 'status': 200, 'ok': True, 'ms': 6786.7}, {'idx': 0, 'status': 200, 'ok': True, 'ms': 6861.8}], 'reconnect_ok': True}
+  [TEST D r1 +0s] free_int=246007 min_int=180636 free_psram=16714052
+  [TEST D r1 +2s] free_int=275139 min_int=180636 free_psram=16738564
+  [TEST D r1 +5s] free_int=275139 min_int=180636 free_psram=16738564
+  [TEST D r1 +10s] free_int=275139 min_int=180636 free_psram=16738564
+[TEST D] Round 2/3
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed', 'healthy_msgs': [66, 65, 66, 63], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 1, 'status': 200, 'ok': True, 'ms': 7240.1}, {'idx': 0, 'status': 200, 'ok': True, 'ms': 7478.0}], 'reconnect_ok': True}
+  [TEST D r2 +0s] free_int=274779 min_int=180636 free_psram=16738564
+  [TEST D r2 +2s] free_int=275139 min_int=180636 free_psram=16738564
+  [TEST D r2 +5s] free_int=275139 min_int=180636 free_psram=16738564
+  [TEST D r2 +10s] free_int=275139 min_int=180636 free_psram=16738564
+[TEST D] Round 3/3
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed', 'healthy_msgs': [78, 79, 76, 74], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 1, 'status': 200, 'ok': True, 'ms': 7197.7}, {'idx': 0, 'status': 200, 'ok': True, 'ms': 7379.4}], 'reconnect_ok': True}
+  [TEST D r3 +0s] free_int=274647 min_int=173284 free_psram=16738564
+  [TEST D r3 +2s] free_int=275007 min_int=173284 free_psram=16738564
+  [TEST D r3 +5s] free_int=275007 min_int=173284 free_psram=16738564
+  [TEST D r3 +10s] free_int=275007 min_int=173284 free_psram=16738564
+[FINAL HEAP] {'ip': '<LAN_IP>', 'state': 4, 'admin': 1, 'init_win': 0, 'rec_win': 0, 'free_int': 275007, 'free_psram': 16738564, 'min_int': 173284, 'min_psram': 16423616} | fatal_serial_errors=0 | ctrl_queue_full=0
+
+=== VERDICT: {'test_a_ok': True, 'test_b_ok': True, 'test_c_ok': False, 'test_d_ok': True, 'no_fatal_serial': True, 'no_ctrl_queue_full': True, 'heap_no_leak_ok': True, 'overall_pass': False} ===

@@ -1,0 +1,510 @@
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006d1a
+Core1 Saved PC:0x2f006d1a
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Dec 27 2026 02:17:08
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=40100020 size=4ae84h (306820) map
+I (264) esp_image: segment 1: paddr=0006aeac vaddr=2f000000 size=0516ch ( 20844) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=f1870h (989296) map
+I (429) esp_image: segment 3: paddr=00161898 vaddr=2f00516c size=0f2e8h ( 62184) load
+I (442) esp_image: segment 4: paddr=00170b88 vaddr=2f014480 size=04cd8h ( 19672) load
+I (452) boot: Loaded app from partition at offset 0x20000
+I (455) oct_psram: vendor id    : 0x0d (AP)
+I (456) oct_psram: Latency      : 0x01 (Fixed)
+I (456) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (456) oct_psram: dev id       : 0x03 (generation 4)
+I (457) oct_psram: density      : 0x05 (128 Mbit)
+I (457) oct_psram: good-die     : 0x06 (Pass)
+I (457) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (458) oct_psram: BurstType    : 0x00 ( Wrap)
+I (458) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (458) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (459) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (459) oct_psram: DriveStrength: 0x00 (1/1)
+I (459) MSPI Timing: Enter psram timing tuning
+I (615) esp_psram: Found 16MB PSRAM device
+I (615) esp_psram: Speed: 200MHz
+I (616) oct_psram: psram CS IO is dedicated
+I (616) cpu_start: Multicore app
+I (979) esp_psram: SPI SRAM memory test OK
+I (987) cpu_start: Pro cpu start user code
+I (987) cpu_start: cpu freq: 320000000 Hz
+I (988) app_init: Application information:
+I (988) app_init: Project name:     esp_cockpit_e2e_test
+I (988) app_init: App version:      2d33a11
+I (988) app_init: Compile time:     Dec 27 2026 02:16:43
+I (989) app_init: ELF file SHA256:  0a180890c...
+I (989) app_init: ESP-IDF:          v6.1.1
+I (989) efuse_init: Min chip rev:     v0.0
+I (989) efuse_init: Max chip rev:     v0.99 
+I (989) efuse_init: Chip rev:         v0.0
+I (990) heap_init: Initializing. RAM available for dynamic allocation:
+I (990) heap_init: At 2F020920 len 0005A690 (361 KiB): RAM
+I (990) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (990) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (991) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (992) spi_flash: detected chip: generic
+I (992) spi_flash: flash io: dio
+I (993) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (993) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (994) oct_psram: psram CS IO is dedicated
+I (994) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (995) main_task: Started on CPU0
+I (995) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (995) main_task: Calling app_main()
+I (1005) nvs: NVS partition "nvs" is encrypted.
+I (1575) esp_eth.netif.netif_glue: 1e:29:04:d0:69:fd
+I (1575) esp_eth.netif.netif_glue: ethernet attached to netif
+I (6775) esp_netif_handlers: eth ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (6775) cockpit_e2e: [E2E-NET] ETH_IP=<LAN_IP>
+I (6775) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (6775) mdns_mem: mDNS task will be created from internal RAM
+I (6775) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (6805) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (6805) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (6805) esp_https_server: Starting server
+I (6805) esp_https_server: Server listening on port 443
+I (6805) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (6815) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=271039 free_psram=16742796 min_int=239008 min_psram=16697936
+I (6815) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=271039 free_psram=16742796 min_int=239008 min_psram=16697936
+I (6815) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=271039 free_psram=16742796
+I (6815) main_task: Returned from app_main()
+I (7195) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=275259 free_psram=16742796 min_int=239008 min_psram=16697936
+I (7435) cockpit_e2e: [E2E-EVT] init_window_opened
+I (7435) cockpit_e2e: [E2E-CMD] INIT_OPEN err=0x0
+I (7675) esp_https_server: performing session handshake
+I (13375) cockpit_e2e: [E2E-EVT] init_window_closed completed=1
+I (13375) cockpit_e2e: [E2E-EVT] event_id=6
+I (13435) esp_https_server: performing session handshake
+I (13675) esp_https_server: performing session handshake
+I (13865) esp_https_server: performing session handshake
+I (14085) esp_https_server: performing session handshake
+I (14295) esp_https_server: performing session handshake
+I (14495) esp_https_server: performing session handshake
+I (14785) esp_https_server: performing session handshake
+I (14975) esp_https_server: performing session handshake
+I (15165) esp_https_server: performing session handshake
+I (15355) esp_https_server: performing session handshake
+I (15555) esp_https_server: performing session handshake
+I (17055) esp_https_server: performing session handshake
+I (17315) esp_https_server: performing session handshake
+I (17575) esp_https_server: performing session handshake
+I (17845) esp_https_server: performing session handshake
+I (18065) esp_https_server: performing session handshake
+I (18325) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=1000
+I (18325) esp_https_server: performing session handshake
+I (18525) esp_https_server: performing session handshake
+I (18735) esp_https_server: performing session handshake
+I (18925) esp_https_server: performing session handshake
+I (19155) esp_https_server: performing session handshake
+I (78605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=236927 free_psram=16491652 min_int=192556 min_psram=16440740
+I (138765) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=192556 min_psram=16440740
+I (198475) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=192556 min_psram=16440732
+I (258525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=192556 min_psram=16440732
+I (318475) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=232359 free_psram=16474940 min_int=192556 min_psram=16439580
+I (378825) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=192556 min_psram=16439580
+I (438335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=236103 free_psram=16474624 min_int=189376 min_psram=16439580
+I (498575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=236947 free_psram=16491652 min_int=189376 min_psram=16439580
+I (558535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=232647 free_psram=16474752 min_int=188796 min_psram=16439580
+I (618385) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=233091 free_psram=16474748 min_int=188796 min_psram=16439580
+I (678665) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=188796 min_psram=16439580
+I (738665) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16491696 min_int=188796 min_psram=16439580
+I (798415) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=235811 free_psram=16491696 min_int=188796 min_psram=16439580
+I (858725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=236159 free_psram=16491652 min_int=188796 min_psram=16439580
+I (918725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=236947 free_psram=16491652 min_int=188796 min_psram=16423616
+I (978575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=237383 free_psram=16474752 min_int=188796 min_psram=16423616
+E (991295) esp-tls-mbedtls: read error :-0x004C
+W (991295) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (991295) esp-tls-mbedtls: read error :-0x004C
+W (991295) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (991295) esp-tls-mbedtls: read error :-0x004C
+W (991295) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (991305) esp-tls-mbedtls: read error :-0x004C
+W (991305) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (991305) esp-tls-mbedtls: read error :-0x004C
+W (991305) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (991305) esp-tls-mbedtls: read error :-0x004C
+W (991305) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (991305) esp-tls-mbedtls: read error :-0x004C
+W (991305) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (991305) esp-tls-mbedtls: read error :-0x004C
+W (991305) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1038425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1098395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1158465) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1218445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1278735) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=248203 free_psram=16573720 min_int=188796 min_psram=16423616
+I (1338535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (1398735) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251323 free_psram=16573380 min_int=188796 min_psram=16423616
+I (1458685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1518495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1578495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1638725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (1698605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1758535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252363 free_psram=16590620 min_int=188796 min_psram=16423616
+I (1818325) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (1878795) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1938715) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (1998515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2058555) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (2118705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2178815) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2238435) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2298815) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2358485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252059 free_psram=16590404 min_int=188796 min_psram=16423616
+I (2418485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252059 free_psram=16590404 min_int=188796 min_psram=16423616
+I (2478425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2538465) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2598505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2658775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2718375) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2778515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252127 free_psram=16590280 min_int=188796 min_psram=16423616
+I (2838395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (2898335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=248203 free_psram=16573720 min_int=188796 min_psram=16423616
+I (2958775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3018335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3078675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3138595) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3198605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3258685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3318705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3378715) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3438555) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3498595) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3558485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3618745) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251247 free_psram=16573720 min_int=188796 min_psram=16423616
+I (3678645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3738425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3798435) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3858495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252059 free_psram=16590404 min_int=188796 min_psram=16423616
+I (3918445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (3978645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4038525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=248203 free_psram=16573720 min_int=188796 min_psram=16423616
+I (4098675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4158365) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4218635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4278555) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251575 free_psram=16590620 min_int=188796 min_psram=16423616
+I (4338495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252059 free_psram=16590404 min_int=188796 min_psram=16423616
+I (4398725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (4458555) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4518375) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4578645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4638685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4698505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4758565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4818495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4878635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4938425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249375 free_psram=16590452 min_int=188796 min_psram=16423616
+I (4998375) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5058425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5118525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=247767 free_psram=16573720 min_int=188796 min_psram=16423616
+I (5178765) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5238435) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249375 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5298405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5358685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5418675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5478375) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249463 free_psram=16573168 min_int=188796 min_psram=16423616
+I (5538675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5598575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5658805) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5718705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252363 free_psram=16590620 min_int=188796 min_psram=16423616
+I (5778395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5838505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252059 free_psram=16590404 min_int=188796 min_psram=16423616
+I (5898685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (5958365) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250935 free_psram=16590476 min_int=188796 min_psram=16423616
+I (6018695) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (6078445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249375 free_psram=16590452 min_int=188796 min_psram=16423616
+I (6138625) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (6198575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (6258835) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+I (6318455) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=248807 free_psram=16590620 min_int=188796 min_psram=16423616
+I (6378685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252495 free_psram=16590452 min_int=188796 min_psram=16423616
+E (6407935) esp-tls-mbedtls: read error :-0x004C
+W (6407935) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (6407935) esp-tls-mbedtls: read error :-0x004C
+W (6407935) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (6438425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6498605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6558405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6618755) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6678535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (6738525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253431 free_psram=16598400 min_int=188796 min_psram=16423616
+I (6798695) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6858795) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6918595) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (6978785) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7038515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (7098745) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7158525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7218925) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252379 free_psram=16581500 min_int=188796 min_psram=16423616
+I (7278355) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253683 free_psram=16597552 min_int=188796 min_psram=16423616
+I (7338535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251939 free_psram=16581500 min_int=188796 min_psram=16423616
+I (7398485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7458725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7518325) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7578695) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7638785) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7698505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253231 free_psram=16597852 min_int=188796 min_psram=16423616
+I (7758735) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7818425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7878605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (7938505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253231 free_psram=16597852 min_int=188796 min_psram=16423616
+I (7998555) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8058435) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8118705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250819 free_psram=16581500 min_int=188796 min_psram=16423616
+I (8178765) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8238395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8298395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=254743 free_psram=16614960 min_int=188796 min_psram=16423616
+I (8358455) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8418705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253231 free_psram=16597852 min_int=188796 min_psram=16423616
+I (8478655) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8538775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8598385) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8658535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8718775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8778445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8838615) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8898615) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (8958675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9018735) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9078645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9138325) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255035 free_psram=16598060 min_int=188796 min_psram=16423616
+I (9198715) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (9258505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251991 free_psram=16598400 min_int=188796 min_psram=16423616
+I (9318395) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9378485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9438915) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252643 free_psram=16598400 min_int=188796 min_psram=16423616
+I (9498595) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9558565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9618515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=252011 free_psram=16598400 min_int=188796 min_psram=16423616
+I (9678575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9738425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9798785) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9858775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9918485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (9978605) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10038615) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10098695) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253231 free_psram=16597852 min_int=188796 min_psram=16423616
+I (10158635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10218635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10278495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255035 free_psram=16598400 min_int=188796 min_psram=16423616
+I (10338495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256155 free_psram=16615300 min_int=188796 min_psram=16423616
+I (10398815) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10458785) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10518565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255919 free_psram=16615300 min_int=188796 min_psram=16423616
+I (10578575) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256155 free_psram=16615300 min_int=188796 min_psram=16423616
+I (10638625) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10698735) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10758485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10818415) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10878675) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10938535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (10998565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11058755) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11118655) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11178715) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=254727 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11238725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255035 free_psram=16598400 min_int=188796 min_psram=16423616
+I (11298445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11358725) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253231 free_psram=16597852 min_int=188796 min_psram=16423616
+I (11418565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255719 free_psram=16615300 min_int=188796 min_psram=16423616
+I (11478565) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11538415) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11598465) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11658705) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (11718595) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11778335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11838625) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11898755) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (11958425) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12018505) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251991 free_psram=16598400 min_int=188796 min_psram=16423616
+I (12078385) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256299 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12138335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12198665) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12258405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12318715) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615156 min_int=188796 min_psram=16423616
+I (12378315) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12438455) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12498405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12558645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12618535) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12678405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12738695) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12798515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12858415) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (12918495) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (12978515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255499 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13038635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13098335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13158325) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=254991 free_psram=16598060 min_int=188796 min_psram=16423616
+I (13218685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13278665) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13338585) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13398365) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13458485) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=255111 free_psram=16598400 min_int=188796 min_psram=16423616
+I (13518445) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13578405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13638835) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13698335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13758635) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13818645) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13878525) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13938775) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (13998655) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (14058585) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (14118515) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=253551 free_psram=16598400 min_int=188796 min_psram=16423616
+I (14178325) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (14238305) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (14298685) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=251555 free_psram=16598400 min_int=188796 min_psram=16423616
+I (14358405) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=256287 free_psram=16615132 min_int=188796 min_psram=16423616
+I (14418295) cockpit_e2e: [E2E-CMD] PUSH_STOP
+I (14420335) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275259 free_psram=16738564 min_int=188796 min_psram=16423616
+I (14420465) esp_https_server: performing session handshake
+I (14420695) esp_https_server: performing session handshake
+I (14420965) esp_https_server: performing session handshake
+I (14421315) esp_https_server: performing session handshake
+I (14421535) esp_https_server: performing session handshake
+I (14421795) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=100
+I (14422805) esp_https_server: performing session handshake
+I (14423015) esp_https_server: performing session handshake
+W (14428205) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14428215) esp-tls-mbedtls: write error :-0x004E
+W (14428215) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14428225) esp-tls-mbedtls: write error :-0x004E
+W (14428225) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14428245) esp-tls-mbedtls: read error :-0x004C
+W (14428245) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14428245) esp-tls-mbedtls: read error :-0x004C
+W (14428245) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14431665) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (14431695) esp-tls-mbedtls: read error :-0x0050
+W (14431695) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14431695) esp-tls-mbedtls: read error :-0x0050
+W (14431695) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14431755) esp-tls-mbedtls: read error :-0x0050
+W (14431755) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14431765) esp_https_server: performing session handshake
+I (14432025) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=246007 free_psram=16714052 min_int=180636 min_psram=16423616
+W (14432025) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14432025) esp-tls-mbedtls: read error :-0x004C
+W (14432025) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14434035) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14437035) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14442035) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14442135) esp_https_server: performing session handshake
+I (14447885) esp_https_server: performing session handshake
+I (14448145) esp_https_server: performing session handshake
+I (14448405) esp_https_server: performing session handshake
+I (14448635) esp_https_server: performing session handshake
+I (14448895) esp_https_server: performing session handshake
+I (14449175) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=100
+I (14450175) esp_https_server: performing session handshake
+I (14450375) esp_https_server: performing session handshake
+W (14455375) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14455385) esp-tls-mbedtls: write error :-0x004E
+W (14455385) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14455405) esp-tls-mbedtls: write error :-0x004E
+W (14455405) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14455415) esp-tls-mbedtls: write error :-0x004E
+W (14455415) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14455415) esp-tls-mbedtls: read error :-0x004C
+W (14455415) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14455415) esp-tls-mbedtls: read error :-0x004C
+W (14455425) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14457655) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (14457655) esp-tls-mbedtls: read error :-0x0050
+W (14457655) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14457655) esp-tls-mbedtls: read error :-0x0050
+W (14457655) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14457665) esp-tls-mbedtls: read error :-0x0050
+W (14457665) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14457665) esp-tls-mbedtls: read error :-0x0050
+W (14457665) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14457685) esp-tls-mbedtls: read error :-0x0050
+W (14457685) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14457685) esp-tls-mbedtls: read error :-0x0050
+W (14457685) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14457725) esp-tls-mbedtls: read error :-0x0050
+W (14457725) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14457725) esp-tls-mbedtls: read error :-0x0050
+W (14457725) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14457735) esp_https_server: performing session handshake
+W (14457985) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14457985) esp-tls-mbedtls: read error :-0x004C
+W (14457985) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14457995) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=274779 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14459995) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14462995) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14467995) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275139 free_psram=16738564 min_int=180636 min_psram=16423616
+I (14468055) esp_https_server: performing session handshake
+I (14473795) esp_https_server: performing session handshake
+I (14474055) esp_https_server: performing session handshake
+I (14474305) esp_https_server: performing session handshake
+I (14474565) esp_https_server: performing session handshake
+I (14474815) esp_https_server: performing session handshake
+I (14475085) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=100
+I (14476085) esp_https_server: performing session handshake
+I (14476285) esp_https_server: performing session handshake
+W (14482295) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14482295) esp-tls-mbedtls: write error :-0x004E
+W (14482295) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14482305) esp-tls-mbedtls: write error :-0x004E
+W (14482305) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14482315) esp-tls-mbedtls: write error :-0x004E
+W (14482315) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (14482325) esp-tls-mbedtls: read error :-0x004C
+W (14482325) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14482325) esp-tls-mbedtls: read error :-0x004C
+W (14482325) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14485475) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (14485485) esp-tls-mbedtls: read error :-0x0050
+W (14485485) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14485485) esp-tls-mbedtls: read error :-0x0050
+W (14485485) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14485495) esp-tls-mbedtls: read error :-0x0050
+W (14485495) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14485495) esp-tls-mbedtls: read error :-0x0050
+W (14485495) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14485545) esp-tls-mbedtls: read error :-0x0050
+W (14485545) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14485545) esp-tls-mbedtls: read error :-0x0050
+W (14485545) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (14485605) esp-tls-mbedtls: read error :-0x0050
+W (14485605) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14485605) esp-tls-mbedtls: read error :-0x0050
+W (14485605) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14485615) esp_https_server: performing session handshake
+W (14485865) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14485865) esp-tls-mbedtls: read error :-0x004C
+W (14485865) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14485875) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=274647 free_psram=16738564 min_int=173284 min_psram=16423616
+I (14487885) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275007 free_psram=16738564 min_int=173284 min_psram=16423616
+I (14490955) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275007 free_psram=16738564 min_int=173284 min_psram=16423616
+I (14495875) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275007 free_psram=16738564 min_int=173284 min_psram=16423616
+I (14495985) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=275007 free_psram=16738564 min_int=173284 min_psram=16423616

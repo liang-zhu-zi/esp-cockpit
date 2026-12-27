@@ -13,7 +13,7 @@
 
 ## 构建与常用指令
 
-- 当前仓库已完成 Phase 1–5 核心实现、WebUI、实机 E2E、双配置 30 分钟 5+5 压测及 Wave 1 代码 P0/P1 修复（规范处于 `v1.0-rc.5` 候选冻结基线，含 `04-spec-webui.md` `v1.0-rc.5.1` 超时补录；Gate 2/2.5 归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/` 与 `bsp-smoke-2026-12-25-gate2.5/`，Config-A/B 9/9 E2E 归档于 `docs/evidence/phase3-e2e-2026-12-25/`，5+5 30 min 压测与 34 项 `limits` 标定归档于 `docs/evidence/phase5-stress-5x5-2026-12-26/`，Playwright + axe-core L3 套件位于 `test/e2e_webui/`），当前处于 v1.0 首版门槛收口阶段；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/`、`test_apps/cockpit_e2e_test/` 与 `examples/basic_external_network/`。
+- 当前仓库已完成 Phase 1–5 核心实现、WebUI、实机 E2E、双配置 30 分钟 5+5 压测、Wave 1 代码 P0/P1 修复、Wave 2 插件/文档/CI 加固及 Wave 3 `Config-B` 干净提交闭环（规范处于 `v1.0-rc.5` 候选冻结基线，含 `04-spec-webui.md` `v1.0-rc.5.1` 超时补录；Gate 2/2.5 归档于 `docs/evidence/bsp-smoke-2026-12-25-gate2/` 与 `bsp-smoke-2026-12-25-gate2.5/`，Config-A/B 9/9 E2E 归档于 `docs/evidence/phase3-e2e-2026-12-25/`，5+5 30 min 压测与 34 项 `limits` 标定归档于 `docs/evidence/phase5-stress-5x5-2026-12-26/`，Wave 3 `Config-B` 干净提交 `FI-01..FI-05`/E2E/P0-1/Playwright L3/4h 预修复长稳/1h 修复后长稳/示例归档于 `docs/evidence/wave3-closure-2026-12-26/`，Playwright + axe-core L3 套件位于 `test/e2e_webui/`），当前处于 v1.0 首版门槛收口阶段（待 Config-A Wi-Fi 复跑与 Wave 4 剩余浏览器/读屏矩阵）；根目录已提供 `CMakeLists.txt`、`Kconfig`、`idf_component.yml`、`cmake/webui_embed.cmake`、`include/esp_cockpit.h`、`tools/pack_webui.py`、`tools/gen_weak_passwords.py`、`assets/webui_default.gz`、`assets/weak_passwords_default.txt`、`assets/weak_passwords_default.NOTICE`、`test_apps/bsp_smoke_test/`、`test_apps/cockpit_e2e_test/` 与 `examples/basic_external_network/`。
 - 首版目标基线为 `ESP-IDF v6.1.1`、`esp32s31`（开发板 `ESP32-S31-Function-CoreBoard-1`，16 MB Flash / 16 MB PSRAM）；本机 `ESP-IDF v6.1.1` 安装于 `/home/liangz/.espressif/`，激活环境与构建示例工程命令：
   ```bash
   source /home/liangz/.espressif/tools/activate_idf_v6.1.1.sh
@@ -33,7 +33,7 @@
   ctest --test-dir build-host --output-on-failure
   ```
   `test/host/`（`15/15`）覆盖 C17/C23（`gnu17`/`gnu23`）/ C++20/C++26（`gnu++20`/`gnu++26`）编译、ASan/UBSan、Unity 2.6.0、线程安全 FI 钩子（`FI-01..FI-05`）、同源 `cJSON` / `zlib`、Host 态 `ECWP` v1 / WebUI / PKI / KDF / Session / Audit / RPC / Subscription 全模块单测、30 个公共 API 符号链接、`cmake/webui_embed.cmake` 正反校验、`tools/pack_webui.py` 与 `tools/gen_weak_passwords.py` 测试；故障注入桩私有头文件位于 `test/include/esp_cockpit_test_fi.h`，仅通过测试专用 Kconfig `CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION` 启用，生产与示例构建严禁开启。前端 `webui/` 另有 Vitest 单测（`npm test`，`12/12`）。
-- **L2 实机与压测**：已落地于 `test_apps/bsp_smoke_test/`（`host_verify.py`）与 `test_apps/cockpit_e2e_test/`（`e2e_verify.py`、`p0_boundary_verify.py`、`stress_5x5.py`、`verify_example.py`）；实机门禁与 `FI-01..FI-05` 覆盖要求以 `docs/06-qa-and-support-matrix.md` 为准。
+- **L2 实机与压测**：已落地于 `test_apps/bsp_smoke_test/`（`host_verify.py`）与 `test_apps/cockpit_e2e_test/`（`e2e_verify.py`、`p0_boundary_verify.py`、`fi_verify.py`、`stress_5x5.py`、`verify_example.py`）；实机门禁与 `FI-01..FI-05` 覆盖要求以 `docs/06-qa-and-support-matrix.md` 为准。
 - **L3 浏览器端到端**：已落地于 `test/e2e_webui/`（Playwright + axe-core，严格 CSP 与 WCAG 2.2 AA）。
 
 ## 代码风格与开发惯例

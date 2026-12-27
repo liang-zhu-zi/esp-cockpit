@@ -1,0 +1,1119 @@
+{
+  "config": "config_b_eth",
+  "duration_sec": 3600,
+  "test_d_only": false,
+  "test_d_rounds": 3,
+  "settle_sec": 10,
+  "baseline_heap": {
+    "ip": "<LAN_IP>",
+    "state": 4,
+    "admin": 0,
+    "init_win": 0,
+    "rec_win": 0,
+    "free_int": 271039,
+    "free_psram": 16742668,
+    "min_int": 239008,
+    "min_psram": 16697936
+  },
+  "limits": {
+    "maxHttpConnections": 5,
+    "maxWebSocketConnections": 5,
+    "maxRequestBytes": 8192,
+    "maxResponseBytes": 16384,
+    "maxQueuedParameterBytes": 16384,
+    "maxIdBytes": 64,
+    "maxStringBytes": 4096,
+    "maxErrorMessageBytes": 256,
+    "maxValueVersionBytes": 64,
+    "maxSchemaPageItems": 32,
+    "maxMultiPathItems": 16,
+    "maxQueuedRequests": 16,
+    "maxQueueWaitMs": 5000,
+    "maxSubscriptionsPerConnection": 8,
+    "maxSubscriptionsPerInstance": 32,
+    "maxSubscriptionPaths": 32,
+    "maxUpdatesPerSecondPerSubscription": 10,
+    "maxPendingNotificationBytesPerSubscription": 4096,
+    "maxPendingNotificationBytesPerConnection": 16384,
+    "maxPendingNotificationBytesPerInstance": 65536,
+    "maxOperations": 16,
+    "operationRetentionMs": 300000,
+    "maxOperationDurationMs": 600000,
+    "maxConcurrentPasswordVerifications": 2,
+    "maxQueuedPasswordVerifications": 4,
+    "maxLoginAttemptsPerMinute": 10,
+    "loginFailureWindowMs": 60000,
+    "maxLoginDelayMs": 5000,
+    "maxSessions": 8,
+    "maxClusters": 32,
+    "maxAttributesPerCluster": 64,
+    "maxCommandsPerCluster": 32,
+    "maxApplicationMethods": 32,
+    "maxCapabilities": 32
+  },
+  "test_a_tls_burst": {
+    "ok": 5,
+    "fail": 0,
+    "errors": [],
+    "burst_wall_ms": 1176.3,
+    "tls_p50_ms": 580.0,
+    "tls_max_ms": 990.1,
+    "total_p50_ms": 834.5,
+    "total_max_ms": 1169.3
+  },
+  "test_b_http_burst": {
+    "ok": 50,
+    "http_503": 0,
+    "fail": 0,
+    "errors": [],
+    "p50_ms": 139.6,
+    "p95_ms": 188.7,
+    "p99_ms": 221.8,
+    "max_ms": 221.8
+  },
+  "test_c_sustained": {
+    "duration_sec": 3600,
+    "http_ok": 18000,
+    "http_fail": 0,
+    "http_reconnects": 0,
+    "http_p50_ms": 32.6,
+    "http_p95_ms": 38.4,
+    "http_p99_ms": 62.8,
+    "http_max_ms": 460.0,
+    "ws_msgs_per_client": [
+      7198,
+      7198,
+      7198,
+      7198,
+      7198
+    ],
+    "ws_msgs_total": 35990,
+    "ws_drops_per_client": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "ws_seq_errors": 0,
+    "ws_avg_frame_bytes": 205.1,
+    "post_heap": {
+      "ip": "<LAN_IP>",
+      "state": 4,
+      "admin": 1,
+      "init_win": 0,
+      "rec_win": 0,
+      "free_int": 275263,
+      "free_psram": 16738436,
+      "min_int": 187504,
+      "min_psram": 16422764
+    },
+    "samples": [
+      {
+        "elapsed_s": 60,
+        "http_ok": 303,
+        "http_fail": 0,
+        "http_p95_ms": 39.5,
+        "http_p99_ms": 229.2,
+        "ws_msgs_total": 600,
+        "ws_drops_total": 0,
+        "free_int": 236139,
+        "min_int": 190976,
+        "free_psram": 16491736
+      },
+      {
+        "elapsed_s": 120,
+        "http_ok": 601,
+        "http_fail": 0,
+        "http_p95_ms": 38.6,
+        "http_p99_ms": 66.1,
+        "ws_msgs_total": 1196,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 180,
+        "http_ok": 902,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 60.3,
+        "ws_msgs_total": 1797,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 240,
+        "http_ok": 1203,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 60.3,
+        "ws_msgs_total": 2400,
+        "ws_drops_total": 0,
+        "free_int": 235843,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 300,
+        "http_ok": 1502,
+        "http_fail": 0,
+        "http_p95_ms": 38.7,
+        "http_p99_ms": 66.1,
+        "ws_msgs_total": 2998,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 360,
+        "http_ok": 1802,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 3599,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 420,
+        "http_ok": 2101,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 4196,
+        "ws_drops_total": 0,
+        "free_int": 234283,
+        "min_int": 189620,
+        "free_psram": 16491520
+      },
+      {
+        "elapsed_s": 480,
+        "http_ok": 2403,
+        "http_fail": 0,
+        "http_p95_ms": 38.6,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 4800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 540,
+        "http_ok": 2702,
+        "http_fail": 0,
+        "http_p95_ms": 38.6,
+        "http_p99_ms": 63.2,
+        "ws_msgs_total": 5400,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 600,
+        "http_ok": 3002,
+        "http_fail": 0,
+        "http_p95_ms": 38.6,
+        "http_p99_ms": 63.2,
+        "ws_msgs_total": 6000,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 660,
+        "http_ok": 3302,
+        "http_fail": 0,
+        "http_p95_ms": 38.5,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 6599,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 720,
+        "http_ok": 3603,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 61.6,
+        "ws_msgs_total": 7200,
+        "ws_drops_total": 0,
+        "free_int": 235843,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 780,
+        "http_ok": 3903,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 60.8,
+        "ws_msgs_total": 7800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 840,
+        "http_ok": 4201,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 8393,
+        "ws_drops_total": 0,
+        "free_int": 232519,
+        "min_int": 189620,
+        "free_psram": 16474328
+      },
+      {
+        "elapsed_s": 900,
+        "http_ok": 4503,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 9000,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 960,
+        "http_ok": 4801,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 9596,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1020,
+        "http_ok": 5103,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 63.2,
+        "ws_msgs_total": 10200,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1080,
+        "http_ok": 5402,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.6,
+        "ws_msgs_total": 10798,
+        "ws_drops_total": 0,
+        "free_int": 233247,
+        "min_int": 189620,
+        "free_psram": 16474264
+      },
+      {
+        "elapsed_s": 1140,
+        "http_ok": 5702,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 61.6,
+        "ws_msgs_total": 11400,
+        "ws_drops_total": 0,
+        "free_int": 235843,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1200,
+        "http_ok": 6003,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 12000,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1260,
+        "http_ok": 6301,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 12599,
+        "ws_drops_total": 0,
+        "free_int": 235843,
+        "min_int": 189620,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1320,
+        "http_ok": 6602,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 13199,
+        "ws_drops_total": 0,
+        "free_int": 233111,
+        "min_int": 188848,
+        "free_psram": 16474836
+      },
+      {
+        "elapsed_s": 1380,
+        "http_ok": 6903,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 13800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1440,
+        "http_ok": 7202,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 61.2,
+        "ws_msgs_total": 14398,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1500,
+        "http_ok": 7502,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 61.2,
+        "ws_msgs_total": 14998,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1560,
+        "http_ok": 7802,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 15600,
+        "ws_drops_total": 0,
+        "free_int": 235843,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1620,
+        "http_ok": 8102,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 16199,
+        "ws_drops_total": 0,
+        "free_int": 233111,
+        "min_int": 188848,
+        "free_psram": 16474620
+      },
+      {
+        "elapsed_s": 1680,
+        "http_ok": 8403,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 16800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1740,
+        "http_ok": 8701,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 17396,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1800,
+        "http_ok": 9002,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 18000,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1860,
+        "http_ok": 9304,
+        "http_fail": 0,
+        "http_p95_ms": 38.4,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 18600,
+        "ws_drops_total": 0,
+        "free_int": 235435,
+        "min_int": 188848,
+        "free_psram": 16491252
+      },
+      {
+        "elapsed_s": 1920,
+        "http_ok": 9602,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 19196,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 1980,
+        "http_ok": 9901,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.0,
+        "ws_msgs_total": 19797,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2040,
+        "http_ok": 10202,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 20399,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2100,
+        "http_ok": 10503,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 61.9,
+        "ws_msgs_total": 21000,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2160,
+        "http_ok": 10802,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 21597,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2220,
+        "http_ok": 11101,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 22197,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2280,
+        "http_ok": 11401,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 22792,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188848,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2340,
+        "http_ok": 11701,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.0,
+        "ws_msgs_total": 23395,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2400,
+        "http_ok": 12001,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.7,
+        "ws_msgs_total": 23996,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2460,
+        "http_ok": 12302,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 24596,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2520,
+        "http_ok": 12602,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 25199,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2580,
+        "http_ok": 12901,
+        "http_fail": 0,
+        "http_p95_ms": 38.2,
+        "http_p99_ms": 63.2,
+        "ws_msgs_total": 25796,
+        "ws_drops_total": 0,
+        "free_int": 236155,
+        "min_int": 188732,
+        "free_psram": 16474836
+      },
+      {
+        "elapsed_s": 2640,
+        "http_ok": 13202,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.3,
+        "ws_msgs_total": 26398,
+        "ws_drops_total": 0,
+        "free_int": 233111,
+        "min_int": 188732,
+        "free_psram": 16474620
+      },
+      {
+        "elapsed_s": 2700,
+        "http_ok": 13501,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.0,
+        "ws_msgs_total": 26992,
+        "ws_drops_total": 0,
+        "free_int": 236155,
+        "min_int": 188732,
+        "free_psram": 16474836
+      },
+      {
+        "elapsed_s": 2760,
+        "http_ok": 13803,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.1,
+        "ws_msgs_total": 27600,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2820,
+        "http_ok": 14102,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.2,
+        "ws_msgs_total": 28200,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 188732,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2880,
+        "http_ok": 14402,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.0,
+        "ws_msgs_total": 28797,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 2940,
+        "http_ok": 14701,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.2,
+        "ws_msgs_total": 29393,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3000,
+        "http_ok": 15004,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 64.0,
+        "ws_msgs_total": 30000,
+        "ws_drops_total": 0,
+        "free_int": 232675,
+        "min_int": 187504,
+        "free_psram": 16474836
+      },
+      {
+        "elapsed_s": 3060,
+        "http_ok": 15303,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.9,
+        "ws_msgs_total": 30600,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3120,
+        "http_ok": 15601,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.7,
+        "ws_msgs_total": 31192,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3180,
+        "http_ok": 15902,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 31800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3240,
+        "http_ok": 16203,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.2,
+        "ws_msgs_total": 32400,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3300,
+        "http_ok": 16501,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.4,
+        "ws_msgs_total": 32996,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3360,
+        "http_ok": 16801,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 63.3,
+        "ws_msgs_total": 33592,
+        "ws_drops_total": 0,
+        "free_int": 236835,
+        "min_int": 187504,
+        "free_psram": 16491736
+      },
+      {
+        "elapsed_s": 3420,
+        "http_ok": 17103,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 34200,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3480,
+        "http_ok": 17403,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.9,
+        "ws_msgs_total": 34800,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      },
+      {
+        "elapsed_s": 3540,
+        "http_ok": 17702,
+        "http_fail": 0,
+        "http_p95_ms": 38.3,
+        "http_p99_ms": 62.8,
+        "ws_msgs_total": 35398,
+        "ws_drops_total": 0,
+        "free_int": 237403,
+        "min_int": 187504,
+        "free_psram": 16491568
+      }
+    ]
+  },
+  "test_d_backpressure_kdf": {
+    "slow_client_isolated": true,
+    "slow_detail": "tcp_closed",
+    "healthy_msgs": [
+      76,
+      74,
+      73,
+      71
+    ],
+    "healthy_drops": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "kdf_logins": [
+      {
+        "idx": 0,
+        "status": 200,
+        "ok": true,
+        "ms": 6782.1
+      },
+      {
+        "idx": 1,
+        "status": 200,
+        "ok": true,
+        "ms": 7102.6
+      }
+    ],
+    "reconnect_ok": true,
+    "settle_samples": [
+      {
+        "offset_s": 0,
+        "free_int": 249799,
+        "free_psram": 16738436,
+        "min_int": 181676,
+        "min_psram": 16422764
+      },
+      {
+        "offset_s": 2,
+        "free_int": 275135,
+        "free_psram": 16738436,
+        "min_int": 181676,
+        "min_psram": 16422764
+      },
+      {
+        "offset_s": 5,
+        "free_int": 275135,
+        "free_psram": 16738436,
+        "min_int": 181676,
+        "min_psram": 16422764
+      },
+      {
+        "offset_s": 10,
+        "free_int": 275135,
+        "free_psram": 16738436,
+        "min_int": 181676,
+        "min_psram": 16422764
+      }
+    ],
+    "settled_heap": {
+      "offset_s": 10,
+      "free_int": 275135,
+      "free_psram": 16738436,
+      "min_int": 181676,
+      "min_psram": 16422764
+    }
+  },
+  "test_d_rounds_detail": [
+    {
+      "slow_client_isolated": true,
+      "slow_detail": "tcp_closed",
+      "healthy_msgs": [
+        76,
+        74,
+        73,
+        71
+      ],
+      "healthy_drops": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "kdf_logins": [
+        {
+          "idx": 0,
+          "status": 200,
+          "ok": true,
+          "ms": 6782.1
+        },
+        {
+          "idx": 1,
+          "status": 200,
+          "ok": true,
+          "ms": 7102.6
+        }
+      ],
+      "reconnect_ok": true,
+      "settle_samples": [
+        {
+          "offset_s": 0,
+          "free_int": 249799,
+          "free_psram": 16738436,
+          "min_int": 181676,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 2,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 181676,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 5,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 181676,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 10,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 181676,
+          "min_psram": 16422764
+        }
+      ],
+      "settled_heap": {
+        "offset_s": 10,
+        "free_int": 275135,
+        "free_psram": 16738436,
+        "min_int": 181676,
+        "min_psram": 16422764
+      }
+    },
+    {
+      "slow_client_isolated": true,
+      "slow_detail": "tcp_closed",
+      "healthy_msgs": [
+        87,
+        85,
+        84,
+        83
+      ],
+      "healthy_drops": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "kdf_logins": [
+        {
+          "idx": 1,
+          "status": 200,
+          "ok": true,
+          "ms": 7190.2
+        },
+        {
+          "idx": 0,
+          "status": 200,
+          "ok": true,
+          "ms": 7387.8
+        }
+      ],
+      "reconnect_ok": true,
+      "settle_samples": [
+        {
+          "offset_s": 0,
+          "free_int": 275115,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 2,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 5,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 10,
+          "free_int": 275135,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        }
+      ],
+      "settled_heap": {
+        "offset_s": 10,
+        "free_int": 275135,
+        "free_psram": 16738436,
+        "min_int": 171040,
+        "min_psram": 16422764
+      }
+    },
+    {
+      "slow_client_isolated": true,
+      "slow_detail": "tcp_closed",
+      "healthy_msgs": [
+        78,
+        78,
+        76,
+        75
+      ],
+      "healthy_drops": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "kdf_logins": [
+        {
+          "idx": 0,
+          "status": 200,
+          "ok": true,
+          "ms": 7319.2
+        },
+        {
+          "idx": 1,
+          "status": 200,
+          "ok": true,
+          "ms": 7563.4
+        }
+      ],
+      "reconnect_ok": true,
+      "settle_samples": [
+        {
+          "offset_s": 0,
+          "free_int": 274655,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 2,
+          "free_int": 275003,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 5,
+          "free_int": 275003,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        },
+        {
+          "offset_s": 10,
+          "free_int": 275003,
+          "free_psram": 16738436,
+          "min_int": 171040,
+          "min_psram": 16422764
+        }
+      ],
+      "settled_heap": {
+        "offset_s": 10,
+        "free_int": 275003,
+        "free_psram": 16738436,
+        "min_int": 171040,
+        "min_psram": 16422764
+      }
+    }
+  ],
+  "final_heap": {
+    "ip": "<LAN_IP>",
+    "state": 4,
+    "admin": 1,
+    "init_win": 0,
+    "rec_win": 0,
+    "free_int": 275003,
+    "free_psram": 16738436,
+    "min_int": 171040,
+    "min_psram": 16422764
+  },
+  "fatal_serial_errors": 0,
+  "ctrl_queue_full_count": 0,
+  "verdict": {
+    "test_a_ok": true,
+    "test_b_ok": true,
+    "test_c_ok": true,
+    "test_d_ok": true,
+    "no_fatal_serial": true,
+    "no_ctrl_queue_full": true,
+    "heap_no_leak_ok": true,
+    "overall_pass": true
+  }
+}
