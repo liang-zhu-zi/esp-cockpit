@@ -184,6 +184,7 @@ struct esp_cockpit {
 
     /* Lifecycle and security state (protected by L2). */
     esp_cockpit_state_t state;
+    bool starting;
     bool network_ready;
     bool time_trusted;
     bool admin_initialized;
@@ -287,6 +288,10 @@ void cockpit_webui_refresh_embedded_meta(esp_cockpit_handle_t inst);
 esp_err_t cockpit_webui_acquire_reader(
     esp_cockpit_handle_t inst,
     bool *out_is_fs,
+    const char **out_etag,
+    const char **out_csp);
+esp_err_t cockpit_webui_get_embedded_headers(
+    esp_cockpit_handle_t inst,
     const char **out_etag,
     const char **out_csp);
 void cockpit_webui_release_reader(esp_cockpit_handle_t inst, bool is_fs);

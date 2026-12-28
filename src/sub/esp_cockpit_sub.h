@@ -27,6 +27,7 @@ typedef struct {
     uint8_t *pending_paths;       /* Per-sub deferred bitmap for rate-limited flushing */
     uint64_t *last_sent_seq;      /* Per-attribute last emitted sequence number */
     size_t member_count;
+    size_t emit_attr_cursor;      /* Round-robin cursor across attr_count for Step 2 */
     int64_t next_send_allowed_us;
     size_t pending_bytes;
 } cockpit_sub_entry_t;
@@ -61,6 +62,7 @@ typedef struct {
     cockpit_sub_entry_t *subs;
     uint32_t max_subs;
     uint32_t active_sub_count;
+    uint32_t emit_sub_cursor;     /* Round-robin cursor across max_subs for Step 2 */
     uint64_t next_sub_gen;
 
     cockpit_sub_conn_t *conns;

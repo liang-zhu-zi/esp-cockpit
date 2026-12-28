@@ -26,6 +26,7 @@ esp_err_t esp_cockpit_transport_init_stub(void)
 #include "esp_netif.h"
 #include "lwip/inet.h"
 #include "mbedtls/ssl_ciphersuites.h"
+#include "rpc/esp_cockpit_json_scan.h"
 #include "rpc/esp_cockpit_rpc_dispatch.h"
 #include "security/esp_cockpit_audit.h"
 #include "security/esp_cockpit_ecwp.h"
@@ -279,16 +280,26 @@ void cockpit_transport_dispatch_event(esp_cockpit_handle_t inst, const esp_cockp
 
 bool cockpit_transport_is_internal_task(esp_cockpit_handle_t inst)
 {
-    cockpit_transport_t *tp = get_tp(inst);
-    if (tp == NULL) {
+    if (inst == NULL) {
         return false;
     }
     const TaskHandle_t cur = xTaskGetCurrentTaskHandle();
-    return (cur != NULL &&
-            (cur == tp->lifecycle_task ||
-             cur == tp->worker_task ||
-             cur == tp->kdf_tasks[0] ||
-             cur == tp->kdf_tasks[1]));
+    if (cur == NULL) {
+        return false;
+    }
+    bool match = false;
+    cockpit_mutex_lock(&inst->state_lock);
+    cockpit_transport_t *tp = get_tp(inst);
+    if (tp != NULL) {
+        match = (cur == tp->lifecycle_task || cur == tp->worker_task);
+        for (uint32_t i = 0u; !match && i < tp->kdf_task_count; i++) {
+            if (cur == tp->kdf_tasks[i]) {
+                match = true;
+            }
+        }
+    }
+    cockpit_mutex_unlock(&inst->state_lock);
+    return match;
 }
 
 static const char *http_status_str(uint16_t code)
@@ -374,9 +385,42 @@ static char *kdf_build_json_error(const char *req_id, int32_t code, const char *
     return buf;
 }
 
+static bool json_depth_within_limit(const char *buf, size_t len, uint32_t max_depth)
+{
+    uint32_t depth = 0u;
+    bool in_str = false;
+    bool esc = false;
+    for (size_t i = 0u; i < len; i++) {
+        const char ch = buf[i];
+        if (in_str) {
+            if (esc) {
+                esc = false;
+            } else if (ch == '\\') {
+                esc = true;
+            } else if (ch == '"') {
+                in_str = false;
+            }
+            continue;
+        }
+        if (ch == '"') {
+            in_str = true;
+        } else if (ch == '{' || ch == '[') {
+            depth++;
+            if (depth > max_depth) {
+                return false;
+            }
+        } else if (ch == '}' || ch == ']') {
+            if (depth > 0u) {
+                depth--;
+            }
+        }
+    }
+    return true;
+}
+
 static char *extract_json_id_light(const char *body, size_t len)
 {
-    if (body == NULL || len == 0u) {
+    if (body == NULL || len == 0u || !json_depth_within_limit(body, len, COCKPIT_JSON_MAX_DEPTH)) {
         return NULL;
     }
     cJSON *root = cJSON_ParseWithLength(body, len);
@@ -489,9 +533,7 @@ static bool enqueue_outbound_msg(esp_cockpit_handle_t inst, const tp_outbound_ms
     const bool draining = tp->draining;
     cockpit_mutex_unlock(&inst->state_lock);
     if (draining && !is_notify && msg->httpd_req != NULL) {
-        /* Never enqueue HTTP async responses onto outbound_resp_queue while draining. */
-        (void)xQueueSend(tp->req_reclaim_queue, &msg->httpd_req, 0);
-        cockpit_free(msg->payload);
+        /* Callers retain ownership of msg->payload and msg->httpd_req whenever false is returned. */
         return false;
     }
 
@@ -909,6 +951,23 @@ static esp_err_t static_get_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
+    /* Open FS bundle BEFORE emitting ETag/CSP so fallback uses embedded bundle headers. */
+    FILE *fp = NULL;
+    if (is_fs) {
+        if (inst->cfg.frontend.fs_bundle_path != NULL) {
+            fp = fopen(inst->cfg.frontend.fs_bundle_path, "rb");
+        }
+        if (fp == NULL) {
+            cockpit_webui_release_reader(inst, true);
+            is_fs = false;
+            if (cockpit_webui_get_embedded_headers(inst, &etag, &csp) != ESP_OK) {
+                (void)httpd_resp_set_status(req, "404 Not Found");
+                (void)httpd_resp_send(req, "", 0);
+                return ESP_OK;
+            }
+        }
+    }
+
     char inm[128] = {0};
     (void)httpd_resp_set_hdr(req, "Content-Security-Policy", csp);
     (void)httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
@@ -919,6 +978,9 @@ static esp_err_t static_get_handler(httpd_req_t *req)
         cockpit_webui_if_none_match_hit(inm, etag)) {
         (void)httpd_resp_set_status(req, "304 Not Modified");
         (void)httpd_resp_send(req, NULL, 0);
+        if (fp != NULL) {
+            (void)fclose(fp);
+        }
         cockpit_webui_release_reader(inst, is_fs);
         return ESP_OK;
     }
@@ -926,25 +988,26 @@ static esp_err_t static_get_handler(httpd_req_t *req)
     (void)httpd_resp_set_type(req, "text/html; charset=utf-8");
     (void)httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
 
-    if (is_fs && inst->cfg.frontend.fs_bundle_path != NULL) {
-        FILE *fp = fopen(inst->cfg.frontend.fs_bundle_path, "rb");
-        if (fp != NULL) {
-            char *chunk = (char *)cockpit_alloc_psram_preferred(4096u);
-            if (chunk != NULL) {
-                size_t n = 0u;
-                while ((n = fread(chunk, 1u, 4096u, fp)) > 0u) {
-                    if (httpd_resp_send_chunk(req, chunk, (ssize_t)n) != ESP_OK) {
-                        break;
-                    }
-                }
-                (void)httpd_resp_send_chunk(req, NULL, 0);
-                cockpit_free(chunk);
-            }
+    if (fp != NULL) {
+        char *chunk = (char *)cockpit_alloc_psram_preferred(4096u);
+        if (chunk == NULL) {
             (void)fclose(fp);
             cockpit_webui_release_reader(inst, true);
-            return ESP_OK;
+            (void)httpd_resp_set_status(req, "503 Service Unavailable");
+            (void)httpd_resp_send(req, "", 0);
+            return ESP_FAIL;
         }
+        size_t n = 0u;
+        while ((n = fread(chunk, 1u, 4096u, fp)) > 0u) {
+            if (httpd_resp_send_chunk(req, chunk, (ssize_t)n) != ESP_OK) {
+                break;
+            }
+        }
+        (void)httpd_resp_send_chunk(req, NULL, 0);
+        cockpit_free(chunk);
+        (void)fclose(fp);
         cockpit_webui_release_reader(inst, true);
+        return ESP_OK;
     }
 
     const uint8_t *gz = inst->cfg.frontend.app_embedded_gz;
@@ -1502,8 +1565,20 @@ static bool sub_emit_cb(
                     tmsg.sub_gen = sub_gen;
                     tmsg.payload = tjson;
                     tmsg.payload_len = tlen;
-                    if (!enqueue_outbound_msg(inst, &tmsg, true)) {
+                    if (!enqueue_outbound_msg(inst, &tmsg, false)) {
                         cockpit_free(tjson);
+                        bool need_wake = false;
+                        cockpit_mutex_lock(&inst->session_lock);
+                        if (conn_slot < tp->max_conns &&
+                            tp->conns[conn_slot].active &&
+                            tp->conns[conn_slot].conn_gen == conn_gen) {
+                            tp->conns[conn_slot].pending_close_code = 1011u;
+                            need_wake = true;
+                        }
+                        cockpit_mutex_unlock(&inst->session_lock);
+                        if (need_wake) {
+                            schedule_outbound_drain_locked_none(inst);
+                        }
                     }
                 }
             }
@@ -1530,9 +1605,23 @@ static bool sub_emit_cb(
     msg.sub_gen = sub_gen;
     msg.payload = copy;
     msg.payload_len = json_len;
-    if (!enqueue_outbound_msg(inst, &msg, true)) {
+    /* Route termination frames through the higher-priority response queue. */
+    if (!enqueue_outbound_msg(inst, &msg, !is_terminated)) {
         if (!is_terminated) {
             cockpit_sub_refund_notify(inst, sub_slot, sub_gen, conn_slot, conn_gen, json_len);
+        } else {
+            bool need_wake = false;
+            cockpit_mutex_lock(&inst->session_lock);
+            if (conn_slot < tp->max_conns &&
+                tp->conns[conn_slot].active &&
+                tp->conns[conn_slot].conn_gen == conn_gen) {
+                tp->conns[conn_slot].pending_close_code = 1011u;
+                need_wake = true;
+            }
+            cockpit_mutex_unlock(&inst->session_lock);
+            if (need_wake) {
+                schedule_outbound_drain_locked_none(inst);
+            }
         }
         cockpit_free(copy);
         return false;
@@ -1949,6 +2038,48 @@ static void worker_task_fn(void *arg)
 
             char *resp_buf = (char *)cockpit_alloc_psram_preferred(inst->cfg.limits.max_response_bytes + 1u);
             if (resp_buf != NULL) {
+                /* Re-validate queued session right before dispatch to prevent revocation TOCTOU. */
+                if (job.has_valid_session) {
+                    bool still_valid = false;
+                    cockpit_mutex_lock(&inst->session_lock);
+                    still_valid = cockpit_session_validate(
+                        &inst->session_mgr, job.session_id_hex,
+                        COCKPIT_SESSION_HEX_LEN, false, cockpit_time_us(), job.session_csrf_hex);
+                    cockpit_mutex_unlock(&inst->session_lock);
+                    if (!still_valid) {
+                        job.has_valid_session = false;
+                        job.session_id_hex[0] = '\0';
+                        job.session_csrf_hex[0] = '\0';
+                        if (job.is_ws) {
+                            bool need_wake = false;
+                            cockpit_mutex_lock(&inst->session_lock);
+                            if (job.conn_slot < tp->max_conns &&
+                                tp->conns[job.conn_slot].active &&
+                                tp->conns[job.conn_slot].conn_gen == job.conn_gen) {
+                                tp->conns[job.conn_slot].pending_close_code = 4401u;
+                                need_wake = true;
+                            }
+                            cockpit_mutex_unlock(&inst->session_lock);
+                            if (need_wake) {
+                                schedule_outbound_drain_locked_none(inst);
+                            }
+                            if (job.ws_inflight_id != NULL) {
+                                cockpit_mutex_lock(&inst->rpc_queue_lock);
+                                if (job.conn_slot < tp->max_conns &&
+                                    tp->conns[job.conn_slot].conn_gen == job.conn_gen) {
+                                    ws_remove_inflight_id_locked(&tp->conns[job.conn_slot], job.ws_inflight_id);
+                                }
+                                cockpit_mutex_unlock(&inst->rpc_queue_lock);
+                            }
+                            cockpit_free(resp_buf);
+                            cockpit_free(job.ws_inflight_id);
+                            cockpit_free(job.body);
+                            tp->worker_busy = false;
+                            continue;
+                        }
+                    }
+                }
+
                 cockpit_rpc_req_ctx_t rctx = {
                     .is_ws = job.is_ws,
                     .conn_slot = job.conn_slot,
@@ -2312,6 +2443,14 @@ static bool check_rec_origin(httpd_req_t *req)
             strcmp(origin, "http://" REC_AP_IP_STR) == 0);
 }
 
+static void set_security_headers_recovery(httpd_req_t *req)
+{
+    (void)httpd_resp_set_hdr(req, "Content-Security-Policy", k_cockpit_recovery_csp);
+    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    (void)httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
+    (void)httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+}
+
 static esp_err_t rec_get_root(httpd_req_t *req)
 {
     if (!check_rec_host(req)) {
@@ -2319,10 +2458,7 @@ static esp_err_t rec_get_root(httpd_req_t *req)
         return ESP_FAIL;
     }
     (void)httpd_resp_set_type(req, "text/html; charset=utf-8");
-    (void)httpd_resp_set_hdr(req, "Content-Security-Policy", k_cockpit_recovery_csp);
-    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
-    (void)httpd_resp_set_hdr(req, "X-Content-Type-Options", "nosniff");
-    (void)httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+    set_security_headers_recovery(req);
     (void)httpd_resp_send(req, k_cockpit_recovery_html, HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
@@ -2342,7 +2478,7 @@ static esp_err_t rec_get_status(httpd_req_t *req)
         "{\"active\":true,\"remainingSeconds\":%d,\"hasPendingCsr\":%s,\"deviceHostname\":\"%s\"}",
         rem_s, inst->has_pending_csr ? "true" : "false", inst->cfg.tls.device_hostname);
     (void)httpd_resp_set_type(req, "application/json");
-    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    set_security_headers_recovery(req);
     (void)httpd_resp_send(req, buf, HTTPD_RESP_USE_STRLEN);
     return ESP_OK;
 }
@@ -2371,7 +2507,7 @@ static esp_err_t rec_post_csr(httpd_req_t *req)
     }
     (void)httpd_resp_set_type(req, "application/x-pem-file");
     (void)httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=\"device.csr\"");
-    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    set_security_headers_recovery(req);
     (void)httpd_resp_send(req, csr, HTTPD_RESP_USE_STRLEN);
     cockpit_free(csr);
     return ESP_OK;
@@ -2416,18 +2552,32 @@ static esp_err_t rec_post_cert(httpd_req_t *req)
     (void)httpd_req_get_hdr_value_str(req, "Content-Type", ct, sizeof(ct));
     esp_err_t ierr = ESP_ERR_INVALID_ARG;
     if (strstr(ct, "application/json") != NULL) {
-        cJSON *root = cJSON_ParseWithLength(body, got);
-        const cJSON *pem = (root != NULL) ? cJSON_GetObjectItemCaseSensitive(root, "certPem") : NULL;
-        if (cJSON_IsString(pem) && pem->valuestring != NULL) {
-            ierr = cockpit_pki_import_certificate(inst, (const uint8_t *)pem->valuestring, strlen(pem->valuestring) + 1u);
+        cockpit_json_scan_ctx_t *scan_ctx =
+            (cockpit_json_scan_ctx_t *)cockpit_alloc_psram_preferred(sizeof(*scan_ctx));
+        if (scan_ctx == NULL) {
+            ierr = ESP_ERR_NO_MEM;
+        } else {
+            cJSON *root = NULL;
+            if (cockpit_json_parse_strict(scan_ctx, body, got, &root) == ESP_OK && root != NULL) {
+                const cJSON *pem = cJSON_GetObjectItemCaseSensitive(root, "certPem");
+                if (cJSON_IsString(pem) && pem->valuestring != NULL) {
+                    ierr = cockpit_pki_import_certificate(
+                        inst, (const uint8_t *)pem->valuestring, strlen(pem->valuestring) + 1u);
+                }
+            }
+            cJSON_Delete(root);
+            cockpit_free(scan_ctx);
         }
-        cJSON_Delete(root);
     } else {
         ierr = cockpit_pki_import_certificate(inst, (const uint8_t *)body, got + 1u);
     }
     cockpit_free(body);
     (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
 
+    if (ierr == ESP_ERR_NO_MEM) {
+        send_early_reject_and_close(req, "503 Service Unavailable", "{\"error\":\"no_mem\"}");
+        return ESP_FAIL;
+    }
     if (ierr == ESP_ERR_NOT_FOUND) {
         send_early_reject_and_close(req, "422 Unprocessable Entity", "{\"error\":\"no_pending_csr\",\"message\":\"no pending CSR\"}");
         return ESP_FAIL;
@@ -2437,7 +2587,7 @@ static esp_err_t rec_post_cert(httpd_req_t *req)
         return ESP_FAIL;
     }
     (void)httpd_resp_set_type(req, "application/json");
-    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    set_security_headers_recovery(req);
     (void)httpd_resp_send(req, "{\"imported\":true}", HTTPD_RESP_USE_STRLEN);
 
     /* Defer closing SoftAP & port-80 server to Context D. */
@@ -2459,7 +2609,7 @@ static esp_err_t rec_post_cancel(httpd_req_t *req)
         return ESP_FAIL;
     }
     (void)httpd_resp_set_type(req, "application/json");
-    (void)httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    set_security_headers_recovery(req);
     (void)httpd_resp_send(req, "{\"closed\":true}", HTTPD_RESP_USE_STRLEN);
 
     cockpit_mutex_lock(&inst->state_lock);
@@ -2514,13 +2664,20 @@ static esp_err_t start_recovery_ap(esp_cockpit_handle_t inst)
     if (!tp->owns_wifi_driver) {
         (void)esp_wifi_stop();
     }
-    (void)esp_wifi_set_mode(WIFI_MODE_AP);
-    (void)esp_wifi_set_config(WIFI_IF_AP, &ap_cfg);
-    (void)esp_wifi_start();
+    if (esp_wifi_set_mode(WIFI_MODE_AP) != ESP_OK ||
+        esp_wifi_set_config(WIFI_IF_AP, &ap_cfg) != ESP_OK ||
+        esp_wifi_start() != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to start recovery SoftAP");
+        return ESP_FAIL;
+    }
     vTaskDelay(pdMS_TO_TICKS(100));
 
     memset(&tp->rec_ap_ifr, 0, sizeof(tp->rec_ap_ifr));
-    (void)esp_netif_get_netif_impl_name(tp->rec_ap_netif, tp->rec_ap_ifr.ifr_name);
+    if (esp_netif_get_netif_impl_name(tp->rec_ap_netif, tp->rec_ap_ifr.ifr_name) != ESP_OK ||
+        tp->rec_ap_ifr.ifr_name[0] == '\0') {
+        ESP_LOGE(TAG, "Failed to resolve recovery SoftAP interface name");
+        return ESP_FAIL;
+    }
 
     httpd_config_t hcfg = HTTPD_DEFAULT_CONFIG();
     /* P0-3: port-80 recovery handles PSA/X.509 PKI -> never use default 4096 B stack! */
@@ -2696,16 +2853,35 @@ static void lifecycle_task_fn(void *arg)
         if (do_reload) {
             if (cur_st == ESP_COCKPIT_STATE_READY) {
                 drain_and_stop_https(inst, 1012u);
-                const esp_err_t rerr = start_https_server(inst);
-                if (rerr != ESP_OK) {
+                cockpit_mutex_lock(&inst->state_lock);
+                cockpit_pki_refresh_time_status_locked(inst, cockpit_time_utc_sec());
+                const bool rl_net_ready = inst->network_ready;
+                const bool rl_usable = inst->identity_usable;
+                const bool rl_locked = inst->https_locked;
+                cockpit_mutex_unlock(&inst->state_lock);
+                if (rl_locked || !rl_usable || !rl_net_ready) {
                     if (tp->web_quota_held) {
                         web_quota_release();
                         tp->web_quota_held = false;
                     }
+                } else if (!tp->web_quota_held && !web_quota_acquire()) {
                     cockpit_mutex_lock(&inst->state_lock);
                     inst->state = ESP_COCKPIT_STATE_ERROR;
                     cockpit_mutex_unlock(&inst->state_lock);
-                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, rerr);
+                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, ESP_ERR_INVALID_STATE);
+                } else {
+                    tp->web_quota_held = true;
+                    const esp_err_t rerr = start_https_server(inst);
+                    if (rerr != ESP_OK) {
+                        if (tp->web_quota_held) {
+                            web_quota_release();
+                            tp->web_quota_held = false;
+                        }
+                        cockpit_mutex_lock(&inst->state_lock);
+                        inst->state = ESP_COCKPIT_STATE_ERROR;
+                        cockpit_mutex_unlock(&inst->state_lock);
+                        emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, rerr);
+                    }
                 }
             }
             (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_TLS_RELOAD);
@@ -2918,15 +3094,20 @@ static void sub_fault_target_cb(void *ctx, const esp_cockpit_refresh_fault_info_
 esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst)
 {
     cockpit_mutex_lock(&inst->state_lock);
-    if (inst->state != ESP_COCKPIT_STATE_CREATED && inst->state != ESP_COCKPIT_STATE_STOPPED) {
+    if ((inst->state != ESP_COCKPIT_STATE_CREATED && inst->state != ESP_COCKPIT_STATE_STOPPED) ||
+        inst->starting || inst->transport != NULL) {
         cockpit_mutex_unlock(&inst->state_lock);
         return ESP_ERR_INVALID_STATE;
     }
     const esp_cockpit_state_t old_st = inst->state;
+    inst->starting = true;
     cockpit_mutex_unlock(&inst->state_lock);
 
     cockpit_transport_t *tp = (cockpit_transport_t *)cockpit_calloc_psram_preferred(1u, sizeof(*tp));
     if (tp == NULL) {
+        cockpit_mutex_lock(&inst->state_lock);
+        inst->starting = false;
+        cockpit_mutex_unlock(&inst->state_lock);
         return ESP_ERR_NO_MEM;
     }
     tp->inst = inst;
@@ -2954,15 +3135,34 @@ esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst)
         if (tp->event_queue != NULL) vQueueDelete(tp->event_queue);
         cockpit_free(tp->conns);
         cockpit_free(tp);
+        cockpit_mutex_lock(&inst->state_lock);
+        inst->starting = false;
+        cockpit_mutex_unlock(&inst->state_lock);
         return ESP_ERR_NO_MEM;
     }
 
     if (inst->cfg.mode == ESP_COCKPIT_NETWORK_MODE_EXTERNAL &&
         inst->cfg.network.external.bind_if_key != NULL) {
         esp_netif_t *nif = esp_netif_get_handle_from_ifkey(inst->cfg.network.external.bind_if_key);
-        if (nif != NULL && esp_netif_get_netif_impl_name(nif, tp->bind_ifr.ifr_name) == ESP_OK) {
-            tp->has_bind_if = true;
+        if (nif == NULL ||
+            esp_netif_get_netif_impl_name(nif, tp->bind_ifr.ifr_name) != ESP_OK ||
+            tp->bind_ifr.ifr_name[0] == '\0') {
+            ESP_LOGE(TAG, "Failed to resolve bind_if_key '%s'", inst->cfg.network.external.bind_if_key);
+            vEventGroupDelete(tp->events);
+            vQueueDelete(tp->rpc_queue);
+            vQueueDelete(tp->kdf_queue);
+            vQueueDelete(tp->outbound_resp_queue);
+            vQueueDelete(tp->outbound_notify_queue);
+            vQueueDelete(tp->req_reclaim_queue);
+            vQueueDelete(tp->event_queue);
+            cockpit_free(tp->conns);
+            cockpit_free(tp);
+            cockpit_mutex_lock(&inst->state_lock);
+            inst->starting = false;
+            cockpit_mutex_unlock(&inst->state_lock);
+            return ESP_ERR_NOT_FOUND;
         }
+        tp->has_bind_if = true;
     }
 
     cockpit_store_ops_t ops;
@@ -3000,7 +3200,9 @@ esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst)
         }
     }
 
+    cockpit_mutex_lock(&inst->state_lock);
     inst->transport = tp;
+    cockpit_mutex_unlock(&inst->state_lock);
     inst->kdf_cancel = false;
     cockpit_sub_reset_runtime(inst);
     cockpit_sub_set_hooks(inst, sub_wake_target_cb, sub_fault_target_cb, inst);
@@ -3031,6 +3233,7 @@ esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst)
 
     cockpit_mutex_lock(&inst->state_lock);
     inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
+    inst->starting = false;
     tp->cmd_eval_web = true;
     cockpit_mutex_unlock(&inst->state_lock);
     emit_state_change(inst, old_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
@@ -3065,6 +3268,10 @@ start_fail:
         inst->has_store = false;
         cockpit_mutex_unlock(&inst->state_lock);
     }
+    cockpit_mutex_lock(&inst->state_lock);
+    inst->transport = NULL;
+    inst->starting = false;
+    cockpit_mutex_unlock(&inst->state_lock);
     vEventGroupDelete(tp->events);
     vQueueDelete(tp->rpc_queue);
     vQueueDelete(tp->kdf_queue);
@@ -3074,25 +3281,26 @@ start_fail:
     vQueueDelete(tp->event_queue);
     cockpit_free(tp->conns);
     cockpit_free(tp);
-    inst->transport = NULL;
     return ESP_ERR_NO_MEM;
 }
 
 esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst)
 {
-    cockpit_transport_t *tp = get_tp(inst);
-    if (tp == NULL) {
-        return ESP_OK;
-    }
-    const TaskHandle_t cur = xTaskGetCurrentTaskHandle();
-    if (cur == tp->worker_task || cur == tp->lifecycle_task) {
+    if (cockpit_transport_is_internal_task(inst)) {
         return ESP_ERR_INVALID_STATE;
     }
     cockpit_mutex_lock(&inst->state_lock);
-    if (inst->state == ESP_COCKPIT_STATE_CREATED || inst->state == ESP_COCKPIT_STATE_STOPPED) {
+    if (inst->starting || inst->state == ESP_COCKPIT_STATE_STOPPING) {
+        cockpit_mutex_unlock(&inst->state_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (inst->state == ESP_COCKPIT_STATE_CREATED ||
+        inst->state == ESP_COCKPIT_STATE_STOPPED ||
+        inst->transport == NULL) {
         cockpit_mutex_unlock(&inst->state_lock);
         return ESP_OK;
     }
+    cockpit_transport_t *tp = get_tp(inst);
     inst->state = ESP_COCKPIT_STATE_STOPPING;
     tp->cmd_stop = true;
     cockpit_mutex_unlock(&inst->state_lock);
@@ -3102,6 +3310,10 @@ esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst)
         (void)xEventGroupWaitBits(tp->events, WEB_STOP_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
     }
 
+    cockpit_mutex_lock(&inst->state_lock);
+    inst->transport = NULL;
+    cockpit_mutex_unlock(&inst->state_lock);
+
     vEventGroupDelete(tp->events);
     vQueueDelete(tp->rpc_queue);
     vQueueDelete(tp->kdf_queue);
@@ -3111,7 +3323,6 @@ esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst)
     vQueueDelete(tp->event_queue);
     cockpit_free(tp->conns);
     cockpit_free(tp);
-    inst->transport = NULL;
     return ESP_OK;
 }
 

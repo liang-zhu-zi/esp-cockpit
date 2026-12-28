@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [ main, requirement ]
+    tags: [ 'v*' ]
   pull_request:
 
 jobs:
@@ -18,6 +19,7 @@ jobs:
           ! grep -rn "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y" examples/
           ! grep -rn --exclude-dir=node_modules --exclude-dir=test-results "/home/" test/e2e_webui/
           gzip -t assets/webui_default.gz
+          test -f assets/webui_default.NOTICE
           test -f assets/weak_passwords_default.NOTICE
           test -f tools/gen_weak_passwords.py
           python3 -c 'import pathlib; p=pathlib.Path("assets/weak_passwords_default.txt"); assert len(p.read_bytes().splitlines())==10000'
@@ -97,6 +99,9 @@ jobs:
           - name: cockpit-e2e-test
             project: test_apps/cockpit_e2e_test
             sdkconfig_extra: ""
+          - name: bsp-smoke-test
+            project: test_apps/bsp_smoke_test
+            sdkconfig_extra: ""
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -112,5 +117,31 @@ jobs:
           if [ -n "${{ matrix.sdkconfig_extra }}" ]; then
             printf '%s\n' "${{ matrix.sdkconfig_extra }}" >> sdkconfig.defaults
           fi
+          idf.py set-target esp32s31
+          idf.py build
+
+  component-pack-verify:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pack component, verify archive contents, and build packed example
+        shell: bash
+        run: |
+          set +u
+          . "${IDF_PATH}/export.sh"
+          set -euo pipefail
+          mkdir -p /tmp/esp_cockpit_pack /tmp/esp_cockpit_packed_src/esp-cockpit
+          compote component pack --name esp-cockpit --dest-dir /tmp/esp_cockpit_pack
+          tarball="$(ls /tmp/esp_cockpit_pack/*.tgz)"
+          tar -xzf "${tarball}" -C /tmp/esp_cockpit_packed_src/esp-cockpit
+          test -f /tmp/esp_cockpit_packed_src/esp-cockpit/examples/basic_external_network/sdkconfig.defaults
+          test -f /tmp/esp_cockpit_packed_src/esp-cockpit/assets/webui_default.NOTICE
+          test ! -e /tmp/esp_cockpit_packed_src/esp-cockpit/AGENTS.md
+          test ! -e /tmp/esp_cockpit_packed_src/esp-cockpit/.gitignore
+          test ! -e /tmp/esp_cockpit_packed_src/esp-cockpit/src/core/esp_cockpit_fi.c
+          cd /tmp/esp_cockpit_packed_src/esp-cockpit/examples/basic_external_network
           idf.py set-target esp32s31
           idf.py build

@@ -235,6 +235,9 @@ esp_err_t esp_cockpit_import_certificate(
         } else {
             (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
         }
+    } else if (err == ESP_OK && st == ESP_COCKPIT_STATE_WAITING_FOR_NETWORK && handle->transport != NULL) {
+        (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+        cockpit_transport_notify_network_ready(handle, true);
     } else {
         (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
     }

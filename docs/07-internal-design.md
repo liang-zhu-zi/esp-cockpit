@@ -2,7 +2,7 @@
 
 > **文档状态**：内部设计（已重新冻结 — Phase 0.5 闭环修订后作为 Phase 1~5 核心模块编码基线，`2026-12-25`）。
 >
-> **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、6 大子模块可编码级数据结构、四上下文并发与锁全序模型、`esp_https_server` 无死锁异步出站队列、TLS/NVS/PKI 安全落地细节、`ECWP` v1 弱密码表精确字节序与参考测试向量，以及完整 SRAM/PSRAM 内存预算。本文档**不替代**外部规范（RC），也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
+> **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、6 大子模块可编码级数据结构、四上下文并发与锁全序模型、`esp_https_server` 无死锁异步出站队列、TLS/NVS/PKI 安全落地细节、`ECWP` v1 弱密码表精确字节序与参考测试向量，以及完整 SRAM/PSRAM 内存预算。本文档**不替代**外部冻结规范（v1.0），也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
 >
 > * 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
 > * 嵌入式 C 集成规范：[02-spec-c-api.md](./02-spec-c-api.md)
@@ -521,7 +521,7 @@ typedef struct esp_cockpit {
 | **本地极简恢复单页 HTML** | Flash XIP `.rodata` | `< 4 KiB` | `0 B` SRAM / `0 B` PSRAM |
 
 * **`cJSON` 碎片化防护**：不调用全局 `cJSON_InitHooks()` 篡改宿主行为；通过 `max_depth=16`、`max_tokens=512` 与 Context A 立即 `cJSON_Delete()` 严控 Internal SRAM 峰值；实机 5+5 压测监控 `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`。
-* 最终 34 项 `limits` 生产默认值仍以 [06-qa-and-support-matrix.md §2](./06-qa-and-support-matrix.md) 正式压测回填为准。
+* 最终 34 项 `limits` 生产默认值已于 `v1.0.0` 压测校准并回填至 [06-qa-and-support-matrix.md §2](./06-qa-and-support-matrix.md)。
 
 ---
 

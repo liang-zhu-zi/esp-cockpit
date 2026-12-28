@@ -2,7 +2,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: **v1.0.0 Released (Component Supported on `esp32s31` Config-A Wi-Fi & Config-B Ethernet)**. Wave 1–4 are complete, specifications `02`/`03`/`04` are frozen at `v1.0`, Host L1 tests pass `15/15` (ASan/UBSan), WebUI Vitest passes `12/12`, and both Config-A (Wi-Fi STA) and Config-B (Ethernet) passed clean-commit `FI-01..FI-05`, hardened 9/9 E2E, P0-1 boundary checks, Playwright + axe-core L3, 4h pre-fix + post-fix 1h 5+5 soaks + 3-round Test D (`0` drops, `0` leaks, `0` `ctrl socket queue full`), live 30-minute idle-timeout WSS `4401` verification, and reference example verification. Browser verification passed on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
+> **Current Status**: **v1.0.1 Released (maintenance patch verified on `esp32s31` Config-A Wi-Fi & Config-B Ethernet)**. `v1.0.1` closes P0/P1 findings in transport drain ownership, JSON depth validation, session re-validation, interface bind fail-closed handling, concurrent lifecycle races, certificate/FS WebUI reload and fallback, subscription Step-2 fairness/termination delivery, recovery security headers, WebUI subscribe-snapshot/conflict/cert-import handling, third-party MIT notices, and `idf_component.yml` packaging (`sdkconfig.defaults` preserved). Automated verification passed Host L1 (`15/15`, ASan/UBSan), WebUI Vitest (`14/14`), reproducible `assets/webui_default.gz` (`25,585 B`), `compote component pack` (`418 KiB`) + packed-example build, and live-board dual-config (`Config-A` Wi-Fi STA & `Config-B` Ethernet) regression (9/9 E2E, P0-1 boundary checks, Playwright + axe-core L3, `FI-01..FI-05`, reference example, plus Config-B targeted deep-JSON/`STOP_START`/logout probes; 0 fatal or `ctrl socket queue full` events). The 1h 5+5 soaks and 30-minute idle-timeout WSS `4401` verification (Config-B) carry forward from the `v1.0.0` archived baseline. Browser verification for `v1.0.0` ran on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
 
 ## Target Baseline
 
@@ -18,7 +18,7 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 - `tools/pack_webui.py` — Single-page WebUI packager & ECDSA-SHA256 signer (stdlib-only in unsigned mode)
 - `tools/gen_weak_passwords.py` — Offline `ECWP` v1 weak password denylist generator (stdlib-only)
 - `webui/` — Default Preact + TypeScript + Vite single-file WebUI source (ESP-IDF firmware builds never require Node.js)
-- `assets/` — Prebuilt `webui_default.gz`, Top 10k `weak_passwords_default.txt`, and `weak_passwords_default.NOTICE`
+- `assets/` — Prebuilt `webui_default.gz`, `webui_default.NOTICE` (Preact MIT), Top 10k `weak_passwords_default.txt`, and `weak_passwords_default.NOTICE`
 - `examples/basic_external_network/` — Runnable ESP-IDF reference example (Ethernet Config-B default, optional Wi-Fi STA Config-A via Kconfig)
 - `test_apps/bsp_smoke_test/` — ESP32-S31 BSP smoke test app and host verifier
 - `test_apps/cockpit_e2e_test/` — Component-level E2E, boundary, and 5+5 stress test app (`e2e_verify.py`, `stress_5x5.py`)
@@ -29,12 +29,21 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 
 ## Installation
 
-Add `esp-cockpit` to your component's `idf_component.yml`:
+Add `esp-cockpit` to your component's `idf_component.yml`. Installing directly from Git works immediately without a registry namespace:
 
 ```yaml
 dependencies:
   esp-cockpit:
-    version: "^1.0.0"
+    git: "https://github.com/liang-zhu-zi/esp-cockpit.git"
+    version: "v1.0.1"
+```
+
+When consuming from the ESP Component Registry, specify the published namespace prefix (`<namespace>/esp-cockpit`):
+
+```yaml
+dependencies:
+  <namespace>/esp-cockpit:
+    version: "^1.0.1"
 ```
 
 ### Required Upstream `sdkconfig` Options

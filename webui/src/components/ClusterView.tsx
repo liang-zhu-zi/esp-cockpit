@@ -29,25 +29,13 @@ import {
   utf8ByteLength,
   validateRawInput,
 } from '../validation';
+import {
+  applyAcceptDeviceValue,
+  applyPrepareOverwrite,
+  applySubscribeSnapshotItem,
+  type AttrRuntimeState as AttrState,
+} from '../state';
 import type { TrackedOperation } from './OperationBar';
-
-interface AttrState {
-  deviceValue: JsonPrimitive;
-  deviceVersion: string;
-  hasDeviceValue: boolean;
-  lastSeq: string | null;
-  draft: string | boolean | null;
-  isDirty: boolean;
-  bgHint: JsonPrimitive | undefined;
-  latestRemoteValue?: JsonPrimitive;
-  latestRemoteVersion?: string;
-  fieldError: string | null;
-  conflict: {
-    isWriteOnly: boolean;
-    remoteValue?: JsonPrimitive;
-    remoteVersion: string;
-  } | null;
-}
 
 interface CommandDraftState {
   included: Record<string, boolean>;
@@ -178,27 +166,11 @@ export function ClusterView({
       setAttrs((prev) => {
         const next = { ...prev };
         for (const it of res.items) {
-          if (it.status !== 'ok') continue;
           const aid = it.path.attributeId;
           const cur = next[aid];
           const ad = batch.find((a) => a.id === aid);
           if (!cur || !ad) continue;
-          const seq = it.sequence ?? '0';
-          if (cur.lastSeq !== null && !isNewerSequence(seq, cur.lastSeq)) continue;
-          const val = it.value ?? null;
-          const ver = it.version ?? cur.deviceVersion;
-          next[aid] = {
-            ...cur,
-            // Preserve draft baseline version/value so background updates never bypass -32003 checks.
-            deviceValue: cur.isDirty ? cur.deviceValue : val,
-            deviceVersion: cur.isDirty ? cur.deviceVersion : ver,
-            hasDeviceValue: true,
-            lastSeq: seq,
-            draft: cur.isDirty ? cur.draft : primitiveToDraft(val, ad),
-            bgHint: cur.isDirty ? val : undefined,
-            latestRemoteValue: cur.isDirty ? val : undefined,
-            latestRemoteVersion: cur.isDirty ? ver : undefined,
-          };
+          next[aid] = applySubscribeSnapshotItem(cur, it, ad, primitiveToDraft);
         }
         return next;
       });
@@ -626,19 +598,9 @@ export function ClusterView({
     setAttrs((prev) => {
       const cur = prev[a.id];
       if (!cur || !cur.conflict) return prev;
-      const rv = cur.conflict.isWriteOnly ? initialDraftForAttr(a) : (cur.conflict.remoteValue ?? null);
       return {
         ...prev,
-        [a.id]: {
-          ...cur,
-          deviceValue: cur.conflict.isWriteOnly ? cur.deviceValue : (cur.conflict.remoteValue ?? null),
-          deviceVersion: cur.conflict.remoteVersion,
-          draft: cur.conflict.isWriteOnly ? initialDraftForAttr(a) : primitiveToDraft(rv as JsonPrimitive, a),
-          isDirty: false,
-          bgHint: undefined,
-          fieldError: null,
-          conflict: null,
-        },
+        [a.id]: applyAcceptDeviceValue(cur, a, primitiveToDraft, initialDraftForAttr),
       };
     });
   };
@@ -665,13 +627,7 @@ export function ClusterView({
       if (!c) return prev;
       return {
         ...prev,
-        [a.id]: {
-          ...c,
-          deviceVersion: latestVersion,
-          isDirty: true,
-          fieldError: null,
-          conflict: null,
-        },
+        [a.id]: applyPrepareOverwrite(c, latestVersion),
       };
     });
   };

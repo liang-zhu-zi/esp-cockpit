@@ -279,6 +279,17 @@ static void test_frontend_install_atomic_lifecycle(void)
     TEST_ASSERT_NOT_EQUAL(0, access(staging_path, F_OK));
     free(gz2);
 
+    /* Second upgrade (v3 overwriting existing v2) succeeds cleanly. */
+    size_t gz3_len = 0u;
+    uint8_t *gz3 = build_fextra_bundle("<html>v3</html>", 1u, 3u, pkey, false, false, &gz3_len);
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_frontend_install_begin(h, gz3_len, &inst));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_frontend_install_write(inst, gz3, gz3_len));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_frontend_install_commit(inst));
+    TEST_ASSERT_EQUAL_UINT32(3u, h->webui_ctx.fs_version);
+    TEST_ASSERT_EQUAL(0, access(bundle_path, F_OK));
+    TEST_ASSERT_NOT_EQUAL(0, access(staging_path, F_OK));
+    free(gz3);
+
     /* Reject rollback to v1 and ensure staging file removed + lock released. */
     size_t gz1_len = 0u;
     uint8_t *gz1 = build_fextra_bundle("<html>v1</html>", 1u, 1u, pkey, false, false, &gz1_len);

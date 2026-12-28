@@ -44,7 +44,7 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 | `style_sha256` | 32 字节 | HTML 中唯一内联 `<style>` 标签内部原始 UTF-8 字节流的 SHA-256 摘要（用于服务端生成 CSP hash 白名单；无内联样式时填全 `0`，服务端对应生成 `style-src 'none'`） |
 | `signature` | 变长 | 非对称数字签名（Flash FS 动态资源包必填；固件内嵌包可选） |
 
-**签名算法与验签覆盖范围（RC 契约）**：
+**签名算法与验签覆盖范围（v1.0 冻结契约）**：
 
 * **算法标准**：采用 **ECDSA-SHA256 on NIST P-256 (`prime256v1`)**，签名编码为标准 **ASN.1 DER** 格式；`bundle_pubkey_pem` 为对应的 SubjectPublicKeyInfo (`PEM`) 公钥。
 * **签名输入消息**：对 Manifest 中紧随 `LEN` 之后、签名字段之前的所有定长元数据字段按顺序拼接求 SHA-256 并签名，即：

@@ -621,14 +621,28 @@ def main() -> int:
         assert st == 200 and res["error"]["code"] == -32001, f"Wrong pw expected -32001, got {st} {res}"
         ws2 = MinimalWSClient(ip, args.hostname, args.ca_cert, f"https://{args.hostname}", cookie=cookie)
         assert ws2.handshake_status == 101, f"ws2 upgrade failed: {ws2.handshake_status}"
+        ws2_res: dict[str, object] = {}
+
+        def _wait_ws2_close():
+            try:
+                # Keep answering server PING frames during the ~11 s 2x PBKDF2 password change.
+                ws2_res["code"] = ws2.wait_close(timeout=30.0)
+            except Exception as exc:
+                ws2_res["err"] = exc
+
+        ws2_thr = threading.Thread(target=_wait_ws2_close, daemon=True)
+        ws2_thr.start()
         pw2 = "E2E-New-Pass!2026#B"
         st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.password.change",
                                  {"currentPassword": pw1, "newPassword": pw2},
                                  "f7-2", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["changed"] is True, f"pw change failed: {st} {res}"
         assert "Max-Age=0" in hdrs.get("set-cookie", ""), f"Expected Max-Age=0 clear cookie: {hdrs}"
-        close2 = ws2.wait_close(timeout=5.0)
+        ws2_thr.join(timeout=15.0)
         ws2.close()
+        if "err" in ws2_res:
+            raise ws2_res["err"]  # type: ignore[misc]
+        close2 = ws2_res.get("code")
         assert close2 == 4401, f"Expected WSS Close 4401 on pw change, got {close2}"
         st_old, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f7-3", cookie=cookie, csrf=csrf)
         assert st_old == 401, f"Old cookie expected 401, got {st_old}"

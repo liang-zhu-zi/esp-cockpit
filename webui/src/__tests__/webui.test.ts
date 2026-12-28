@@ -8,7 +8,13 @@ import {
   RpcClientError,
   WsClient,
 } from '../rpc';
-import type { SchemaItem } from '../types';
+import type { AttributeSchema, SchemaItem } from '../types';
+import {
+  applyAcceptDeviceValue,
+  applyPrepareOverwrite,
+  applySubscribeSnapshotItem,
+  type AttrRuntimeState,
+} from '../state';
 import {
   chunkItems,
   isClusterSchemaValid,
@@ -206,5 +212,86 @@ describe('rpc client contracts', () => {
 
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+});
+
+describe('subscription snapshot & conflict state helpers', () => {
+  const attr: AttributeSchema = {
+    kind: 'attribute',
+    id: 'temp',
+    type: 'integer',
+    nullable: false,
+    access: ['read', 'write'],
+  };
+  const toDraft = (v: string | number | boolean | null) => (v === null ? null : String(v));
+  const initialDraft = () => '';
+
+  it('applies subscribe snapshot items without status and resets seq on reconnect', () => {
+    const prev: AttrRuntimeState = {
+      deviceValue: 20,
+      deviceVersion: 'v1',
+      hasDeviceValue: true,
+      lastSeq: '5',
+      draft: '20',
+      isDirty: false,
+      bgHint: undefined,
+      fieldError: null,
+      conflict: null,
+    };
+    const next = applySubscribeSnapshotItem(
+      prev,
+      {
+        path: { clusterId: '0/env', attributeId: 'temp' },
+        value: 24,
+        version: 'v2',
+        sequence: '0',
+      },
+      attr,
+      toDraft,
+    );
+    expect(next.deviceValue).toBe(24);
+    expect(next.deviceVersion).toBe('v2');
+    expect(next.lastSeq).toBe('0');
+    expect(next.draft).toBe('24');
+
+    const skipped = applySubscribeSnapshotItem(
+      next,
+      { path: { clusterId: '0/env', attributeId: 'temp' }, status: 'error', value: 99 },
+      attr,
+      toDraft,
+    );
+    expect(skipped.deviceValue).toBe(24);
+  });
+
+  it('clears stale remote values and bgHint on accept and overwrite conflict actions', () => {
+    const conflicted: AttrRuntimeState = {
+      deviceValue: 20,
+      deviceVersion: 'v1',
+      hasDeviceValue: true,
+      lastSeq: '3',
+      draft: '99',
+      isDirty: true,
+      bgHint: 21,
+      latestRemoteValue: 21,
+      latestRemoteVersion: 'v2',
+      fieldError: 'conflict',
+      conflict: { isWriteOnly: false, remoteValue: 25, remoteVersion: 'v3' },
+    };
+
+    const accepted = applyAcceptDeviceValue(conflicted, attr, toDraft, initialDraft);
+    expect(accepted.deviceValue).toBe(25);
+    expect(accepted.deviceVersion).toBe('v3');
+    expect(accepted.isDirty).toBe(false);
+    expect(accepted.bgHint).toBeUndefined();
+    expect(accepted.latestRemoteValue).toBeUndefined();
+    expect(accepted.latestRemoteVersion).toBeUndefined();
+
+    const overwritten = applyPrepareOverwrite(conflicted, 'v3');
+    expect(overwritten.deviceVersion).toBe('v3');
+    expect(overwritten.isDirty).toBe(true);
+    expect(overwritten.bgHint).toBeUndefined();
+    expect(overwritten.latestRemoteValue).toBeUndefined();
+    expect(overwritten.latestRemoteVersion).toBeUndefined();
+    expect(overwritten.conflict).toBeNull();
   });
 });

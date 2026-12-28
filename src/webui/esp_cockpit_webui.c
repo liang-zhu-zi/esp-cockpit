@@ -190,6 +190,25 @@ esp_err_t cockpit_webui_acquire_reader(
     return ESP_OK;
 }
 
+esp_err_t cockpit_webui_get_embedded_headers(
+    esp_cockpit_handle_t inst,
+    const char **out_etag,
+    const char **out_csp)
+{
+    if (inst == NULL || out_etag == NULL || out_csp == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cockpit_mutex_lock(&inst->state_lock);
+    if (!inst->webui_ctx.has_embedded_meta) {
+        cockpit_mutex_unlock(&inst->state_lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    *out_etag = inst->webui_ctx.embedded_etag;
+    *out_csp = inst->webui_ctx.embedded_csp;
+    cockpit_mutex_unlock(&inst->state_lock);
+    return ESP_OK;
+}
+
 void cockpit_webui_release_reader(esp_cockpit_handle_t inst, bool is_fs)
 {
     if (inst == NULL || !is_fs) {
@@ -358,9 +377,23 @@ esp_err_t esp_cockpit_frontend_install_commit(
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (rename(installer->tmp_path, installer->final_path) != 0) {
+    int ren_rc = rename(installer->tmp_path, installer->final_path);
+    if (ren_rc != 0) {
+        /* SPIFFS/FATFS fail rename() with EEXIST when final_path already exists. */
+        (void)remove(installer->final_path);
+        ren_rc = rename(installer->tmp_path, installer->final_path);
+    }
+    if (ren_rc != 0) {
         cockpit_mutex_lock(&inst->state_lock);
         inst->webui_ctx.pending_swap = false;
+        if (inst->webui_ctx.is_fs_bundle && inst->webui_ctx.has_embedded_meta) {
+            inst->webui_ctx.is_fs_bundle = false;
+            inst->webui_ctx.fs_version = 0u;
+            inst->webui_ctx.active = true;
+            inst->webui_ctx.active_meta = inst->webui_ctx.embedded_meta;
+            memcpy(inst->webui_ctx.active_etag, inst->webui_ctx.embedded_etag, sizeof(inst->webui_ctx.active_etag));
+            memcpy(inst->webui_ctx.active_csp, inst->webui_ctx.embedded_csp, sizeof(inst->webui_ctx.active_csp));
+        }
         cockpit_mutex_unlock(&inst->state_lock);
         installer_cleanup(installer, true);
         return ESP_FAIL;

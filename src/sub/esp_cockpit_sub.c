@@ -68,6 +68,7 @@ static void deactivate_sub_locked(cockpit_sub_ctx_t *sc, uint32_t slot_idx)
     s->conn_slot = 0u;
     s->conn_gen = 0u;
     s->member_count = 0u;
+    s->emit_attr_cursor = 0u;
     s->next_send_allowed_us = 0;
     s->pending_bytes = 0u;
     if (sc->bitmap_bytes > 0u) {
@@ -359,6 +360,7 @@ void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst)
         memset(sc->change_seq, 0, sc->attr_count * sizeof(uint64_t));
     }
     sc->refresh_cursor = 0u;
+    sc->emit_sub_cursor = 0u;
     sc->inst_pending_bytes = 0u;
     inst->refresh_fault.faulted = false;
     inst->refresh_fault.reason = ESP_COCKPIT_REFRESH_FAULT_NONE;
@@ -605,6 +607,7 @@ esp_err_t cockpit_sub_handle_subscribe(
     sub->conn_slot = conn_slot;
     sub->conn_gen = conn_gen;
     sub->member_count = path_count;
+    sub->emit_attr_cursor = 0u;
     sub->next_send_allowed_us = 0;
     sub->pending_bytes = 0u;
     memset(sub->member_paths, 0, sc->bitmap_bytes);
@@ -932,36 +935,44 @@ bool cockpit_sub_step_refresh(
     uint64_t due_seq = 0u;
     int64_t earliest_wait_us = 100000LL;
 
-    for (uint32_t i = 0u; i < sc->max_subs; i++) {
-        cockpit_sub_entry_t *s = &sc->subs[i];
-        if (!s->active || s->provisional) {
-            continue;
-        }
-        int first_pending = -1;
-        for (size_t a = 0u; a < sc->attr_count; a++) {
-            if (bm_get(s->pending_paths, a)) {
-                first_pending = (int)a;
-                break;
+    if (sc->max_subs > 0u && sc->attr_count > 0u) {
+        const uint32_t sub_start = sc->emit_sub_cursor % sc->max_subs;
+        for (uint32_t off = 0u; off < sc->max_subs; off++) {
+            const uint32_t i = (sub_start + off) % sc->max_subs;
+            cockpit_sub_entry_t *s = &sc->subs[i];
+            if (!s->active || s->provisional) {
+                continue;
             }
-        }
-        if (first_pending < 0) {
-            continue;
-        }
-        if (now_us >= s->next_send_allowed_us) {
-            due_sub = (int)i;
-            due_attr = first_pending;
-            due_sub_gen = s->sub_gen;
-            due_conn_slot = s->conn_slot;
-            due_conn_gen = s->conn_gen;
-            due_seq = sc->change_seq[first_pending];
-            bm_clear(s->pending_paths, (size_t)first_pending);
-            s->last_sent_seq[first_pending] = due_seq;
-            s->next_send_allowed_us = now_us + min_interval_us;
-            break;
-        } else {
-            const int64_t rem = s->next_send_allowed_us - now_us;
-            if (rem > 0 && rem < earliest_wait_us) {
-                earliest_wait_us = rem;
+            int first_pending = -1;
+            const size_t attr_start = s->emit_attr_cursor % sc->attr_count;
+            for (size_t aoff = 0u; aoff < sc->attr_count; aoff++) {
+                const size_t a = (attr_start + aoff) % sc->attr_count;
+                if (bm_get(s->pending_paths, a)) {
+                    first_pending = (int)a;
+                    break;
+                }
+            }
+            if (first_pending < 0) {
+                continue;
+            }
+            if (now_us >= s->next_send_allowed_us) {
+                due_sub = (int)i;
+                due_attr = first_pending;
+                due_sub_gen = s->sub_gen;
+                due_conn_slot = s->conn_slot;
+                due_conn_gen = s->conn_gen;
+                due_seq = sc->change_seq[first_pending];
+                bm_clear(s->pending_paths, (size_t)first_pending);
+                s->last_sent_seq[first_pending] = due_seq;
+                s->emit_attr_cursor = ((size_t)first_pending + 1u) % sc->attr_count;
+                sc->emit_sub_cursor = (i + 1u) % sc->max_subs;
+                s->next_send_allowed_us = now_us + min_interval_us;
+                break;
+            } else {
+                const int64_t rem = s->next_send_allowed_us - now_us;
+                if (rem > 0 && rem < earliest_wait_us) {
+                    earliest_wait_us = rem;
+                }
             }
         }
     }

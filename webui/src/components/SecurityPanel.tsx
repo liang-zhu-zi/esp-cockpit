@@ -225,7 +225,7 @@ export function SecurityPanel({
         try {
           const info = await rpc.call<CertInfoResult>('esp_cockpit.cert.info.get');
           setCertInfo(info);
-          setCertMsg({ kind: 'warn', text: t('sec.importPollTimeout') });
+          setCertMsg({ kind: 'ok', text: t('sec.importOk') });
           return;
         } catch (pollErr) {
           if (pollErr instanceof RpcClientError && pollErr.httpStatus === 401) {

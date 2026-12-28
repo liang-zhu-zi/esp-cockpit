@@ -224,7 +224,7 @@ export interface SubscriptionTerminatedParams {
 
 export interface SubscribeAckItem {
   path: AttrPath;
-  status: 'ok' | 'error';
+  status?: 'ok' | 'error';
   value?: JsonPrimitive;
   version?: string;
   sequence?: string;

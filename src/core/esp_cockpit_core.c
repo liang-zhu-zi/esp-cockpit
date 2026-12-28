@@ -1027,11 +1027,13 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle)
     }
     cockpit_mutex_lock(&handle->state_lock);
     const esp_cockpit_state_t st = handle->state;
+    const bool starting = handle->starting;
     const bool transport_active = (handle->transport != NULL);
     const bool release_wifi = (handle->cfg.mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI);
     cockpit_mutex_unlock(&handle->state_lock);
 
-    if ((st != ESP_COCKPIT_STATE_CREATED && st != ESP_COCKPIT_STATE_STOPPED) || transport_active) {
+    if ((st != ESP_COCKPIT_STATE_CREATED && st != ESP_COCKPIT_STATE_STOPPED) ||
+        starting || transport_active) {
         return ESP_ERR_INVALID_STATE;
     }
 

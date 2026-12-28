@@ -502,6 +502,54 @@ static void test_rate_limited_burst_trailing_flush(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
 }
 
+static void test_step2_round_robin_fairness(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    char *rjson = NULL;
+    size_t rlen = 0u;
+    const char *cids[1] = { "0/env" };
+    const char *aids[1] = { "temp" };
+    uint32_t slot0 = 0u, slot1 = 0u;
+    uint64_t gen0 = 0u, gen1 = 0u;
+
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r1", cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot0, &gen0));
+    cockpit_free(rjson);
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r2", cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot1, &gen1));
+    cockpit_free(rjson);
+    TEST_ASSERT_EQUAL_UINT32(0u, slot0);
+    TEST_ASSERT_EQUAL_UINT32(1u, slot1);
+
+    char id0[48], id1[48];
+    (void)snprintf(id0, sizeof(id0), "\"subscriptionId\":\"%u-%llu\"", (unsigned)slot0, (unsigned long long)gen0);
+    (void)snprintf(id1, sizeof(id1), "\"subscriptionId\":\"%u-%llu\"", (unsigned)slot1, (unsigned long long)gen1);
+
+    emit_capture_t cap;
+    memset(&cap, 0, sizeof(cap));
+    uint32_t wait_ms = 0u;
+
+    /* At t=1.0 s both subs become pending; sub 0 emits first and cursor advances to sub 1. */
+    s_temp = 31;
+    s_temp_ver = "v2";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(1, cap.count);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, id0));
+
+    /* At t=1.5 s both sub 0 and sub 1 are eligible again; round-robin must serve sub 1. */
+    s_temp = 32;
+    s_temp_ver = "v3";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0/env", 5u, "temp", 4u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1500000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(2, cap.count);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, id1));
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -510,5 +558,6 @@ int main(void)
     RUN_TEST(test_fi01_snapshot_race_barrier_preserves_other_subscriber);
     RUN_TEST(test_fi02_provisional_budget_and_p01_sub_gen_accounting);
     RUN_TEST(test_rate_limited_burst_trailing_flush);
+    RUN_TEST(test_step2_round_robin_fairness);
     return UNITY_END();
 }

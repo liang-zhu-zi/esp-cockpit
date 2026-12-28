@@ -1,6 +1,10 @@
-version: "1.0.0"
+version: "1.0.1"
 description: "ESP-Cockpit: Local Web Portal component for ESP-IDF (JSON-RPC 2.0 over HTTPS/WSS)"
 license: "Apache-2.0"
+url: "https://github.com/liang-zhu-zi/esp-cockpit"
+repository: "https://github.com/liang-zhu-zi/esp-cockpit.git"
+issues: "https://github.com/liang-zhu-zi/esp-cockpit/issues"
+documentation: "https://github.com/liang-zhu-zi/esp-cockpit/blob/main/README.md"
 targets:
   - esp32s31
 dependencies:
@@ -12,8 +16,12 @@ dependencies:
     version: "^1.3.1"
 files:
   exclude:
+    - "AGENTS.md"
+    - ".gitignore"
+    - "src/core/esp_cockpit_fi.c"
     - "webui/node_modules/**/*"
     - "webui/dist/**/*"
+    - "webui/src/__tests__/**/*"
     - "ref/**/*"
     - "test_apps/**/*"
     - "test/**/*"
@@ -21,7 +29,8 @@ files:
     - "**/build*/**/*"
     - "**/managed_components/**/*"
     - "**/dependencies.lock"
-    - "**/sdkconfig*"
+    - "**/sdkconfig"
+    - "**/sdkconfig.old"
     - "**/.cache/**/*"
     - ".clangd"
     - "docs/evidence/**/*"
