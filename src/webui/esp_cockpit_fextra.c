@@ -12,6 +12,7 @@
 #define GZIP_FLG_FEXTRA      (1u << 2)
 #define GZIP_FLG_FNAME       (1u << 3)
 #define GZIP_FLG_FCOMMENT    (1u << 4)
+#define GZIP_FLG_RESERVED    0xE0u
 #define STREAM_CHUNK_BYTES   4096u
 
 static void *bundle_zalloc(void *opaque, uInt items, uInt size)
@@ -119,6 +120,10 @@ esp_err_t cockpit_webui_validate_stream(
         goto cleanup;
     }
     const uint8_t flg = hdr[3];
+    if ((flg & GZIP_FLG_RESERVED) != 0u) {
+        result = ESP_ERR_INVALID_ARG;
+        goto cleanup;
+    }
     if ((flg & GZIP_FLG_FEXTRA) == 0u) {
         result = ESP_ERR_NOT_FOUND;
         goto cleanup;

@@ -111,7 +111,7 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
             </div>
             {(op.state === 'queued' || op.state === 'running') && (
               op.progress && op.progress.total > 0 ? (
-                <progress value={op.progress.completed} max={op.progress.total} />
+                <progress value={op.progress.completed} max={op.progress.total} aria-label={op.label} />
               ) : (
                 <span class="spinner" aria-hidden="true" />
               )

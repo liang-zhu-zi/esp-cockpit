@@ -78,6 +78,12 @@ esp_err_t cockpit_pki_generate_csr(
 /* Validate candidate certificate chain against ca_bundle_pem, device_hostname DNS SAN,
  * non-CA leaf, explicit ServerAuth EKU, pending key match, and not_after > not_before.
  * Atomically promotes into NVS A/B slots and records cert_rotated audit event. */
+esp_err_t cockpit_pki_import_certificate_ex(
+    esp_cockpit_handle_t inst,
+    const uint8_t *cert_pem,
+    size_t cert_pem_len,
+    bool authenticated_admin);
+
 esp_err_t cockpit_pki_import_certificate(
     esp_cockpit_handle_t inst,
     const uint8_t *cert_pem,

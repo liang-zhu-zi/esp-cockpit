@@ -34,6 +34,7 @@ esp_err_t esp_cockpit_transport_init_stub(void)
 #include "security/esp_cockpit_pki.h"
 #include "security/esp_cockpit_store_nvs.h"
 #include "transport/esp_cockpit_recovery_html.h"
+#include "transport/esp_cockpit_transport_logic.h"
 #if CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
 #include "esp_wifi.h"
 #endif
@@ -41,7 +42,6 @@ esp_err_t esp_cockpit_transport_init_stub(void)
 static const char *TAG = "esp_cockpit_tp";
 
 #define OUTBOUND_DRAIN_BUDGET   8u
-#define COCKPIT_WS_MAX_INFLIGHT_IDS 16u
 #define REC_AP_IF_KEY           "esp_cockpit_rec_ap"
 #define REC_AP_IP_STR           "192.168.4.1"
 #define WEB_STOP_BIT            BIT0
@@ -108,23 +108,7 @@ typedef enum {
     KDF_JOB_PW_CHANGE = 3,
 } kdf_job_kind_t;
 
-typedef struct {
-    bool active;
-    bool is_ws;
-    bool ws_closing;
-    int fd;
-    uint64_t conn_gen;
-    char session_id_hex[COCKPIT_SESSION_HEX_LEN + 1u];
-    uint16_t pending_close_code;
-    bool pending_ping;
-    bool awaiting_pong;
-    int64_t ping_sent_us;
-    int64_t last_pong_us;
-    bool ws_reasm_active;
-    uint8_t *ws_reasm_buf;
-    size_t ws_reasm_len;
-    char *inflight_ids[COCKPIT_WS_MAX_INFLIGHT_IDS]; /* Protected by L6 rpc_queue_lock */
-} tp_conn_t;
+typedef cockpit_ws_conn_state_t tp_conn_t;
 
 typedef struct {
     bool is_ws;
@@ -302,163 +286,13 @@ bool cockpit_transport_is_internal_task(esp_cockpit_handle_t inst)
     return match;
 }
 
-static const char *http_status_str(uint16_t code)
+static void free_zeroized_buf(char *p, size_t len)
 {
-    switch (code) {
-    case 200u: return "200 OK";
-    case 400u: return "400 Bad Request";
-    case 401u: return "401 Unauthorized";
-    case 403u: return "403 Forbidden";
-    case 405u: return "405 Method Not Allowed";
-    case 413u: return "413 Content Too Large";
-    case 415u: return "415 Unsupported Media Type";
-    case 429u: return "429 Too Many Requests";
-    case 503u: return "503 Service Unavailable";
-    default:   return "500 Internal Server Error";
-    }
-}
-
-static char *kdf_build_json_result(const char *req_id, cJSON *result_obj, size_t *out_len)
-{
-    if (out_len != NULL) {
-        *out_len = 0u;
-    }
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) {
-        cJSON_Delete(result_obj);
-        return NULL;
-    }
-    cJSON_AddStringToObject(root, "jsonrpc", "2.0");
-    if (req_id != NULL) {
-        cJSON_AddStringToObject(root, "id", req_id);
-    } else {
-        cJSON_AddNullToObject(root, "id");
-    }
-    cJSON_AddItemToObject(root, "result", result_obj);
-    char *printed = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (printed == NULL) {
-        return NULL;
-    }
-    const size_t len = strlen(printed);
-    char *buf = (char *)cockpit_memdup(printed, len + 1u);
-    cJSON_free(printed);
-    if (buf != NULL && out_len != NULL) {
-        *out_len = len;
-    }
-    return buf;
-}
-
-static char *kdf_build_json_error(const char *req_id, int32_t code, const char *message, size_t *out_len)
-{
-    if (out_len != NULL) {
-        *out_len = 0u;
-    }
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) {
-        return NULL;
-    }
-    cJSON_AddStringToObject(root, "jsonrpc", "2.0");
-    if (req_id != NULL) {
-        cJSON_AddStringToObject(root, "id", req_id);
-    } else {
-        cJSON_AddNullToObject(root, "id");
-    }
-    cJSON *err = cJSON_AddObjectToObject(root, "error");
-    if (err == NULL) {
-        cJSON_Delete(root);
-        return NULL;
-    }
-    cJSON_AddNumberToObject(err, "code", (double)code);
-    cJSON_AddStringToObject(err, "message", (message != NULL) ? message : "error");
-    char *printed = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (printed == NULL) {
-        return NULL;
-    }
-    const size_t len = strlen(printed);
-    char *buf = (char *)cockpit_memdup(printed, len + 1u);
-    cJSON_free(printed);
-    if (buf != NULL && out_len != NULL) {
-        *out_len = len;
-    }
-    return buf;
-}
-
-static bool json_depth_within_limit(const char *buf, size_t len, uint32_t max_depth)
-{
-    uint32_t depth = 0u;
-    bool in_str = false;
-    bool esc = false;
-    for (size_t i = 0u; i < len; i++) {
-        const char ch = buf[i];
-        if (in_str) {
-            if (esc) {
-                esc = false;
-            } else if (ch == '\\') {
-                esc = true;
-            } else if (ch == '"') {
-                in_str = false;
-            }
-            continue;
+    if (p != NULL) {
+        if (len > 0u) {
+            cockpit_zeroize(p, len);
         }
-        if (ch == '"') {
-            in_str = true;
-        } else if (ch == '{' || ch == '[') {
-            depth++;
-            if (depth > max_depth) {
-                return false;
-            }
-        } else if (ch == '}' || ch == ']') {
-            if (depth > 0u) {
-                depth--;
-            }
-        }
-    }
-    return true;
-}
-
-static char *extract_json_id_light(const char *body, size_t len)
-{
-    if (body == NULL || len == 0u || !json_depth_within_limit(body, len, COCKPIT_JSON_MAX_DEPTH)) {
-        return NULL;
-    }
-    cJSON *root = cJSON_ParseWithLength(body, len);
-    if (root == NULL || !cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        return NULL;
-    }
-    char *out = NULL;
-    const cJSON *id_n = cJSON_GetObjectItemCaseSensitive(root, "id");
-    if (cJSON_IsString(id_n) && id_n->valuestring != NULL && id_n->valuestring[0] != '\0') {
-        out = (char *)cockpit_memdup(id_n->valuestring, strlen(id_n->valuestring) + 1u);
-    }
-    cJSON_Delete(root);
-    return out;
-}
-
-static void ws_remove_inflight_id_locked(tp_conn_t *conn, const char *req_id)
-{
-    if (conn == NULL || req_id == NULL) {
-        return;
-    }
-    for (size_t i = 0u; i < COCKPIT_WS_MAX_INFLIGHT_IDS; i++) {
-        if (conn->inflight_ids[i] != NULL && strcmp(conn->inflight_ids[i], req_id) == 0) {
-            cockpit_free(conn->inflight_ids[i]);
-            conn->inflight_ids[i] = NULL;
-            return;
-        }
-    }
-}
-
-static void ws_clear_all_inflight_ids_locked(tp_conn_t *conn)
-{
-    if (conn == NULL) {
-        return;
-    }
-    for (size_t i = 0u; i < COCKPIT_WS_MAX_INFLIGHT_IDS; i++) {
-        cockpit_free(conn->inflight_ids[i]);
-        conn->inflight_ids[i] = NULL;
+        cockpit_free(p);
     }
 }
 
@@ -532,7 +366,7 @@ static bool enqueue_outbound_msg(esp_cockpit_handle_t inst, const tp_outbound_ms
     cockpit_mutex_lock(&inst->state_lock);
     const bool draining = tp->draining;
     cockpit_mutex_unlock(&inst->state_lock);
-    if (draining && !is_notify && msg->httpd_req != NULL) {
+    if (!cockpit_tp_can_enqueue_outbound(draining, is_notify, msg->httpd_req != NULL)) {
         /* Callers retain ownership of msg->payload and msg->httpd_req whenever false is returned. */
         return false;
     }
@@ -629,28 +463,8 @@ static void outbound_drain_cb(void *arg)
         uint16_t close_code = 0u;
         bool do_ping = false;
         cockpit_mutex_lock(&inst->session_lock);
-        for (uint32_t i = 0u; i < tp->max_conns; i++) {
-            tp_conn_t *c = &tp->conns[i];
-            if (!c->active || !c->is_ws) {
-                continue;
-            }
-            if (c->pending_close_code != 0u) {
-                ctrl_fd = c->fd;
-                close_code = c->pending_close_code;
-                c->pending_close_code = 0u;
-                c->ws_closing = true;
-                break;
-            }
-            if (c->pending_ping && !c->ws_closing) {
-                ctrl_fd = c->fd;
-                do_ping = true;
-                c->pending_ping = false;
-                /* Measure pong timeout from actual send time, not the prior pong timestamp. */
-                c->awaiting_pong = true;
-                c->ping_sent_us = cockpit_time_us();
-                break;
-            }
-        }
+        (void)cockpit_tp_pop_next_ctrl_frame(
+            tp->conns, tp->max_conns, cockpit_time_us(), &ctrl_fd, &close_code, &do_ping);
         cockpit_mutex_unlock(&inst->session_lock);
 
         if (ctrl_fd >= 0) {
@@ -716,7 +530,7 @@ static void outbound_drain_cb(void *arg)
                     inst, msg.sub_slot, msg.sub_gen, msg.conn_slot, msg.conn_gen, msg.payload_len);
             }
         } else if (msg.httpd_req != NULL) {
-            (void)httpd_resp_set_status(msg.httpd_req, http_status_str(msg.http_status));
+            (void)httpd_resp_set_status(msg.httpd_req, cockpit_tp_http_status_str(msg.http_status));
             (void)httpd_resp_set_type(msg.httpd_req, "application/json");
             (void)httpd_resp_set_hdr(msg.httpd_req, "Cache-Control", "no-store");
             set_security_headers_https(msg.httpd_req, inst->cfg.http.https_port);
@@ -737,21 +551,17 @@ static void outbound_drain_cb(void *arg)
         if (msg.trigger_tls_reload) {
             cockpit_transport_notify_reload_tls_owned(inst);
         }
-        cockpit_free(msg.payload);
+        if (msg.set_cookie[0] != '\0') {
+            cockpit_zeroize(msg.set_cookie, sizeof(msg.set_cookie));
+        }
+        free_zeroized_buf(msg.payload, msg.payload_len);
         sent++;
     }
 
     /* P0-2: exit re-check strictly under L3 -> L6 to prevent AB-BA deadlock or lost wakeup. */
     bool reschedule = false;
     cockpit_mutex_lock(&inst->session_lock);
-    bool has_ctrl = false;
-    for (uint32_t i = 0u; i < tp->max_conns; i++) {
-        if (tp->conns[i].active && tp->conns[i].is_ws &&
-            (tp->conns[i].pending_close_code != 0u || tp->conns[i].pending_ping)) {
-            has_ctrl = true;
-            break;
-        }
-    }
+    const bool has_ctrl = cockpit_tp_has_pending_ctrl(tp->conns, tp->max_conns);
     cockpit_mutex_lock(&inst->rpc_queue_lock);
     const bool queues_empty = (uxQueueMessagesWaiting(tp->outbound_resp_queue) == 0u &&
                                uxQueueMessagesWaiting(tp->outbound_notify_queue) == 0u);
@@ -826,10 +636,10 @@ static void cockpit_https_close_fn(httpd_handle_t hd, int sockfd)
             conn_slot = i;
             conn_gen = tp->conns[i].conn_gen;
             was_ws = tp->conns[i].is_ws;
-            reasm = tp->conns[i].ws_reasm_buf;
-            tp->conns[i].ws_reasm_buf = NULL;
-            tp->conns[i].ws_reasm_len = 0u;
-            tp->conns[i].ws_reasm_active = false;
+            reasm = tp->conns[i].reasm.buf;
+            tp->conns[i].reasm.buf = NULL;
+            tp->conns[i].reasm.len = 0u;
+            tp->conns[i].reasm.active = false;
             tp->conns[i].active = false;
             tp->conns[i].conn_gen = 0u;
             break;
@@ -853,7 +663,7 @@ static void cockpit_https_close_fn(httpd_handle_t hd, int sockfd)
     if (conn_gen != 0u) {
         cockpit_mutex_lock(&inst->rpc_queue_lock);
         if (conn_slot < tp->max_conns) {
-            ws_clear_all_inflight_ids_locked(&tp->conns[conn_slot]);
+            cockpit_tp_inflight_clear(tp->conns[conn_slot].inflight_ids);
         }
         const UBaseType_t n_rpc = uxQueueMessagesWaiting(tp->rpc_queue);
         for (UBaseType_t i = 0u; i < n_rpc; i++) {
@@ -869,7 +679,7 @@ static void cockpit_https_close_fn(httpd_handle_t hd, int sockfd)
                     (void)xQueueSend(tp->req_reclaim_queue, &job.httpd_req, 0);
                 }
                 cockpit_free(job.ws_inflight_id);
-                cockpit_free(job.body);
+                free_zeroized_buf(job.body, job.body_len);
             } else {
                 (void)xQueueSend(tp->rpc_queue, &job, 0);
             }
@@ -1060,7 +870,7 @@ static esp_err_t rpc_post_handler(httpd_req_t *req)
     while (got < req->content_len) {
         const int r = httpd_req_recv(req, body + got, req->content_len - got);
         if (r <= 0) {
-            cockpit_free(body);
+            free_zeroized_buf(body, got);
             send_early_reject_and_close(req, "400 Bad Request", "");
             return ESP_FAIL;
         }
@@ -1087,7 +897,7 @@ static esp_err_t rpc_post_handler(httpd_req_t *req)
     }
     cockpit_mutex_unlock(&inst->rpc_queue_lock);
     if (!room) {
-        cockpit_free(body);
+        free_zeroized_buf(body, got);
         send_early_reject_and_close(req, "503 Service Unavailable", "");
         return ESP_FAIL;
     }
@@ -1099,7 +909,7 @@ static esp_err_t rpc_post_handler(httpd_req_t *req)
             tp->rpc_queued_bytes -= got;
         }
         cockpit_mutex_unlock(&inst->rpc_queue_lock);
-        cockpit_free(body);
+        free_zeroized_buf(body, got);
         send_early_reject_and_close(req, "503 Service Unavailable", "");
         return ESP_FAIL;
     }
@@ -1134,7 +944,7 @@ static esp_err_t rpc_post_handler(httpd_req_t *req)
     }
     cockpit_mutex_unlock(&inst->rpc_queue_lock);
     if (sent != pdTRUE) {
-        cockpit_free(body);
+        free_zeroized_buf(body, got);
         send_early_reject_and_close(async_req, "503 Service Unavailable", "");
         (void)xQueueSend(tp->req_reclaim_queue, &async_req, 0);
         return ESP_OK;
@@ -1304,8 +1114,8 @@ static esp_err_t ws_frame_handler(httpd_req_t *req)
         if (tp->conns[i].active && tp->conns[i].fd == fd && !tp->conns[i].ws_closing) {
             conn_slot = i;
             conn_gen = tp->conns[i].conn_gen;
-            reasm_active = tp->conns[i].ws_reasm_active;
-            reasm_len = tp->conns[i].ws_reasm_len;
+            reasm_active = tp->conns[i].reasm.active;
+            reasm_len = tp->conns[i].reasm.len;
             memcpy(session_hex, tp->conns[i].session_id_hex, sizeof(session_hex));
             has_session = cockpit_session_validate(
                 &inst->session_mgr, session_hex, COCKPIT_SESSION_HEX_LEN, false, cockpit_time_us(), csrf_hex);
@@ -1322,94 +1132,59 @@ static esp_err_t ws_frame_handler(httpd_req_t *req)
     /* RFC 6455 fragmentation handling (TEXT start + CONT continuation). */
     char *buf = NULL;
     size_t msg_len = 0u;
-    if (frame.type == HTTPD_WS_TYPE_TEXT) {
-        if (reasm_active) {
-            send_ws_close_and_shutdown(req->handle, fd, 1002u);
-            return ESP_OK;
-        }
-        if (frame.len > inst->cfg.limits.max_request_bytes) {
-            send_ws_close_and_shutdown(req->handle, fd, 1009u);
-            return ESP_OK;
-        }
-        buf = (char *)cockpit_alloc_psram_preferred(frame.len + 1u);
-        if (buf == NULL) {
-            return ESP_ERR_NO_MEM;
-        }
-        frame.payload = (uint8_t *)buf;
-        if (frame.len > 0u && httpd_ws_recv_frame(req, &frame, frame.len) != ESP_OK) {
-            cockpit_free(buf);
-            return ESP_FAIL;
-        }
-        buf[frame.len] = '\0';
-        msg_len = frame.len;
-        if (!frame.final) {
-            cockpit_mutex_lock(&inst->session_lock);
-            if (tp->conns[conn_slot].active && tp->conns[conn_slot].conn_gen == conn_gen) {
-                tp->conns[conn_slot].ws_reasm_buf = (uint8_t *)buf;
-                tp->conns[conn_slot].ws_reasm_len = msg_len;
-                tp->conns[conn_slot].ws_reasm_active = true;
-                buf = NULL;
-            }
-            cockpit_mutex_unlock(&inst->session_lock);
-            cockpit_free(buf);
-            return ESP_OK;
-        }
-    } else if (frame.type == HTTPD_WS_TYPE_CONTINUE) {
-        if (!reasm_active) {
+    if (frame.type == HTTPD_WS_TYPE_TEXT || frame.type == HTTPD_WS_TYPE_CONTINUE) {
+        const bool is_text = (frame.type == HTTPD_WS_TYPE_TEXT);
+        const bool is_cont = (frame.type == HTTPD_WS_TYPE_CONTINUE);
+        if ((is_text && reasm_active) || (is_cont && !reasm_active)) {
             send_ws_close_and_shutdown(req->handle, fd, 1002u);
             return ESP_OK;
         }
         if (frame.len > inst->cfg.limits.max_request_bytes ||
-            reasm_len + frame.len > inst->cfg.limits.max_request_bytes) {
+            (is_cont && reasm_len > inst->cfg.limits.max_request_bytes - frame.len)) {
             send_ws_close_and_shutdown(req->handle, fd, 1009u);
             return ESP_OK;
         }
-        uint8_t *chunk = NULL;
+        uint8_t *raw = NULL;
         if (frame.len > 0u) {
-            chunk = (uint8_t *)cockpit_alloc_psram_preferred(frame.len);
-            if (chunk == NULL) {
+            raw = (uint8_t *)cockpit_alloc_psram_preferred(frame.len);
+            if (raw == NULL) {
                 return ESP_ERR_NO_MEM;
             }
-            frame.payload = chunk;
+            frame.payload = raw;
             if (httpd_ws_recv_frame(req, &frame, frame.len) != ESP_OK) {
-                cockpit_free(chunk);
+                cockpit_free(raw);
                 return ESP_FAIL;
             }
         }
-        bool still_valid = false;
+        uint16_t close_code = 0u;
+        esp_err_t rerr = ESP_ERR_INVALID_STATE;
         cockpit_mutex_lock(&inst->session_lock);
-        if (tp->conns[conn_slot].active && tp->conns[conn_slot].conn_gen == conn_gen &&
-            tp->conns[conn_slot].ws_reasm_active) {
-            const size_t new_len = tp->conns[conn_slot].ws_reasm_len + frame.len;
-            uint8_t *merged = (uint8_t *)cockpit_alloc_psram_preferred(new_len + 1u);
-            if (merged == NULL) {
-                cockpit_mutex_unlock(&inst->session_lock);
-                cockpit_free(chunk);
-                return ESP_ERR_NO_MEM;
-            }
-            if (tp->conns[conn_slot].ws_reasm_len > 0u && tp->conns[conn_slot].ws_reasm_buf != NULL) {
-                memcpy(merged, tp->conns[conn_slot].ws_reasm_buf, tp->conns[conn_slot].ws_reasm_len);
-            }
-            if (frame.len > 0u) {
-                memcpy(merged + tp->conns[conn_slot].ws_reasm_len, chunk, frame.len);
-            }
-            merged[new_len] = '\0';
-            cockpit_free(tp->conns[conn_slot].ws_reasm_buf);
-            if (frame.final) {
-                tp->conns[conn_slot].ws_reasm_buf = NULL;
-                tp->conns[conn_slot].ws_reasm_len = 0u;
-                tp->conns[conn_slot].ws_reasm_active = false;
-                buf = (char *)merged;
-                msg_len = new_len;
-            } else {
-                tp->conns[conn_slot].ws_reasm_buf = merged;
-                tp->conns[conn_slot].ws_reasm_len = new_len;
-            }
-            still_valid = true;
+        if (tp->conns[conn_slot].active && tp->conns[conn_slot].conn_gen == conn_gen) {
+            rerr = cockpit_ws_reasm_feed(
+                &tp->conns[conn_slot].reasm,
+                is_text,
+                is_cont,
+                frame.final,
+                raw,
+                frame.len,
+                inst->cfg.limits.max_request_bytes,
+                &buf,
+                &msg_len,
+                &close_code);
         }
         cockpit_mutex_unlock(&inst->session_lock);
-        cockpit_free(chunk);
-        if (!still_valid || !frame.final) {
+        if (raw != NULL) {
+            cockpit_zeroize(raw, frame.len);
+            cockpit_free(raw);
+        }
+        if (rerr != ESP_OK) {
+            if (close_code != 0u) {
+                send_ws_close_and_shutdown(req->handle, fd, close_code);
+                return ESP_OK;
+            }
+            return rerr;
+        }
+        if (buf == NULL) {
             return ESP_OK;
         }
     } else {
@@ -1417,29 +1192,21 @@ static esp_err_t ws_frame_handler(httpd_req_t *req)
         return ESP_OK;
     }
 
-    char *inflight_id = extract_json_id_light(buf, msg_len);
+    char *inflight_id = cockpit_tp_extract_json_id_light(buf, msg_len);
     bool dup_id = false;
     bool queue_ok = false;
     bool id_slots_full = false;
     cockpit_mutex_lock(&inst->rpc_queue_lock);
     if (inflight_id != NULL) {
-        int free_idx = -1;
-        for (size_t i = 0u; i < COCKPIT_WS_MAX_INFLIGHT_IDS; i++) {
-            char *existing = tp->conns[conn_slot].inflight_ids[i];
-            if (existing != NULL) {
-                if (strcmp(existing, inflight_id) == 0) {
-                    dup_id = true;
-                    break;
-                }
-            } else if (free_idx < 0) {
-                free_idx = (int)i;
-            }
-        }
-        if (!dup_id && free_idx < 0) {
+        bool added = false;
+        if (cockpit_tp_inflight_add(tp->conns[conn_slot].inflight_ids, inflight_id, &dup_id)) {
+            added = true;
+        } else if (!dup_id) {
             id_slots_full = true;
-        } else if (!dup_id &&
-                   tp->rpc_queued_bytes + msg_len <= inst->cfg.limits.max_queued_parameter_bytes &&
-                   uxQueueSpacesAvailable(tp->rpc_queue) > 0u) {
+        }
+        if (added &&
+            tp->rpc_queued_bytes + msg_len <= inst->cfg.limits.max_queued_parameter_bytes &&
+            uxQueueSpacesAvailable(tp->rpc_queue) > 0u) {
             tp_rpc_job_t job = {
                 .is_ws = true,
                 .fd = fd,
@@ -1455,13 +1222,12 @@ static esp_err_t ws_frame_handler(httpd_req_t *req)
             memcpy(job.session_id_hex, session_hex, sizeof(session_hex));
             memcpy(job.session_csrf_hex, csrf_hex, sizeof(csrf_hex));
             if (xQueueSend(tp->rpc_queue, &job, 0) == pdTRUE) {
-                char *stored = (char *)cockpit_memdup(inflight_id, strlen(inflight_id) + 1u);
-                if (stored != NULL) {
-                    tp->conns[conn_slot].inflight_ids[free_idx] = stored;
-                }
                 tp->rpc_queued_bytes += msg_len;
                 queue_ok = true;
             }
+        }
+        if (added && !queue_ok) {
+            cockpit_tp_inflight_remove(tp->conns[conn_slot].inflight_ids, inflight_id);
         }
     } else if (tp->rpc_queued_bytes + msg_len <= inst->cfg.limits.max_queued_parameter_bytes &&
                uxQueueSpacesAvailable(tp->rpc_queue) > 0u) {
@@ -1488,16 +1254,16 @@ static esp_err_t ws_frame_handler(httpd_req_t *req)
 
     if (dup_id) {
         cockpit_free(inflight_id);
-        cockpit_free(buf);
+        free_zeroized_buf(buf, msg_len);
         send_ws_close_and_shutdown(req->handle, fd, 1002u);
         return ESP_OK;
     }
     if (!queue_ok) {
         (void)id_slots_full;
         size_t elen = 0u;
-        char *ejson = kdf_build_json_error(inflight_id, -32006, "busy", &elen);
+        char *ejson = cockpit_tp_build_json_error(inflight_id, -32006, "busy", &elen);
         cockpit_free(inflight_id);
-        cockpit_free(buf);
+        free_zeroized_buf(buf, msg_len);
         if (ejson != NULL) {
             tp_outbound_msg_t emsg;
             memset(&emsg, 0, sizeof(emsg));
@@ -1713,21 +1479,21 @@ static void kdf_worker_task(void *arg)
                     cJSON *res_obj = cJSON_CreateObject();
                     if (res_obj != NULL) {
                         cJSON_AddStringToObject(res_obj, "csrfToken", csrf);
-                        msg.payload = kdf_build_json_result(job.req_id, res_obj, &msg.payload_len);
+                        msg.payload = cockpit_tp_build_json_result(job.req_id, res_obj, &msg.payload_len);
                     }
                     (void)snprintf(msg.set_cookie, sizeof(msg.set_cookie),
                         "esp_cockpit_session=%s; Path=/; Secure; HttpOnly; SameSite=Strict", sid);
                     cockpit_zeroize(sid, sizeof(sid));
                     cockpit_zeroize(csrf, sizeof(csrf));
                 } else {
-                    msg.payload = kdf_build_json_error(
+                    msg.payload = cockpit_tp_build_json_error(
                         job.req_id,
                         window_closed ? -32008 : -32000,
                         window_closed ? "initialization_unavailable" : "internal_error",
                         &msg.payload_len);
                 }
             } else {
-                msg.payload = kdf_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
+                msg.payload = cockpit_tp_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
             }
             cockpit_zeroize(cred, sizeof(cred));
         } else if (job.kind == KDF_JOB_LOGIN) {
@@ -1804,14 +1570,14 @@ static void kdf_worker_task(void *arg)
                     cJSON *res_obj = cJSON_CreateObject();
                     if (res_obj != NULL) {
                         cJSON_AddStringToObject(res_obj, "csrfToken", csrf);
-                        msg.payload = kdf_build_json_result(job.req_id, res_obj, &msg.payload_len);
+                        msg.payload = cockpit_tp_build_json_result(job.req_id, res_obj, &msg.payload_len);
                     }
                     (void)snprintf(msg.set_cookie, sizeof(msg.set_cookie),
                         "esp_cockpit_session=%s; Path=/; Secure; HttpOnly; SameSite=Strict", sid);
                     cockpit_zeroize(sid, sizeof(sid));
                     cockpit_zeroize(csrf, sizeof(csrf));
                 } else {
-                    msg.payload = kdf_build_json_error(
+                    msg.payload = cockpit_tp_build_json_error(
                         job.req_id,
                         cred_changed ? -32001 : -32000,
                         cred_changed ? "unauthenticated" : "internal_error",
@@ -1833,7 +1599,7 @@ static void kdf_worker_task(void *arg)
                 }
                 cockpit_mutex_unlock(&inst->nvs_audit_lock);
 #endif
-                msg.payload = kdf_build_json_error(job.req_id, -32001, "unauthenticated", &msg.payload_len);
+                msg.payload = cockpit_tp_build_json_error(job.req_id, -32001, "unauthenticated", &msg.payload_len);
             }
         } else if (job.kind == KDF_JOB_PW_CHANGE) {
             uint8_t cred[COCKPIT_KDF_CRED_BYTES];
@@ -1878,7 +1644,7 @@ static void kdf_worker_task(void *arg)
                 }
                 cockpit_mutex_unlock(&inst->nvs_audit_lock);
 #endif
-                msg.payload = kdf_build_json_error(job.req_id, -32001, "unauthenticated", &msg.payload_len);
+                msg.payload = cockpit_tp_build_json_error(job.req_id, -32001, "unauthenticated", &msg.payload_len);
             } else {
                 uint8_t new_cred[COCKPIT_KDF_CRED_BYTES];
                 kerr = cockpit_kdf_create_cred(
@@ -1934,15 +1700,15 @@ static void kdf_worker_task(void *arg)
                         cJSON *res_obj = cJSON_CreateObject();
                         if (res_obj != NULL) {
                             cJSON_AddBoolToObject(res_obj, "changed", true);
-                            msg.payload = kdf_build_json_result(job.req_id, res_obj, &msg.payload_len);
+                            msg.payload = cockpit_tp_build_json_result(job.req_id, res_obj, &msg.payload_len);
                         }
                     } else if (session_invalid) {
                         msg.http_status = 401u;
                     } else {
-                        msg.payload = kdf_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
+                        msg.payload = cockpit_tp_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
                     }
                 } else {
-                    msg.payload = kdf_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
+                    msg.payload = cockpit_tp_build_json_error(job.req_id, -32000, "internal_error", &msg.payload_len);
                 }
                 cockpit_zeroize(new_cred, sizeof(new_cred));
             }
@@ -1999,9 +1765,9 @@ static void worker_task_fn(void *arg)
             if (max_wait_us > 0 && wait_us >= max_wait_us) {
                 char *req_id = (job.ws_inflight_id != NULL)
                     ? job.ws_inflight_id
-                    : extract_json_id_light(job.body, job.body_len);
+                    : cockpit_tp_extract_json_id_light(job.body, job.body_len);
                 size_t elen = 0u;
-                char *ejson = kdf_build_json_error(req_id, -32006, "busy", &elen);
+                char *ejson = cockpit_tp_build_json_error(req_id, -32006, "busy", &elen);
                 if (job.ws_inflight_id == NULL) {
                     cockpit_free(req_id);
                 }
@@ -2026,12 +1792,12 @@ static void worker_task_fn(void *arg)
                     cockpit_mutex_lock(&inst->rpc_queue_lock);
                     if (job.conn_slot < tp->max_conns &&
                         tp->conns[job.conn_slot].conn_gen == job.conn_gen) {
-                        ws_remove_inflight_id_locked(&tp->conns[job.conn_slot], job.ws_inflight_id);
+                        cockpit_tp_inflight_remove(tp->conns[job.conn_slot].inflight_ids, job.ws_inflight_id);
                     }
                     cockpit_mutex_unlock(&inst->rpc_queue_lock);
                 }
                 cockpit_free(job.ws_inflight_id);
-                cockpit_free(job.body);
+                free_zeroized_buf(job.body, job.body_len);
                 tp->worker_busy = false;
                 continue;
             }
@@ -2067,13 +1833,13 @@ static void worker_task_fn(void *arg)
                                 cockpit_mutex_lock(&inst->rpc_queue_lock);
                                 if (job.conn_slot < tp->max_conns &&
                                     tp->conns[job.conn_slot].conn_gen == job.conn_gen) {
-                                    ws_remove_inflight_id_locked(&tp->conns[job.conn_slot], job.ws_inflight_id);
+                                    cockpit_tp_inflight_remove(tp->conns[job.conn_slot].inflight_ids, job.ws_inflight_id);
                                 }
                                 cockpit_mutex_unlock(&inst->rpc_queue_lock);
                             }
                             cockpit_free(resp_buf);
                             cockpit_free(job.ws_inflight_id);
-                            cockpit_free(job.body);
+                            free_zeroized_buf(job.body, job.body_len);
                             tp->worker_busy = false;
                             continue;
                         }
@@ -2229,12 +1995,12 @@ static void worker_task_fn(void *arg)
                 cockpit_mutex_lock(&inst->rpc_queue_lock);
                 if (job.conn_slot < tp->max_conns &&
                     tp->conns[job.conn_slot].conn_gen == job.conn_gen) {
-                    ws_remove_inflight_id_locked(&tp->conns[job.conn_slot], job.ws_inflight_id);
+                    cockpit_tp_inflight_remove(tp->conns[job.conn_slot].inflight_ids, job.ws_inflight_id);
                 }
                 cockpit_mutex_unlock(&inst->rpc_queue_lock);
             }
             cockpit_free(job.ws_inflight_id);
-            cockpit_free(job.body);
+            free_zeroized_buf(job.body, job.body_len);
             tp->worker_busy = false;
         }
 
@@ -2280,11 +2046,11 @@ static void drain_and_stop_https(esp_cockpit_handle_t inst, uint16_t ws_close_co
             (void)xQueueSend(tp->req_reclaim_queue, &rjob.httpd_req, 0);
         }
         cockpit_free(rjob.ws_inflight_id);
-        cockpit_free(rjob.body);
+        free_zeroized_buf(rjob.body, rjob.body_len);
     }
     tp->rpc_queued_bytes = 0u;
     for (uint32_t i = 0u; i < tp->max_conns; i++) {
-        ws_clear_all_inflight_ids_locked(&tp->conns[i]);
+        cockpit_tp_inflight_clear(tp->conns[i].inflight_ids);
     }
     tp_outbound_msg_t nmsg;
     while (xQueueReceive(tp->outbound_notify_queue, &nmsg, 0) == pdTRUE) {
@@ -2561,15 +2327,15 @@ static esp_err_t rec_post_cert(httpd_req_t *req)
             if (cockpit_json_parse_strict(scan_ctx, body, got, &root) == ESP_OK && root != NULL) {
                 const cJSON *pem = cJSON_GetObjectItemCaseSensitive(root, "certPem");
                 if (cJSON_IsString(pem) && pem->valuestring != NULL) {
-                    ierr = cockpit_pki_import_certificate(
-                        inst, (const uint8_t *)pem->valuestring, strlen(pem->valuestring) + 1u);
+                    ierr = cockpit_pki_import_certificate_ex(
+                        inst, (const uint8_t *)pem->valuestring, strlen(pem->valuestring) + 1u, false);
                 }
             }
             cJSON_Delete(root);
             cockpit_free(scan_ctx);
         }
     } else {
-        ierr = cockpit_pki_import_certificate(inst, (const uint8_t *)body, got + 1u);
+        ierr = cockpit_pki_import_certificate_ex(inst, (const uint8_t *)body, got + 1u, false);
     }
     cockpit_free(body);
     (void)cockpit_maint_release_internal(inst, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
@@ -3025,20 +2791,9 @@ static void lifecycle_task_fn(void *arg)
             if (now_us - tp->last_sess_sweep_us >= 1000000LL) {
                 tp->last_sess_sweep_us = now_us;
                 cockpit_mutex_lock(&inst->session_lock);
-                (void)cockpit_session_reap_expired(&inst->session_mgr, now_us);
-                for (uint32_t i = 0u; i < tp->max_conns; i++) {
-                    tp_conn_t *c = &tp->conns[i];
-                    if (c->active && c->is_ws && !c->ws_closing) {
-                        if (!cockpit_session_validate(
-                                &inst->session_mgr, c->session_id_hex,
-                                COCKPIT_SESSION_HEX_LEN, false, now_us, NULL)) {
-                            c->pending_close_code = 4401u;
-                            need_drain = true;
-                        } else if (c->awaiting_pong && (now_us - c->ping_sent_us) >= pong_us) {
-                            c->pending_close_code = 1001u;
-                            need_drain = true;
-                        }
-                    }
+                if (cockpit_tp_sweep_sessions_and_pongs(
+                        tp->conns, tp->max_conns, &inst->session_mgr, now_us, pong_us)) {
+                    need_drain = true;
                 }
                 cockpit_mutex_unlock(&inst->session_lock);
             }
@@ -3046,19 +2801,8 @@ static void lifecycle_task_fn(void *arg)
             if (now_us - tp->last_ws_ping_us >= ping_us) {
                 tp->last_ws_ping_us = now_us;
                 cockpit_mutex_lock(&inst->session_lock);
-                for (uint32_t i = 0u; i < tp->max_conns; i++) {
-                    tp_conn_t *c = &tp->conns[i];
-                    if (c->active && c->is_ws && !c->ws_closing && c->pending_close_code == 0u) {
-                        if (c->awaiting_pong) {
-                            if ((now_us - c->ping_sent_us) >= pong_us) {
-                                c->pending_close_code = 1001u;
-                                need_drain = true;
-                            }
-                        } else if (!c->pending_ping) {
-                            c->pending_ping = true;
-                            need_drain = true;
-                        }
-                    }
+                if (cockpit_tp_schedule_ws_pings(tp->conns, tp->max_conns, now_us, pong_us)) {
+                    need_drain = true;
                 }
                 cockpit_mutex_unlock(&inst->session_lock);
             }

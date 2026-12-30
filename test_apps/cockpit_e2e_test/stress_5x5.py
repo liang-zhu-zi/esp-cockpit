@@ -341,6 +341,12 @@ class StressWsClient:
         masked = bytes(payload[i] ^ mask[i % 4] for i in range(len(payload)))
         self.sock.sendall(bytes(hdr) + masked)
 
+    def send_ping(self, payload: bytes = b""):
+        mask = os.urandom(4)
+        hdr = bytearray([0x89, 0x80 | len(payload)]) + mask
+        masked = bytes(payload[i] ^ mask[i % 4] for i in range(len(payload)))
+        self.sock.sendall(bytes(hdr) + masked)
+
     def recv_frame(self, timeout: float = 10.0) -> tuple[int, bytes]:
         self.sock.settimeout(timeout)
         while True:
@@ -747,13 +753,18 @@ def run_test_d_backpressure_and_kdf(
     for th in kdf_threads:
         th.join()
 
-    # Verify slow client received close/reset or subscription.terminated by probing its socket.
+    # Stop server push first so probing slow's finite kernel RX buffer cannot relieve
+    # backpressure during the burst.
+    time.sleep(0.5)
+    con.send_cmd("PUSH_STOP")
+    time.sleep(0.2)
+
     slow_closed = False
     slow_detail = "still_open"
-    deadline = time.monotonic() + 20.0
-    while time.monotonic() < deadline:
+    slow.sock.settimeout(0.5)
+    for _ in range(512):
         try:
-            op, data = slow.recv_frame(timeout=2.0)
+            op, data = slow.recv_frame(timeout=0.5)
             if op == 0x8:
                 slow_closed = True
                 slow_detail = "ws_close"
@@ -762,15 +773,39 @@ def run_test_d_backpressure_and_kdf(
                 slow_closed = True
                 slow_detail = "terminated"
                 break
-            # Keep draining slow frames only after KDF burst if we haven't detected disconnect yet?
-            # Actually if we drain frames we'd relieve backpressure, so break immediately once push ran 15s.
-            if time.monotonic() + 5.0 >= deadline:
-                break
+        except (TimeoutError, socket.timeout):
+            break
         except (EOFError, OSError):
             slow_closed = True
             slow_detail = "tcp_closed"
             break
-    con.send_cmd("PUSH_STOP")
+
+    # If the server closed slow while peer's TCP window was 0, lwIP FIN_WAIT_1 persist
+    # backoff may delay FIN. Sending a WS Ping elicits an immediate TCP RST/EOF if closed,
+    # or a WS Pong (0xA) if the server wrongly kept the slow connection alive.
+    if not slow_closed:
+        try:
+            slow.send_ping(b"probe")
+            for _ in range(16):
+                op, data = slow.recv_frame(timeout=3.0)
+                if op == 0x8:
+                    slow_closed = True
+                    slow_detail = "ws_close"
+                    break
+                if op == 0x1 and b"subscription.terminated" in data:
+                    slow_closed = True
+                    slow_detail = "terminated"
+                    break
+                if op == 0xA:
+                    slow_closed = False
+                    slow_detail = "still_alive_pong"
+                    break
+        except (TimeoutError, socket.timeout):
+            slow_closed = False
+            slow_detail = "still_open_timeout"
+        except (EOFError, OSError):
+            slow_closed = True
+            slow_detail = "tcp_closed_after_probe"
     stop_evt.set()
     slow.close()
     for w in healthy:
@@ -879,7 +914,11 @@ def main() -> int:
             summary["test_c_sustained"] = run_test_c_sustained(con, ip, args.hostname, args.ca_cert, cookie, csrf, args.duration_sec)
             post_c_heap = summary["test_c_sustained"]["post_heap"]
             ok_a = summary["test_a_tls_burst"]["ok"] == 5 and summary["test_a_tls_burst"]["fail"] == 0
-            ok_b = summary["test_b_http_burst"]["fail"] == 0 and summary["test_b_http_burst"]["ok"] >= 45
+            ok_b = (
+                summary["test_b_http_burst"]["fail"] == 0
+                and summary["test_b_http_burst"]["ok"] == 50
+                and summary["test_b_http_burst"]["http_503"] == 0
+            )
             ok_c = (
                 summary["test_c_sustained"]["http_fail"] == 0
                 and sum(summary["test_c_sustained"]["ws_drops_per_client"]) == 0

@@ -163,6 +163,14 @@ static void test_fextra_validation_positive_and_negative(void)
     TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, cockpit_webui_validate_memory(
         gz, gz_len, 8u, 1u, 1u, (const uint8_t *)pub_pem, pub_len, true, &meta));
 
+    /* Tampered reserved GZIP FLG bit (0x20) rejected with ESP_ERR_INVALID_ARG. */
+    uint8_t *bad_flg = (uint8_t *)malloc(gz_len);
+    memcpy(bad_flg, gz, gz_len);
+    bad_flg[3] |= 0x20u;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, cockpit_webui_validate_memory(
+        bad_flg, gz_len, 4096u, 1u, 1u, (const uint8_t *)pub_pem, pub_len, true, &meta));
+    free(bad_flg);
+
     /* Tampered ISIZE (even huge 0xFFFFFFFF) returns ESP_ERR_INVALID_CRC, not ESP_ERR_NO_MEM. */
     uint8_t *bad_isize = (uint8_t *)malloc(gz_len);
     memcpy(bad_isize, gz, gz_len);

@@ -1036,7 +1036,7 @@ export function ClusterView({
                 )}
 
                 {st.conflict && (
-                  <div class="conflict-panel" role="alert">
+                  <div id={errId} class="conflict-panel" role="alert">
                     <strong>{t('cluster.conflictTitle')}</strong>
                     <p class="small">
                       {st.conflict.isWriteOnly

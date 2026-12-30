@@ -1082,10 +1082,11 @@ esp_err_t cockpit_pki_generate_csr(
     return err;
 }
 
-esp_err_t cockpit_pki_import_certificate(
+esp_err_t cockpit_pki_import_certificate_ex(
     esp_cockpit_handle_t inst,
     const uint8_t *cert_pem,
-    size_t cert_pem_len)
+    size_t cert_pem_len,
+    bool authenticated_admin)
 {
     if (inst == NULL || cert_pem == NULL || cert_pem_len < 2u ||
         cert_pem[cert_pem_len - 1u] != '\0') {
@@ -1140,7 +1141,7 @@ esp_err_t cockpit_pki_import_certificate(
         (void)cockpit_audit_record(
             &inst->audit_ctx,
             ESP_COCKPIT_AUDIT_CERT_ROTATED,
-            true,
+            authenticated_admin,
             time_trusted,
             time_trusted ? cockpit_time_utc_sec() : 0,
             cockpit_time_us());
@@ -1164,4 +1165,12 @@ esp_err_t cockpit_pki_import_certificate(
     }
 
     return ESP_OK;
+}
+
+esp_err_t cockpit_pki_import_certificate(
+    esp_cockpit_handle_t inst,
+    const uint8_t *cert_pem,
+    size_t cert_pem_len)
+{
+    return cockpit_pki_import_certificate_ex(inst, cert_pem, cert_pem_len, true);
 }

@@ -437,7 +437,20 @@ def main() -> int:
         assert "<html" in html.lower() or "<!doctype html" in html.lower(), "Decompressed body not HTML"
         st304, _, body304, _ = raw_https_request(ip, args.hostname, args.ca_cert, "GET", "/", {"If-None-Match": etag})
         assert st304 == 304 and len(body304) == 0, f"Expected 304 empty, got {st304} len={len(body304)}"
-        print(f"  PASS (cert serial={ser1}, gzip_len={len(body)}, html_len={len(html)}, etag={etag})")
+        # Verify weak TLS 1.2 cipher suites are rejected.
+        weak_rejected = False
+        try:
+            wctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            wctx.maximum_version = ssl.TLSVersion.TLSv1_2
+            wctx.set_ciphers("AES128-SHA")
+            wctx.load_verify_locations(args.ca_cert)
+            with socket.create_connection((ip, 443), timeout=5.0) as wsock:
+                with wctx.wrap_socket(wsock, server_hostname=args.hostname):
+                    pass
+        except ssl.SSLError:
+            weak_rejected = True
+        assert weak_rejected, "Weak TLS cipher AES128-SHA MUST be rejected"
+        print(f"  PASS (cert serial={ser1}, gzip_len={len(body)}, html_len={len(html)}, etag={etag}, weak_cipher=rejected)")
 
         # Flow 2: Origin 403, unauth POST /rpc 401, unauth /rpc/ws rejected
         print("[FLOW 2] Origin 403, unauth POST /rpc 401, unauth /rpc/ws")
@@ -530,6 +543,23 @@ def main() -> int:
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "com.acme.e2e.ping", {"msg": "hi"}, "f4-11", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["status"] == "completed" and res["result"]["result"] == "pong", f"Custom method mismatch: {res}"
 
+        # Verify maxRequestBytes overflow (>8192 B) returns HTTP 413.
+        oversized_pad = "x" * 9000
+        st_413, _, _, _ = raw_https_request(
+            ip, args.hostname, args.ca_cert, "POST", "/rpc",
+            {
+                "Origin": f"https://{args.hostname}",
+                "Content-Type": "application/json",
+                "Cookie": cookie,
+                "X-CSRF-Token": csrf,
+            },
+            body=json.dumps({
+                "jsonrpc": "2.0", "id": "f4-413", "method": "esp_cockpit.capabilities.get",
+                "params": {"pad": oversized_pad},
+            }).encode("utf-8"),
+        )
+        assert st_413 == 413, f"Oversized POST /rpc expected 413, got {st_413}"
+
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.audit.list", {"limit": 10}, "f4-12", cookie=cookie, csrf=csrf)
         assert st == 200 and len(res["result"]["items"]) >= 1, f"audit.list empty: {res}"
         seqs = [int(ev["recordSeq"]) for ev in res["result"]["items"]]
@@ -543,7 +573,7 @@ def main() -> int:
         st_dup, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f4-ck2",
                                 cookie=f"{cookie}; {cookie}", csrf=csrf)
         assert st_dup == 401, f"Duplicate session cookie expected 401, got {st_dup}"
-        print(f"  PASS (sync=42, async=154, custom=pong, audit_seqs={seqs}, strict_cookie=401/401)")
+        print(f"  PASS (sync=42, async=154, custom=pong, audit_seqs={seqs}, http_413=ok, strict_cookie=401/401)")
 
         # Flow 5: WSS subscribe + ATTR_BUMP -> subscription.report sequence: "1" + PING/PONG + fragmented TEXT
         print("[FLOW 5] WSS subscribe + ATTR_BUMP + PING/PONG payload + fragmented TEXT")
@@ -579,7 +609,29 @@ def main() -> int:
         ws.send_raw_frame(0x0, frag_msg[mid:], fin=True)
         frag_resp = ws.recv_json(timeout=5.0)
         assert frag_resp.get("id") == "ws-frag" and "result" in frag_resp, f"Fragmented TEXT read failed: {frag_resp}"
-        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok)")
+
+        # Verify esp_cockpit.unsubscribe stops further subscription.report notifications.
+        sub_id = sub_ack["result"]["subscriptionId"]
+        ws.send_text(json.dumps({
+            "jsonrpc": "2.0", "id": "ws-unsub", "method": "esp_cockpit.unsubscribe",
+            "params": {"subscriptionId": sub_id},
+        }))
+        unsub_resp = ws.recv_json(timeout=5.0)
+        assert unsub_resp.get("id") == "ws-unsub" and unsub_resp.get("result", {}).get("removed") is True, (
+            f"unsubscribe failed: {unsub_resp}"
+        )
+        m_u = con.mark()
+        con.send_cmd("ATTR_BUMP")
+        con.wait_for(r"\[E2E-CMD\] ATTR_BUMP", since=m_u, timeout=5.0)
+        got_post_unsub = False
+        try:
+            op_u, data_u = ws.recv_frame(timeout=1.0)
+            if op_u == 0x1 and b"subscription.report" in data_u:
+                got_post_unsub = True
+        except TimeoutError:
+            pass
+        assert not got_post_unsub, "Received subscription.report after unsubscribe!"
+        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok, unsub=ok)")
 
         # Flow 6: CSR + bad import -32012 + good import -> WSS Close 1012 + cert serial #2 + RAM session preserved
         print("[FLOW 6] cert.csr.generate + cert.import reload (1012) + session preserved")
@@ -652,6 +704,17 @@ def main() -> int:
         assert st == 200 and res.get("id") == esc_id and "result" in res, f"login with new pw / escaped id failed: {st} {res}"
         cookie2 = parse_cookie(hdrs["set-cookie"])
         csrf2 = res["result"]["csrfToken"]
+        # Verify audit.list cursor pagination (limit=1 -> nextStartSeq -> strictly ascending, no dupes).
+        st_p1, _, p1 = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.audit.list", {"limit": 1}, "f7-ap1", cookie=cookie2, csrf=csrf2)
+        assert st_p1 == 200 and len(p1["result"]["items"]) == 1, f"audit page 1 failed: {st_p1} {p1}"
+        next_seq = p1["result"].get("nextStartSeq")
+        assert next_seq, f"Expected nextStartSeq with >=2 audit records: {p1}"
+        st_p2, _, p2 = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.audit.list", {"limit": 1, "startSeq": next_seq}, "f7-ap2", cookie=cookie2, csrf=csrf2)
+        assert st_p2 == 200 and len(p2["result"]["items"]) == 1, f"audit page 2 failed: {st_p2} {p2}"
+        seq1 = int(p1["result"]["items"][0]["recordSeq"])
+        seq2 = int(p2["result"]["items"][0]["recordSeq"])
+        assert seq2 > seq1, f"audit pagination not strictly ascending: {seq1} -> {seq2}"
+
         st, hdrs, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.logout", None, "f7-5", cookie=cookie2, csrf=csrf2)
         assert st == 200 and "Max-Age=0" in hdrs.get("set-cookie", ""), f"logout failed: {st} {hdrs} {res}"
         st_out, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f7-6", cookie=cookie2, csrf=csrf2)
@@ -666,7 +729,35 @@ def main() -> int:
                                {"password": "wrong-rate-limit-check"}, "f7-rl-4")
         assert st_rl == 429, f"5th login inside cooldown expected HTTP 429, got {st_rl}"
         time.sleep(1.0)
-        print(f"  PASS (ws_close={close2}, escaped_id=ok, login+logout+rate_limit_429=ok)")
+
+        # Verify maxSessions (8) LRU eviction revokes oldest session and closes its WSS with 4401.
+        st_l0, hdrs_l0, res_l0 = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login", {"password": pw2}, "f7-lru-0")
+        assert st_l0 == 200 and "result" in res_l0, f"LRU session 0 login failed: {st_l0} {res_l0}"
+        cookie_l0 = parse_cookie(hdrs_l0["set-cookie"])
+        csrf_l0 = res_l0["result"]["csrfToken"]
+        ws_l0 = MinimalWSClient(ip, args.hostname, args.ca_cert, f"https://{args.hostname}", cookie=cookie_l0)
+        assert ws_l0.handshake_status == 101, f"LRU ws_l0 upgrade failed: {ws_l0.handshake_status}"
+        l0_res: dict[str, object] = {}
+
+        def _wait_l0_close():
+            try:
+                l0_res["code"] = ws_l0.wait_close(timeout=90.0)
+            except Exception as exc:
+                l0_res["err"] = exc
+
+        l0_thr = threading.Thread(target=_wait_l0_close, daemon=True)
+        l0_thr.start()
+        for l_i in range(1, 9):
+            st_li, _, res_li = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login", {"password": pw2}, f"f7-lru-{l_i}")
+            assert st_li == 200 and "result" in res_li, f"LRU session {l_i} login failed: {st_li} {res_li}"
+        l0_thr.join(timeout=10.0)
+        ws_l0.close()
+        if "err" in l0_res:
+            raise l0_res["err"]  # type: ignore[misc]
+        assert l0_res.get("code") == 4401, f"Expected WSS 4401 on LRU eviction, got {l0_res.get('code')}"
+        st_ev, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f7-lru-chk", cookie=cookie_l0, csrf=csrf_l0)
+        assert st_ev == 401, f"Evicted LRU session expected HTTP 401, got {st_ev}"
+        print(f"  PASS (ws_close={close2}, audit_page={seq1}->{seq2}, escaped_id=ok, login+logout+rate_limit_429=ok, lru_evict=4401)")
 
         # Flow 8: FACTORY_RESET -> WSS 4401, initialized: false, cert serial #2 preserved
         print("[FLOW 8] FACTORY_RESET -> WSS 4401, uninitialized, cert serial #2 preserved")

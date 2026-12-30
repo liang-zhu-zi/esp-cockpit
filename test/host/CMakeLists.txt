@@ -32,6 +32,7 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(ESP_COCKPIT_PORTABLE_SRCS
     "${REPO_ROOT}/src/core/esp_cockpit_core.c"
     "${REPO_ROOT}/src/core/esp_cockpit_osal.c"
+    "${REPO_ROOT}/src/transport/esp_cockpit_transport_logic.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_json_scan.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_rpc.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_rpc_dispatch.c"
@@ -214,6 +215,7 @@ target_compile_definitions(test_webui_unit PRIVATE
 esp_cockpit_add_unity_test(test_security_unit test_security_unit.c)
 esp_cockpit_add_unity_test(test_sub_unit test_sub_unit.c)
 esp_cockpit_add_unity_test(test_pki_kdf_unit test_pki_kdf_unit.c)
+esp_cockpit_add_unity_test(test_transport_unit test_transport_unit.c)
 
 add_executable(test_trimmed_c "${CMAKE_CURRENT_LIST_DIR}/test_trimmed_c.c")
 target_link_libraries(test_trimmed_c PRIVATE esp_cockpit_stub_trimmed unity)

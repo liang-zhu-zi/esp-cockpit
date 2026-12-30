@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
 const CA_CERT_PATH = path.join(REPO_ROOT, 'test_apps/cockpit_e2e_test/main/certs/ca_cert.pem');
+const CA_KEY_PATH = path.join(REPO_ROOT, 'test_apps/cockpit_e2e_test/certs_host/ca_key.pem');
 const IDF_PYTHON =
   process.env.IDF_PYTHON ||
   (process.env.IDF_PYTHON_ENV_PATH
@@ -122,11 +123,26 @@ with ctx.wrap_socket(raw, server_hostname=${JSON.stringify(COCKPIT_HOST)}) as ts
   return JSON.parse(out) as AuthStatus;
 }
 
+function signCsrWithHostCa(csrPem: string, serialNum: number): string {
+  const py = `
+import sys
+sys.path.insert(0, ${JSON.stringify(path.join(REPO_ROOT, 'test_apps/cockpit_e2e_test'))})
+import e2e_verify as ev
+print(ev.sign_csr_with_ca(sys.stdin.read(), ${JSON.stringify(CA_CERT_PATH)}, ${JSON.stringify(CA_KEY_PATH)}, ${serialNum}, ${JSON.stringify(COCKPIT_HOST)}))
+`;
+  return execFileSync(IDF_PYTHON, ['-c', py], {
+    input: csrPem,
+    encoding: 'utf8',
+    timeout: 15_000,
+  }).trim();
+}
+
 async function attachGuards(page: Page) {
   const cspViolations: string[] = [];
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const externalRequests: string[] = [];
+  let allow401 = true;
 
   await page.addInitScript(() => {
     (window as unknown as { __cspViolations: string[] }).__cspViolations = [];
@@ -139,7 +155,11 @@ async function attachGuards(page: Page) {
 
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
-      consoleErrors.push(msg.text());
+      const text = msg.text();
+      if (allow401 && text.includes('status of 401')) {
+        return;
+      }
+      consoleErrors.push(text);
     }
   });
   page.on('pageerror', (err) => {
@@ -158,6 +178,9 @@ async function attachGuards(page: Page) {
   });
 
   return {
+    setAllow401(allowed: boolean) {
+      allow401 = allowed;
+    },
     async assertClean() {
       const domCsp = await page.evaluate(
         () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
@@ -166,11 +189,7 @@ async function attachGuards(page: Page) {
       expect(cspViolations, `CSP violations: ${cspViolations.join('; ')}`).toEqual([]);
       expect(pageErrors, `Page errors: ${pageErrors.join('; ')}`).toEqual([]);
       expect(externalRequests, `External requests: ${externalRequests.join('; ')}`).toEqual([]);
-      // Ignore only the expected HTTP 401 from the initial unauthenticated auth.session.get probe.
-      const unexpectedConsole = consoleErrors.filter(
-        (m) => !m.includes('status of 401'),
-      );
-      expect(unexpectedConsole, `Console errors: ${unexpectedConsole.join('; ')}`).toEqual([]);
+      expect(consoleErrors, `Console errors: ${consoleErrors.join('; ')}`).toEqual([]);
     },
   };
 }
@@ -266,6 +285,7 @@ test('TLS, strict CSP (200/304), offline i18n, zero Web Storage, and WCAG 2.2 AA
 test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column merge, async op, security panel, WCAG 2.2 AA', async ({
   page,
 }) => {
+  test.setTimeout(180_000);
   const hasSerial = fs.existsSync(SERIAL_PORT);
   const auth = await queryAuthStatus();
 
@@ -293,10 +313,17 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
     await expect(page.locator('#init-form-title')).toBeVisible();
     await expect(page.locator('#init-pw')).toHaveAttribute('autocomplete', 'new-password');
 
-    // Weak password rejected by ECWP (-32602).
-    await page.fill('#init-pw', 'password123');
-    await page.fill('#init-pw-confirm', 'password123');
+    // 12-char weak password must bypass client length check and hit device ECWP (-32602).
+    const weakRespPromise = page.waitForResponse(
+      (r) => r.url().endsWith('/rpc') && (r.request().postData() || '').includes('auth.initialize'),
+    );
+    await page.fill('#init-pw', 'password1234');
+    await page.fill('#init-pw-confirm', 'password1234');
     await page.locator('button[type="submit"]').click();
+    const weakResp = await weakRespPromise;
+    expect(weakResp.status()).toBe(200);
+    const weakJson = await weakResp.json();
+    expect(weakJson.error?.code).toBe(-32602);
     await expect(page.locator('#init-error')).toBeVisible();
 
     // Valid strong password initialization (PBKDF2 100k ~7-10 s on hardware).
@@ -310,9 +337,17 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
     await page.locator('button[type="submit"]').click();
   }
 
-  // Wait for authenticated workspace & WSS live badge.
+  // Wait for authenticated workspace & WSS live badge; forbid unexpected 401s from now on.
   await expect(page.getByRole('heading', { name: '0/demo' })).toBeVisible({ timeout: 60_000 });
+  guards.setAllow401(false);
   await expect(page.locator('.topbar-actions .badge', { hasText: 'WSS' })).toBeVisible();
+
+  // Check authenticated Chinese locale rendering and WCAG 2.2 AA, then switch back to English.
+  await page.locator('#app-lang-select').selectOption('zh');
+  await expect(page.getByRole('button', { name: '安全与证书' })).toBeVisible();
+  await assertWcag22AA(page, 'authenticated-zh');
+  await page.locator('#app-lang-select').selectOption('en');
+  await expect(page.getByRole('button', { name: 'Security' })).toBeVisible();
 
   // Verify F5 reload preserves session via auth.session.get.
   await page.reload();
@@ -400,6 +435,40 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
   await expect(page.locator('#sec-cur-pw')).toHaveAttribute('autocomplete', 'current-password');
   await expect(page.locator('#sec-new-pw')).toHaveAttribute('autocomplete', 'new-password');
   await assertWcag22AA(page, 'security-panel');
+
+  // Generate CSR via UI, sign with host test CA if available, and verify sec.importOk message.
+  await page.getByRole('button', { name: 'Generate CSR' }).click();
+  await expect(page.locator('#csr-output')).toHaveValue(/-----BEGIN CERTIFICATE REQUEST-----/, {
+    timeout: 20_000,
+  });
+  if (fs.existsSync(CA_KEY_PATH)) {
+    const csrPem = await page.locator('#csr-output').inputValue();
+    const signedPem = signCsrWithHostCa(csrPem, 3);
+    await page.locator('#cert-import-pem').fill(signedPem);
+    await page.getByRole('button', { name: 'Import Certificate' }).click();
+    await expect(
+      page.getByText('Certificate imported. Device reloaded TLS while keeping your session.'),
+    ).toBeVisible({ timeout: 20_000 });
+  }
+
+  // Change password via UI (redirects to login view) -> re-login -> Sign Out -> reload stays logged out.
+  const rotatedPw = 'E2E-Playwright!2026#B';
+  await page.locator('#sec-cur-pw').fill(INIT_PASSWORD);
+  await page.locator('#sec-new-pw').fill(rotatedPw);
+  await page.locator('#sec-conf-pw').fill(rotatedPw);
+  await page.getByRole('button', { name: 'Change Password' }).click();
+  await expect(page.locator('#login-title')).toBeVisible({ timeout: 60_000 });
+
+  await page.locator('#login-pw').fill(rotatedPw);
+  await page.locator('button[type="submit"]').click();
+  await expect(page.getByRole('heading', { name: '0/demo' })).toBeVisible({ timeout: 60_000 });
+
+  await page.getByRole('button', { name: 'Sign Out' }).click();
+  await expect(page.locator('#login-title')).toBeVisible({ timeout: 15_000 });
+  // Allow the intentional post-logout unauthenticated session.get 401 probe on reload.
+  guards.setAllow401(true);
+  await page.reload();
+  await expect(page.locator('#login-title')).toBeVisible({ timeout: 15_000 });
 
   await guards.assertClean();
 });

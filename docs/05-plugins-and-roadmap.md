@@ -56,3 +56,20 @@
 | **运行信息与系统诊断插件** | 通过标准只读 Cluster 暴露 ESP-IDF 版本、芯片修订版、Bootloader/固件版本、FreeRTOS 任务列表与实时 RAM/PSRAM 水位；严禁将其混入核心 `capabilities.get` 契约。 |
 | **系统日志查看/转发插件** | 提供有界环形缓冲区日志查询；日志输出前必须经过脱敏过滤，严禁包含密码、KDF 摘要、会话 Cookie 或私钥材料。 |
 | **NVS 持久化辅助模块（ODI-04）** | 核心组件默认不替应用持久化通用 Schema 属性。若未来提供可选持久化辅助插件，须要求应用为属性指定不超过 **15 字符**的稳定短 `persist_id`（符合 ESP-IDF NVS Key 长度限制，禁止对长路径做截断或无碰撞检测的哈希），并明确定义 `volatile` / `debounced` / `immediate` 写回策略。 |
+
+## 5. 后续演进执行顺序与前置任务（v1.1+ 待办）
+
+### 5.1 前置里程碑：设计并评审插件扩展框架
+
+在推进 `HTTP_OTA`、`MANAGED_WIFI`、`SYSINFO`、`SYSLOG` 任一内置可选插件实现之前，**必须先完成组件内部插件扩展框架的设计与评审**（关联议题见 [00-architecture-and-governance.md §4 ODI-07](./00-architecture-and-governance.md#4-开放设计议题跟踪open-design-issues)）：
+
+* **内部扩展接缝**：统一定义原生 HTTPS 流式端点/路由挂钩、Cluster 与 JSON-RPC 方法描述符注册、`esp_cockpit.capabilities.get` 能力通告机制，以及实例启停/重载生命周期钩子。
+* **并发与锁边界**：明确插件与 `L1 maintenance_lock`（`owner_tag` 扩展与释放责任）、Context C（单工作线程串行回调）与 Context D（唯一生命周期/启停执行者）的协作约束，严禁插件阻塞 Context A 或破坏既有锁全序。
+* **构建护栏解除条件**：明确解除 `CMakeLists.txt` 中对应 `CONFIG_ESP_COCKPIT_PLUGIN_*` 的 `FATAL_ERROR` 构建期护栏所需的前置条件（含依赖校验、Kconfig 约束、Host L1 单元/裁剪测试与实机 L2 验收矩阵登记）。
+* **兼容性要求**：保持 `ESP_COCKPIT_API_MAJOR = 1` 公共 C API 源码向后兼容，以及线协议 `minor` 向后兼容（未启用插件时能力与入口完全省略）。
+
+### 5.2 分批推进顺序（框架落地后执行）
+
+1. **首批低风险验证载体（`SYSINFO` / `SYSLOG`）**：优先基于插件扩展框架落地只读运行信息与系统诊断插件（`SYSINFO`）及带脱敏过滤的有界环形缓冲日志插件（`SYSLOG`），用于验证扩展槽、能力通告与裁剪机制。
+2. **第二批（`HTTP_OTA`）**：先闭环 [00-architecture-and-governance.md §4 ODI-03](./00-architecture-and-governance.md#4-开放设计议题跟踪open-design-issues)（REST/流式 URL、任务状态 JSON 字段与错误码枚举），再严格按本文 §2 实现两阶段安全安装、A/B 回滚与跨重启状态对账。
+3. **第三批（`MANAGED_WIFI`）**：严格按本文 §3 实现每设备独立强随机 SoftAP 密码、单射频 AP+STA 切换与 Captive Portal 安全红线，并同步补齐 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md) 对应实机验收矩阵。

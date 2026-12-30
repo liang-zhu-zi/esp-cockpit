@@ -71,6 +71,12 @@ jobs:
             --bundle-version 1
           cmp -s /tmp/webui_default.ci.gz ../assets/webui_default.gz
 
+      - name: Typecheck L3 Playwright suite
+        run: |
+          cd test/e2e_webui
+          npm ci
+          ../../webui/node_modules/.bin/tsc -p tsconfig.json --noEmit
+
   esp-idf-build:
     runs-on: ubuntu-latest
     container: espressif/idf:v6.1.1
