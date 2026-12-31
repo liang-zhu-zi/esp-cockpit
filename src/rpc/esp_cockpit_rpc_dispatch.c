@@ -92,9 +92,39 @@ static bool is_csrf_exempt_readonly_method(const char *method)
             strcmp(method, "esp_cockpit.capabilities.get") == 0 ||
             strcmp(method, "esp_cockpit.schema.list") == 0 ||
             strcmp(method, "esp_cockpit.read") == 0 ||
-            strcmp(method, "esp_cockpit.operation.get") == 0 ||
-            strcmp(method, "esp_cockpit.cert.info.get") == 0 ||
-            strcmp(method, "esp_cockpit.audit.list") == 0);
+            strcmp(method, "esp_cockpit.operation.get") == 0
+#if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT
+            || strcmp(method, "esp_cockpit.cert.info.get") == 0
+#endif
+#if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+            || strcmp(method, "esp_cockpit.audit.list") == 0
+#endif
+            );
+}
+
+static void zeroize_json_string_field(const cJSON *obj, const char *key)
+{
+    if (!cJSON_IsObject(obj) || key == NULL) {
+        return;
+    }
+    const cJSON *node = cJSON_GetObjectItemCaseSensitive(obj, key);
+    if (cJSON_IsString(node) && node->valuestring != NULL) {
+        cockpit_zeroize(node->valuestring, strlen(node->valuestring));
+    }
+}
+
+static void delete_rpc_json_root(cJSON *root)
+{
+    if (root == NULL) {
+        return;
+    }
+    if (cJSON_IsObject(root)) {
+        const cJSON *params_n = cJSON_GetObjectItemCaseSensitive(root, "params");
+        zeroize_json_string_field(params_n, "password");
+        zeroize_json_string_field(params_n, "currentPassword");
+        zeroize_json_string_field(params_n, "newPassword");
+    }
+    cJSON_Delete(root);
 }
 
 static bool is_http_only_method(const char *method)
@@ -1712,14 +1742,14 @@ esp_err_t cockpit_rpc_process_request(
     }
 
     if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         emit_error(inst, NULL, -32600, "invalid_request", resp);
         return ESP_OK;
     }
 
     static const char *const k_env_keys[] = { "jsonrpc", "id", "method", "params" };
     if (!has_only_allowed_keys(root, k_env_keys, 4u)) {
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         emit_error(inst, NULL, -32600, "invalid_request", resp);
         return ESP_OK;
     }
@@ -1731,7 +1761,7 @@ esp_err_t cockpit_rpc_process_request(
 
     if (!cJSON_IsString(jver) || strcmp(jver->valuestring, "2.0") != 0 ||
         !cJSON_IsString(method_n) || method_n->valuestring == NULL || method_n->valuestring[0] == '\0') {
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         emit_error(inst, NULL, -32600, "invalid_request", resp);
         return ESP_OK;
     }
@@ -1740,10 +1770,10 @@ esp_err_t cockpit_rpc_process_request(
     if (id_n == NULL) {
         if (req->is_ws) {
             resp->suppress_response = true;
-            cJSON_Delete(root);
+            delete_rpc_json_root(root);
             return ESP_OK;
         }
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         emit_error(inst, NULL, -32600, "invalid_request", resp);
         return ESP_OK;
     }
@@ -1751,7 +1781,7 @@ esp_err_t cockpit_rpc_process_request(
     if (!cJSON_IsString(id_n) || id_n->valuestring == NULL ||
         id_n->valuestring[0] == '\0' ||
         strlen(id_n->valuestring) > inst->cfg.limits.max_id_bytes) {
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         emit_error(inst, NULL, -32600, "invalid_request", resp);
         return ESP_OK;
     }
@@ -1762,7 +1792,7 @@ esp_err_t cockpit_rpc_process_request(
 
     /* Step 3: Uniform session gate before channel binding or method existence checks. */
     if (!pub && !req->has_valid_session) {
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         resp->http_status = 401u;
         return ESP_OK;
     }
@@ -1773,7 +1803,7 @@ esp_err_t cockpit_rpc_process_request(
                 req->session_csrf_token,
                 req->csrf_hdr,
                 (req->csrf_hdr != NULL) ? strlen(req->csrf_hdr) : 0u)) {
-            cJSON_Delete(root);
+            delete_rpc_json_root(root);
             resp->http_status = 403u;
             return ESP_OK;
         }
@@ -1783,20 +1813,20 @@ esp_err_t cockpit_rpc_process_request(
     if ((!req->is_ws && is_ws_only_method(method)) ||
         (req->is_ws && is_http_only_method(method))) {
         emit_error(inst, id, -32600, "invalid_request", resp);
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         return ESP_OK;
     }
 
     if (!method_is_known(inst, method)) {
         emit_error(inst, id, -32601, "method_not_found", resp);
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         return ESP_OK;
     }
 
     /* Explicit null params is never equivalent to {}. */
     if (params_n != NULL && cJSON_IsNull(params_n)) {
         emit_error(inst, id, -32602, "invalid_params", resp);
-        cJSON_Delete(root);
+        delete_rpc_json_root(root);
         return ESP_OK;
     }
 
@@ -1831,10 +1861,14 @@ esp_err_t cockpit_rpc_process_request(
                 const uint8_t *tbl = NULL;
                 size_t tbl_len = 0u;
                 bool is_weak = false;
-                if (esp_cockpit_security_get_weak_password_table(&tbl, &tbl_len) == ESP_OK) {
-                    (void)cockpit_ecwp_is_weak_password(tbl, tbl_len, norm, norm_len, &is_weak);
+                esp_err_t werr = esp_cockpit_security_get_weak_password_table(&tbl, &tbl_len);
+                if (werr == ESP_OK) {
+                    werr = cockpit_ecwp_is_weak_password(tbl, tbl_len, norm, norm_len, &is_weak);
                 }
-                if (is_weak) {
+                if (werr != ESP_OK) {
+                    cockpit_zeroize(norm, sizeof(norm));
+                    emit_error(inst, id, -32000, "internal_error", resp);
+                } else if (is_weak) {
                     cockpit_zeroize(norm, sizeof(norm));
                     emit_error(inst, id, -32602, "weak_password", resp);
                 } else {
@@ -1949,10 +1983,15 @@ esp_err_t cockpit_rpc_process_request(
                 const uint8_t *tbl = NULL;
                 size_t tbl_len = 0u;
                 bool is_weak = false;
-                if (esp_cockpit_security_get_weak_password_table(&tbl, &tbl_len) == ESP_OK) {
-                    (void)cockpit_ecwp_is_weak_password(tbl, tbl_len, new_norm, new_len, &is_weak);
+                esp_err_t werr = esp_cockpit_security_get_weak_password_table(&tbl, &tbl_len);
+                if (werr == ESP_OK) {
+                    werr = cockpit_ecwp_is_weak_password(tbl, tbl_len, new_norm, new_len, &is_weak);
                 }
-                if (is_weak) {
+                if (werr != ESP_OK) {
+                    cockpit_zeroize(cur_norm, sizeof(cur_norm));
+                    cockpit_zeroize(new_norm, sizeof(new_norm));
+                    emit_error(inst, id, -32000, "internal_error", resp);
+                } else if (is_weak) {
                     cockpit_zeroize(cur_norm, sizeof(cur_norm));
                     cockpit_zeroize(new_norm, sizeof(new_norm));
                     emit_error(inst, id, -32602, "weak_password", resp);
@@ -2161,6 +2200,6 @@ esp_err_t cockpit_rpc_process_request(
         resp->renew_session_idle = false;
     }
 
-    cJSON_Delete(root);
+    delete_rpc_json_root(root);
     return ESP_OK;
 }

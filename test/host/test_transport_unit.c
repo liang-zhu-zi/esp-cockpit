@@ -63,6 +63,35 @@ static void test_json_depth_and_id_extract(void)
     const char *empty_id = "{\"jsonrpc\":\"2.0\",\"id\":\"\"}";
     TEST_ASSERT_NULL(cockpit_tp_extract_json_id_light(empty_id, strlen(empty_id)));
 
+    /* Flat >1024-token array/object DoS payloads must be rejected before cJSON parse. */
+    char flat_arr[4200];
+    size_t pos = 0u;
+    flat_arr[pos++] = '[';
+    for (int i = 0; i < 1100; i++) {
+        if (i > 0) {
+            flat_arr[pos++] = ',';
+        }
+        flat_arr[pos++] = '1';
+    }
+    flat_arr[pos++] = ']';
+    TEST_ASSERT_FALSE(cockpit_tp_json_preflight_within_limits(
+        flat_arr, pos, COCKPIT_JSON_MAX_DEPTH, COCKPIT_JSON_MAX_TOKENS));
+    TEST_ASSERT_NULL(cockpit_tp_extract_json_id_light(flat_arr, pos));
+
+    char flat_obj[8000];
+    pos = 0u;
+    pos += (size_t)snprintf(flat_obj + pos, sizeof(flat_obj) - pos, "{\"id\":\"x\",\"a\":[");
+    for (int i = 0; i < 1050; i++) {
+        if (i > 0) {
+            flat_obj[pos++] = ',';
+        }
+        flat_obj[pos++] = '1';
+    }
+    pos += (size_t)snprintf(flat_obj + pos, sizeof(flat_obj) - pos, "]}");
+    TEST_ASSERT_FALSE(cockpit_tp_json_preflight_within_limits(
+        flat_obj, pos, COCKPIT_JSON_MAX_DEPTH, COCKPIT_JSON_MAX_TOKENS));
+    TEST_ASSERT_NULL(cockpit_tp_extract_json_id_light(flat_obj, pos));
+
     /* Result / error builders produce valid compact JSON. */
     size_t out_len = 0u;
     cJSON *res = cJSON_CreateObject();
@@ -191,6 +220,26 @@ static void test_ws_fragmentation_reassembly(void)
     TEST_ASSERT_FALSE(r.active);
     TEST_ASSERT_NULL(r.buf);
     TEST_ASSERT_EQUAL_size_t(0u, r.len);
+    TEST_ASSERT_EQUAL_size_t(0u, r.cap);
+
+    /* 1024x 1-byte continuation frames complete cleanly with geometric growth. */
+    uint8_t byte_a = 'a';
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_ws_reasm_feed(
+        &r, true, false, false, &byte_a, 1u, 2048u, &msg, &msg_len, &close_code));
+    TEST_ASSERT_NULL(msg);
+    TEST_ASSERT_TRUE(r.cap >= 256u);
+    for (size_t i = 1u; i < 1023u; i++) {
+        TEST_ASSERT_EQUAL(ESP_OK, cockpit_ws_reasm_feed(
+            &r, false, true, false, &byte_a, 1u, 2048u, &msg, &msg_len, &close_code));
+        TEST_ASSERT_NULL(msg);
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_ws_reasm_feed(
+        &r, false, true, true, &byte_a, 1u, 2048u, &msg, &msg_len, &close_code));
+    TEST_ASSERT_NOT_NULL(msg);
+    TEST_ASSERT_EQUAL_size_t(1024u, msg_len);
+    TEST_ASSERT_EQUAL_size_t(0u, r.cap);
+    TEST_ASSERT_FALSE(r.active);
+    cockpit_free(msg);
 }
 
 static void test_keepalive_ctrl_priority_and_drain_gate(void)

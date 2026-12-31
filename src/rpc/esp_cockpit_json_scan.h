@@ -34,7 +34,7 @@ typedef struct {
 
 /* Strict RFC 8259 single-pass pre-scan + cJSON parse + preorder number binding.
  * Enforces:
- *  - max nesting depth 16, max JSON value/key nodes 512
+ *  - max nesting depth 16, max JSON value/key nodes 1024
  *  - valid UTF-8, no raw control chars (<0x20), no \u0000, no lone UTF-16 surrogates
  *  - no duplicate object keys after unescaping
  *  - strict RFC 8259 number grammar (rejects +1, 01, trailing dot, etc.) without strtoll()

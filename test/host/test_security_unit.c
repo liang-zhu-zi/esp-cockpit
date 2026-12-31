@@ -208,6 +208,17 @@ static void test_session_lru_expiry_and_cooldown(void)
     cockpit_login_record_success(&mgr);
     TEST_ASSERT_TRUE(cockpit_login_allow_attempt(&mgr, lt + 501000));
 
+    /* Sliding failure window: repeated failures every 30 s (< 60 s window) must accumulate past 60 s. */
+    int64_t st = 20000000;
+    for (int i = 0; i < 4; i++) {
+        cockpit_login_record_failure(&mgr, st);
+        st += 30000000LL; /* 30 s spacing; total span 90 s > 60 s fixed window */
+    }
+    TEST_ASSERT_EQUAL_UINT32(4u, mgr.consecutive_failures);
+    /* After 60 s of silence, window resets to 1. */
+    cockpit_login_record_failure(&mgr, st + 60000000LL);
+    TEST_ASSERT_EQUAL_UINT32(1u, mgr.consecutive_failures);
+
     cockpit_session_mgr_deinit(&mgr);
 }
 

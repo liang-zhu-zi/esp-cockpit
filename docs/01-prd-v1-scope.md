@@ -1,6 +1,7 @@
 # ESP-Cockpit 首版产品需求基线（v1.0 MVP）
 
 > **文档状态**：需求基线（规范性产品范围、质量要求与验收门槛；不代表功能已实现或已通过验证）。  
+> **v1.1.x 扩展说明**：本文记录首版（v1.0）MVP 范围基线；`v1.1.x` 已在此基础上完成多 Endpoint 双键寻址、`11` 种数据类型（含受限 `struct`/`array`/`raw`）及 `38` 项 `limits` 扩展，最新契约以 `02-spec-c-api.md`、`03-spec-wire-protocol.md` 与 `04-spec-webui.md` 为准。
 > **文档定位**：本文档定义 ESP-Cockpit 首版（v1.0）的**产品边界、非目标（Non-Goals）、安全信任责任划分与整体验收门槛**。为保持单一事实来源（SSOT），具体协议报文、C API 签名及前端渲染细则不再在本文重复展开，请直接查阅以下对应规范：
 > - 治理规则与架构决策：[00-architecture-and-governance.md](./00-architecture-and-governance.md)
 > - 嵌入式 C 集成规范：[02-spec-c-api.md](./02-spec-c-api.md)

@@ -6,7 +6,7 @@ Project build complete. To flash, run:
 or
  idf.py -p PORT flash
 or
- python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/bootloader/bootloader.bin 0x8000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/partition_table/partition-table.bin 0x20000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/esp_cockpit_basic_external_network.bin
+ python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 <SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build/bootloader/bootloader.bin 0x8000 <SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build/partition_table/partition-table.bin 0x20000 <SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build/esp_cockpit_basic_external_network.bin
 or from the "<SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build" directory
  python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash "@flash_args"
 TRIMMED_SIZE:

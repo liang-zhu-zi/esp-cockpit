@@ -9,6 +9,9 @@
 #include "core/esp_cockpit_osal.h"
 #include "esp_cockpit_internal.h"
 #include "security/esp_cockpit_audit.h"
+#ifdef ESP_PLATFORM
+#include "security/esp_cockpit_store_nvs.h"
+#endif
 
 #define CERT_META_MAGIC 0x41544D43u /* 'CMTA' little-endian */
 #define CERT_META_VER   1u
@@ -1061,17 +1064,35 @@ esp_err_t cockpit_pki_generate_csr(
         return ESP_ERR_INVALID_ARG;
     }
     cockpit_mutex_lock(&inst->nvs_audit_lock);
-    if (!inst->has_store) {
-        cockpit_mutex_unlock(&inst->nvs_audit_lock);
-        return ESP_ERR_INVALID_STATE;
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (inst->has_store) {
+        err = platform_generate_csr_with_key(
+            inst->cfg.tls.device_hostname,
+            reuse_pending,
+            &inst->store,
+            out_csr_pem,
+            csr_capacity,
+            out_csr_len);
+    } else {
+#ifdef ESP_PLATFORM
+        cockpit_nvs_store_t tmp_nvs;
+        cockpit_store_ops_t tmp_ops;
+        const esp_err_t oerr = cockpit_nvs_store_open(
+            &tmp_nvs, inst->cfg.tls.storage_partition, inst->cfg.tls.storage_namespace, &tmp_ops);
+        if (oerr == ESP_OK) {
+            err = platform_generate_csr_with_key(
+                inst->cfg.tls.device_hostname,
+                reuse_pending,
+                &tmp_ops,
+                out_csr_pem,
+                csr_capacity,
+                out_csr_len);
+            cockpit_nvs_store_close(&tmp_nvs);
+        } else {
+            err = oerr;
+        }
+#endif
     }
-    const esp_err_t err = platform_generate_csr_with_key(
-        inst->cfg.tls.device_hostname,
-        reuse_pending,
-        &inst->store,
-        out_csr_pem,
-        csr_capacity,
-        out_csr_len);
     cockpit_mutex_unlock(&inst->nvs_audit_lock);
 
     if (err == ESP_OK) {
@@ -1104,15 +1125,40 @@ esp_err_t cockpit_pki_import_certificate_ex(
     cockpit_mutex_unlock(&inst->state_lock);
 
     cockpit_mutex_lock(&inst->nvs_audit_lock);
-    if (!inst->has_store) {
+    const cockpit_store_ops_t *active_store = NULL;
+#ifdef ESP_PLATFORM
+    cockpit_nvs_store_t tmp_nvs;
+    cockpit_store_ops_t tmp_ops;
+    bool opened_tmp = false;
+#endif
+    if (inst->has_store) {
+        active_store = &inst->store;
+    } else {
+#ifdef ESP_PLATFORM
+        const esp_err_t oerr = cockpit_nvs_store_open(
+            &tmp_nvs, inst->cfg.tls.storage_partition, inst->cfg.tls.storage_namespace, &tmp_ops);
+        if (oerr == ESP_OK) {
+            opened_tmp = true;
+            active_store = &tmp_ops;
+        } else {
+            cockpit_mutex_unlock(&inst->nvs_audit_lock);
+            return oerr;
+        }
+#else
         cockpit_mutex_unlock(&inst->nvs_audit_lock);
         return ESP_ERR_INVALID_STATE;
+#endif
     }
 
     uint8_t *pend_pem = NULL;
     size_t pend_len = 0u;
-    esp_err_t err = read_store_blob_alloc(&inst->store, COCKPIT_PKI_KEY_PEND, &pend_pem, &pend_len);
+    esp_err_t err = read_store_blob_alloc(active_store, COCKPIT_PKI_KEY_PEND, &pend_pem, &pend_len);
     if (err != ESP_OK) {
+#ifdef ESP_PLATFORM
+        if (opened_tmp) {
+            cockpit_nvs_store_close(&tmp_nvs);
+        }
+#endif
         cockpit_mutex_unlock(&inst->nvs_audit_lock);
         return (err == ESP_ERR_NO_MEM) ? ESP_ERR_NO_MEM : ESP_ERR_NOT_FOUND;
     }
@@ -1129,23 +1175,52 @@ esp_err_t cockpit_pki_import_certificate_ex(
     if (err != ESP_OK) {
         cockpit_zeroize(pend_pem, pend_len);
         cockpit_free(pend_pem);
+#ifdef ESP_PLATFORM
+        if (opened_tmp) {
+            cockpit_nvs_store_close(&tmp_nvs);
+        }
+#endif
         cockpit_mutex_unlock(&inst->nvs_audit_lock);
         return ESP_ERR_INVALID_ARG;
     }
 
-    err = cockpit_pki_promote_cert_ab(&inst->store, cert_pem, cert_pem_len, pend_pem, pend_len);
+    err = cockpit_pki_promote_cert_ab(active_store, cert_pem, cert_pem_len, pend_pem, pend_len);
     cockpit_zeroize(pend_pem, pend_len);
     cockpit_free(pend_pem);
 
-    if (err == ESP_OK && inst->audit_ctx.initialized) {
-        (void)cockpit_audit_record(
-            &inst->audit_ctx,
-            ESP_COCKPIT_AUDIT_CERT_ROTATED,
-            authenticated_admin,
-            time_trusted,
-            time_trusted ? cockpit_time_utc_sec() : 0,
-            cockpit_time_us());
+    if (err == ESP_OK) {
+        if (inst->audit_ctx.initialized) {
+            (void)cockpit_audit_record(
+                &inst->audit_ctx,
+                ESP_COCKPIT_AUDIT_CERT_ROTATED,
+                authenticated_admin,
+                time_trusted,
+                time_trusted ? cockpit_time_utc_sec() : 0,
+                cockpit_time_us());
+        }
+#ifdef ESP_PLATFORM
+        else if (opened_tmp) {
+#if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
+            cockpit_audit_ctx_t tmp_audit;
+            if (cockpit_audit_init(&tmp_audit, active_store, CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY) == ESP_OK) {
+                (void)cockpit_audit_record(
+                    &tmp_audit,
+                    ESP_COCKPIT_AUDIT_CERT_ROTATED,
+                    authenticated_admin,
+                    time_trusted,
+                    time_trusted ? cockpit_time_utc_sec() : 0,
+                    cockpit_time_us());
+                (void)cockpit_audit_flush(&tmp_audit);
+            }
+#endif
+        }
+#endif
     }
+#ifdef ESP_PLATFORM
+    if (opened_tmp) {
+        cockpit_nvs_store_close(&tmp_nvs);
+    }
+#endif
     cockpit_mutex_unlock(&inst->nvs_audit_lock);
 
     if (err != ESP_OK) {

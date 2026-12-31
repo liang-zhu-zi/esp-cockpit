@@ -321,6 +321,28 @@ esp_err_t esp_cockpit_audit_read(
             max_entries,
             out_count,
             out_dropped);
+    } else {
+#ifdef ESP_PLATFORM
+        cockpit_nvs_store_t tmp_nvs;
+        cockpit_store_ops_t tmp_ops;
+        const esp_err_t oerr = cockpit_nvs_store_open(
+            &tmp_nvs, handle->cfg.tls.storage_partition, handle->cfg.tls.storage_namespace, &tmp_ops);
+        if (oerr == ESP_OK) {
+            cockpit_audit_ctx_t tmp_audit;
+            if (cockpit_audit_init(&tmp_audit, &tmp_ops, CONFIG_ESP_COCKPIT_AUDIT_RING_CAPACITY) == ESP_OK) {
+                err = cockpit_audit_read_entries(
+                    &tmp_audit,
+                    start_seq,
+                    out_entries,
+                    max_entries,
+                    out_count,
+                    out_dropped);
+            }
+            cockpit_nvs_store_close(&tmp_nvs);
+        } else {
+            err = oerr;
+        }
+#endif
     }
     cockpit_mutex_unlock(&handle->nvs_audit_lock);
     cockpit_mutex_unlock(&handle->state_lock);

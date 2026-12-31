@@ -389,14 +389,31 @@ export function chunkItems<T>(items: T[], chunkSize: number): T[][] {
 }
 
 /**
- * Returns true strictly when nextSeq > lastSeq using BigInt decimal comparison.
+ * Safely parse a decimal BigInt string without throwing SyntaxError.
+ */
+export function parseBigIntSafe(raw: string | null | undefined): bigint | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!/^-?\d+$/.test(trimmed)) return null;
+  try {
+    return BigInt(trimmed);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Returns true strictly when nextSeq > lastSeq using safe BigInt decimal comparison.
  */
 export function isNewerSequence(nextSeq: string, lastSeq: string | null): boolean {
-  const next = BigInt(nextSeq);
+  const next = parseBigIntSafe(nextSeq);
+  if (next === null) return false;
   if (lastSeq === null) {
     return true;
   }
-  return next > BigInt(lastSeq);
+  const last = parseBigIntSafe(lastSeq);
+  if (last === null) return true;
+  return next > last;
 }
 
 /**

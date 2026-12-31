@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { translate, type Locale } from '../i18n';
 import { RpcClient, RpcClientError } from '../rpc';
 import type {
@@ -8,7 +8,7 @@ import type {
   CertInfoResult,
   CsrResult,
 } from '../types';
-import { validatePasswordPolicy } from '../validation';
+import { parseBigIntSafe, validatePasswordPolicy } from '../validation';
 
 interface SecurityPanelProps {
   locale: Locale;
@@ -61,13 +61,23 @@ export function SecurityPanel({
   const [auditDropped, setAuditDropped] = useState('0');
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditErr, setAuditErr] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadCertInfo = async () => {
     if (!canCert) return;
     try {
       const info = await rpc.call<CertInfoResult>('esp_cockpit.cert.info.get');
+      if (!mountedRef.current) return;
       setCertInfo(info);
     } catch (err) {
+      if (!mountedRef.current) return;
       if (err instanceof RpcClientError) {
         setCertMsg({ kind: 'error', text: err.message });
       }
@@ -89,6 +99,7 @@ export function SecurityPanel({
         const params: Record<string, unknown> = { limit };
         if (cursor !== null) params.startSeq = cursor;
         const res = await rpc.call<AuditListResult>('esp_cockpit.audit.list', params);
+        if (!mountedRef.current) return;
         dropped = res.droppedCount;
         for (const item of res.items) {
           bySeq.set(item.recordSeq, item);
@@ -100,17 +111,19 @@ export function SecurityPanel({
       }
 
       const sorted = Array.from(bySeq.values()).sort((a, b) => {
-        const sa = BigInt(a.recordSeq);
-        const sb = BigInt(b.recordSeq);
+        const sa = parseBigIntSafe(a.recordSeq) ?? 0n;
+        const sb = parseBigIntSafe(b.recordSeq) ?? 0n;
         if (sa === sb) return 0;
         return sa < sb ? 1 : -1;
       });
+      if (!mountedRef.current) return;
       setAuditDropped(dropped);
       setAuditEntries(sorted);
     } catch (err) {
+      if (!mountedRef.current) return;
       setAuditErr(err instanceof Error ? err.message : 'Failed to load audit log');
     } finally {
-      setAuditBusy(false);
+      if (mountedRef.current) setAuditBusy(false);
     }
   };
 
@@ -222,19 +235,24 @@ export function SecurityPanel({
       // Device reloads HTTPS listener briefly while keeping RAM session intact.
       for (let attempt = 0; attempt < 10; attempt++) {
         await new Promise((r) => setTimeout(r, 500));
+        if (!mountedRef.current) return;
         try {
           const info = await rpc.call<CertInfoResult>('esp_cockpit.cert.info.get');
+          if (!mountedRef.current) return;
           setCertInfo(info);
           setCertMsg({ kind: 'ok', text: t('sec.importOk') });
           return;
         } catch (pollErr) {
+          if (!mountedRef.current) return;
           if (pollErr instanceof RpcClientError && pollErr.httpStatus === 401) {
             return;
           }
         }
       }
+      if (!mountedRef.current) return;
       setCertMsg({ kind: 'warn', text: t('sec.importPollTimeout') });
     } catch (err) {
+      if (!mountedRef.current) return;
       setCertMsg({
         kind: 'error',
         text: err instanceof Error ? err.message : t('sec.importError'),
@@ -415,7 +433,7 @@ export function SecurityPanel({
             </button>
           </div>
           {auditErr && <div class="alert alert-error" role="alert">{auditErr}</div>}
-          {BigInt(auditDropped || '0') > 0n && (
+          {(parseBigIntSafe(auditDropped || '0') ?? 0n) > 0n && (
             <p class="muted">{t('sec.auditDropped')} {auditDropped}</p>
           )}
           {auditEntries.length === 0 ? (
@@ -425,11 +443,11 @@ export function SecurityPanel({
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>{t('sec.auditSeq')}</th>
-                    <th>{t('sec.auditEvent')}</th>
-                    <th>{t('sec.auditActor')}</th>
-                    <th>{t('sec.auditTime')}</th>
-                    <th>{t('sec.auditCount')}</th>
+                    <th scope="col">{t('sec.auditSeq')}</th>
+                    <th scope="col">{t('sec.auditEvent')}</th>
+                    <th scope="col">{t('sec.auditActor')}</th>
+                    <th scope="col">{t('sec.auditTime')}</th>
+                    <th scope="col">{t('sec.auditCount')}</th>
                   </tr>
                 </thead>
                 <tbody>

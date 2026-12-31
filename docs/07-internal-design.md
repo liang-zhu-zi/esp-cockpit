@@ -28,7 +28,7 @@
 | `cmake/webui_embed.cmake` | 构建期前端校验与固定符号嵌入 | 纯 CMake 校验 Gzip 魔数、`FEXTRA`、`ECUI`、`protocol_major == 1`、`bundle_version > 0` 并拷贝为固定符号 `_binary_webui_embedded_gz_start/_end` |
 | `tools/pack_webui.py` | WebUI 单文件 `FEXTRA` 打包与签名脚本 | 无私钥模式零第三方依赖；LF 换行归一化与严格 CSP 静态检查 |
 | `tools/gen_weak_passwords.py` | 离线弱密码拒绝表生成器 | 纯 Python 3 标准库；不解析 `#` 注释；校验零 64 位碰撞与非空输入；输出 `ECWP` v1 二进制（及可选 C 数组） |
-| `assets/` | 预构建前端包与合规离线词表 | `webui_default.gz`、`weak_passwords_default.txt`（10,000 条，无 `#` 注释行）、`weak_passwords_default.NOTICE` |
+| `assets/` | 预构建前端包与合规离线词表 | `webui_default.gz`、`webui_default.NOTICE`、`weak_passwords_default.txt`（10,000 条，无 `#` 注释行）、`weak_passwords_default.NOTICE` |
 | `include/esp_cockpit.h` | 公共 C API 与描述符声明 | 严格与 `02-spec-c-api.md §1` 一致（34 个公共 API，英文注释） |
 | `src/esp_cockpit_internal.h` | 内部跨模块契约与 Kconfig 归一化 | `ESP_PLATFORM` 下未定义 bool `CONFIG_ESP_COCKPIT_*` 一律定义为 `0`（绝不可默认为 `1`）；仅 Host 分支提供默认 `1` |
 | `src/core/` | 实例状态机、配额保留、锁全序、事件派发、Context D、`esp_cockpit_fi.c`（仅测试构建） | 负责全部 `new()` 描述符静态校验、`stop()` 排空防 UAF、重入检测与 `maintenance_lock` |

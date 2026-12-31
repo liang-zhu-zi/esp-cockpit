@@ -38,6 +38,12 @@ READ_4_ATTRS_PARAMS = {
         {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}},
         {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "temp_c"}},
         {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "mode"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "counter"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "energy_wh"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "fault_mask"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "calib_blob"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "schedule"}},
+        {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "levels"}},
     ]
 }
 
@@ -376,6 +382,9 @@ class StressWsClient:
                 "items": [
                     {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}},
                     {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "temp_c"}},
+                    {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "counter"}},
+                    {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "schedule"}},
+                    {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "levels"}},
                 ]
             },
         }))

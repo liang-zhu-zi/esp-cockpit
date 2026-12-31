@@ -56,10 +56,86 @@ bool cockpit_tp_json_depth_within_limit(const char *buf, size_t len, uint32_t ma
     return true;
 }
 
+static bool is_json_ws(char ch)
+{
+    return (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n');
+}
+
+static bool is_json_delim(char ch)
+{
+    return (is_json_ws(ch) || ch == ',' || ch == ':' || ch == '{' || ch == '}' || ch == '[' || ch == ']');
+}
+
+bool cockpit_tp_json_preflight_within_limits(
+    const char *buf,
+    size_t len,
+    uint32_t max_depth,
+    size_t max_tokens)
+{
+    if (buf == NULL || len == 0u || max_tokens == 0u) {
+        return false;
+    }
+    uint32_t depth = 0u;
+    size_t tokens = 0u;
+    bool in_str = false;
+    bool esc = false;
+    for (size_t i = 0u; i < len; i++) {
+        const char ch = buf[i];
+        if (in_str) {
+            if (esc) {
+                esc = false;
+            } else if (ch == '\\') {
+                esc = true;
+            } else if (ch == '"') {
+                in_str = false;
+            }
+            continue;
+        }
+        if (is_json_ws(ch) || ch == ',' || ch == ':') {
+            continue;
+        }
+        if (ch == '"') {
+            tokens++;
+            if (tokens > max_tokens) {
+                return false;
+            }
+            in_str = true;
+        } else if (ch == '{' || ch == '[') {
+            depth++;
+            tokens++;
+            if (depth > max_depth || tokens > max_tokens) {
+                return false;
+            }
+        } else if (ch == '}' || ch == ']') {
+            if (depth > 0u) {
+                depth--;
+            }
+        } else {
+            /* Primitive token (number, true, false, null). */
+            tokens++;
+            if (tokens > max_tokens) {
+                return false;
+            }
+            while ((i + 1u) < len && !is_json_delim(buf[i + 1u]) && buf[i + 1u] != '"') {
+                i++;
+            }
+        }
+    }
+    return (tokens > 0u);
+}
+
 char *cockpit_tp_extract_json_id_light(const char *body, size_t len)
 {
     if (body == NULL || len == 0u ||
-        !cockpit_tp_json_depth_within_limit(body, len, COCKPIT_JSON_MAX_DEPTH)) {
+        !cockpit_tp_json_preflight_within_limits(
+            body, len, COCKPIT_JSON_MAX_DEPTH, COCKPIT_JSON_MAX_TOKENS)) {
+        return NULL;
+    }
+    size_t start = 0u;
+    while (start < len && is_json_ws(body[start])) {
+        start++;
+    }
+    if (start >= len || body[start] != '{') {
         return NULL;
     }
     cJSON *root = cJSON_ParseWithLength(body, len);
@@ -213,6 +289,7 @@ void cockpit_ws_reasm_reset(cockpit_ws_reasm_t *r)
     cockpit_free(r->buf);
     r->buf = NULL;
     r->len = 0u;
+    r->cap = 0u;
     r->active = false;
 }
 
@@ -260,7 +337,10 @@ esp_err_t cockpit_ws_reasm_feed(
             }
             return ESP_ERR_INVALID_SIZE;
         }
-        uint8_t *buf = (uint8_t *)cockpit_alloc_psram_preferred(len + 1u);
+        const size_t init_cap = final ? (len + 1u) : ((len + 1u < 256u) ? 256u : (len + 1u));
+        const size_t max_cap = max_request_bytes + 1u;
+        const size_t alloc_cap = (init_cap > max_cap) ? max_cap : init_cap;
+        uint8_t *buf = (uint8_t *)cockpit_alloc_psram_preferred(alloc_cap);
         if (buf == NULL) {
             return ESP_ERR_NO_MEM;
         }
@@ -274,6 +354,7 @@ esp_err_t cockpit_ws_reasm_feed(
         } else {
             r->buf = buf;
             r->len = len;
+            r->cap = alloc_cap;
             r->active = true;
         }
         return ESP_OK;
@@ -293,27 +374,44 @@ esp_err_t cockpit_ws_reasm_feed(
             return ESP_ERR_INVALID_SIZE;
         }
         const size_t new_len = r->len + len;
-        uint8_t *merged = (uint8_t *)cockpit_alloc_psram_preferred(new_len + 1u);
-        if (merged == NULL) {
-            return ESP_ERR_NO_MEM;
-        }
-        if (r->len > 0u && r->buf != NULL) {
-            memcpy(merged, r->buf, r->len);
+        const size_t needed = new_len + 1u;
+        uint8_t *target = r->buf;
+        size_t new_cap = r->cap;
+        if (target == NULL || needed > r->cap) {
+            const size_t max_cap = max_request_bytes + 1u;
+            size_t grown = (r->cap > 0u && r->cap <= (SIZE_MAX / 2u)) ? (r->cap * 2u) : 256u;
+            if (grown < needed) {
+                grown = needed;
+            }
+            if (grown > max_cap) {
+                grown = max_cap;
+            }
+            uint8_t *merged = (uint8_t *)cockpit_alloc_psram_preferred(grown);
+            if (merged == NULL) {
+                return ESP_ERR_NO_MEM;
+            }
+            if (r->len > 0u && r->buf != NULL) {
+                memcpy(merged, r->buf, r->len);
+            }
+            cockpit_free(r->buf);
+            target = merged;
+            new_cap = grown;
         }
         if (len > 0u) {
-            memcpy(merged + r->len, data, len);
+            memcpy(target + r->len, data, len);
         }
-        merged[new_len] = '\0';
-        cockpit_free(r->buf);
+        target[new_len] = '\0';
         if (final) {
             r->buf = NULL;
             r->len = 0u;
+            r->cap = 0u;
             r->active = false;
-            *out_msg = (char *)merged;
+            *out_msg = (char *)target;
             *out_len = new_len;
         } else {
-            r->buf = merged;
+            r->buf = target;
             r->len = new_len;
+            r->cap = new_cap;
         }
         return ESP_OK;
     }

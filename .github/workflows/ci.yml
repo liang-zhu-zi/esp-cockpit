@@ -18,6 +18,7 @@ jobs:
           test ! -e include/esp_cockpit_test_fi.h
           ! grep -rn "CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y" examples/
           ! grep -rn --exclude-dir=node_modules --exclude-dir=test-results "/home/" test/e2e_webui/
+          ! grep -rn --exclude="SHA256SUMS.txt" "\.gemini/antigravity/brain" docs/evidence/
           gzip -t assets/webui_default.gz
           test -f assets/webui_default.NOTICE
           test -f assets/weak_passwords_default.NOTICE
@@ -68,7 +69,7 @@ jobs:
             --input dist/index.html \
             --output /tmp/webui_default.ci.gz \
             --protocol-major 1 \
-            --bundle-version 1
+            --bundle-version 2
           cmp -s /tmp/webui_default.ci.gz ../assets/webui_default.gz
 
       - name: Typecheck L3 Playwright suite
@@ -105,6 +106,16 @@ jobs:
           - name: cockpit-e2e-test
             project: test_apps/cockpit_e2e_test
             sdkconfig_extra: ""
+          - name: cockpit-e2e-test-wifi
+            project: test_apps/cockpit_e2e_test
+            sdkconfig_extra: |
+              CONFIG_E2E_MODE_CONFIG_A_WIFI=y
+              CONFIG_E2E_WIFI_SSID="ci-dummy"
+              CONFIG_E2E_WIFI_PASSWORD="ci-dummy-password"
+          - name: cockpit-e2e-test-fi
+            project: test_apps/cockpit_e2e_test
+            sdkconfig_extra: |
+              CONFIG_ESP_COCKPIT_ENABLE_FAULT_INJECTION=y
           - name: bsp-smoke-test
             project: test_apps/bsp_smoke_test
             sdkconfig_extra: ""

@@ -4,7 +4,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: **`v1.1.0` released (`docs/02/03/04/07` promoted to formal frozen baselines; verified on `esp32s31` Config-A Wi-Fi & Config-B Ethernet)**. The upgrade splits cluster addressing into explicit `endpointId` + `clusterId` (with optional `endpointLabel` / `clusterLabel`), expands the data model to 11 types (9 scalars: `boolean`, `integer` + `step`, `number` + `step`/`precision`, `int64`/`uint64` decimal strings + `step`, `enum`, `string`, `bitmap`, `raw`, plus bounded `struct` and `array` with max depth `<= 2`), expands the public C API from 30 to **34** functions (adding 4 `esp_cockpit_arena_alloc_*()` callback arena helpers), and expands `limits` from 34 to **38** fields (`maxRawBytes = 1024`, `maxStructFields = 16`, `maxArrayItems = 32`, `maxValueArenaBytes = 16384`). Automated verification passed Host L1 (**`17/17`**, ASan/UBSan, C17/C23/C++20/C++26 including `test_datamodel_unit` and all 11-type macros), WebUI Vitest (**`18/18`**), reproducible `assets/webui_default.gz` (`102,967 B` raw → **`32,338 B`** gz, incl. adjacent `.save-notice`, inline `.cmd-op-status`, and floating `.ops-bar` UX polish), L3 TypeScript `tsc --noEmit` (0 errors), minimal-trimmed `esp32s31` build (`0xeb7e0 B`, 54% free), `compote component pack` (`475,384 B`, archive audited) + packed-example build (`0x153f90 B`, 34% free), dual-config live-board regression (**Config-A Wi-Fi STA & Config-B Ethernet**: 9/9 E2E including `ch1/io` 6-type read/write & Config-B `ch1_io_wss_push=5/5` composite WSS push, P0-1 boundary checks, white-box `FI-01..FI-05`, Playwright + axe-core L3 including interactive `Extended I/O` edit/save/refresh + post-UX-polish Config-B `playwright_l3_ux_config_b.log` with 0 CSP/WCAG 2.2 AA violations, and full-feature `examples/basic_external_network` w/ mDNS `esp-demo.local`), and Config-B 30-minute `stress_5x5.py` + 3-round Test D (`overall_pass=true`, HTTP `9,002/0`, WSS `17,998` msgs, `0` drops/`seq_err`/fatal/`ctrl queue full`, heap leak-free). Evidence is archived in `docs/evidence/datamodel-upgrade-2026-12-31/`. The 1h 5+5 soaks and 30-minute idle-timeout WSS `4401` verification (Config-B) carry forward from the `v1.0.0` archived baseline. Browser verification for `v1.0.0` ran on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
+> **Current Status**: **`v1.1.1` stabilization in progress (built on frozen `v1.1.0` specifications `docs/02/03/04/07`; pending clean-commit `v1.1.1` live-board regression sign-off on `esp32s31` Config-A Wi-Fi & Config-B Ethernet)**. `v1.1.1` fixes P0/P1/P2 transport, security, lifecycle, WebUI (`--bundle-version 2`, `106,609 B` raw → `33,236 B` gz), packaging, and CI/doc findings discovered during the `v1.1.0` status review while keeping `include/esp_cockpit.h` (34 public APIs, 11 types, 38 `limits`) unchanged. Prior `v1.1.0` evidence (Host L1 `17/17`, Config-A/B E2E/FI/P0-1/L3/example, Config-B 30-min 5+5 stress) is archived in `docs/evidence/datamodel-upgrade-2026-12-31/`, and dual-config 1h 5+5 soaks + Config-B 30-min idle-timeout `4401` carry forward from the `v1.0.0` baseline. Browser verification for `v1.0.0` ran on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
 
 ## Target Baseline
 
@@ -27,7 +27,7 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 - `test/include/esp_cockpit_test_fi.h` — Private white-box fault injection header (test builds only)
 - `test/host/` — Linux host tests (Unity, ASan/UBSan, FI hooks, gnu17/gnu23/gnu++20/gnu++26, CMake validator, packager, and ECWP generator tests)
 - `test/e2e_webui/` — Playwright + axe-core live-board browser L3 test suite
-- `docs/` — Governance, PRD, frozen v1.0 specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
+- `docs/` — Governance, PRD, frozen v1.0 / v1.1.x specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
 
 ## Installation
 
@@ -37,7 +37,7 @@ Add `esp-cockpit` to your component's `idf_component.yml`. Installing directly f
 dependencies:
   esp-cockpit:
     git: "https://github.com/liang-zhu-zi/esp-cockpit.git"
-    version: "v1.1.0"
+    version: "v1.1.1"
 ```
 
 When consuming from the ESP Component Registry, specify the published namespace prefix (`<namespace>/esp-cockpit`):

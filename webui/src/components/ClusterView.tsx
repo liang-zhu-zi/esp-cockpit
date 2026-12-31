@@ -37,6 +37,7 @@ import {
 } from '../validation';
 import type { TrackedOperation } from './OperationBar';
 import {
+  ConflictValueView,
   EditableValueControl,
   formatReadOnlyValue,
   initialValueForSchema,
@@ -222,7 +223,14 @@ export function ClusterView({
         if (loadGenRef.current !== myGen) return;
         if (err instanceof RpcClientError && err.code === -32009 && !retried) {
           retried = true;
-          await onCapabilitiesRefresh();
+          try {
+            await onCapabilitiesRefresh();
+          } catch (capErr) {
+            if (loadGenRef.current !== myGen) return;
+            setLoadError(capErr instanceof Error ? capErr.message : t('cluster.loadError'));
+            setLoading(false);
+            return;
+          }
           if (loadGenRef.current !== myGen) return;
           continue;
         }
@@ -432,6 +440,7 @@ export function ClusterView({
       return;
     }
 
+    const myGen = loadGenRef.current;
     setSaveBusy(true);
     let okCount = 0;
     let errCount = 0;
@@ -451,6 +460,7 @@ export function ClusterView({
       }));
       try {
         const res = await rpc.call<WriteResult>('esp_cockpit.write', { items: reqItems });
+        if (loadGenRef.current !== myGen) return;
         const okUpdates: { entry: { attr: AttributeSchema; value: JsonValue }; version?: string }[] = [];
         const errUpdates: { aid: string; message: string }[] = [];
         for (const it of res.items) {
@@ -474,18 +484,19 @@ export function ClusterView({
             const aid = upd.entry.attr.id;
             const cur = next[aid];
             if (!cur) continue;
+            const readable = upd.entry.attr.access.includes('read');
             next[aid] = {
               ...cur,
-              deviceValue: upd.entry.value,
+              deviceValue: readable ? upd.entry.value : null,
               deviceVersion: upd.version ?? cur.deviceVersion,
-              hasDeviceValue: upd.entry.attr.access.includes('read'),
+              hasDeviceValue: readable,
               isDirty: false,
               bgHint: undefined,
               latestRemoteValue: undefined,
               latestRemoteVersion: undefined,
               fieldError: null,
               conflict: null,
-              draft: upd.entry.attr.access.includes('read') ? cur.draft : initialValueForSchema(upd.entry.attr),
+              draft: readable ? cur.draft : initialValueForSchema(upd.entry.attr),
             };
           }
           for (const eu of errUpdates) {
@@ -528,6 +539,7 @@ export function ClusterView({
               },
             })),
           });
+          if (loadGenRef.current !== myGen) return;
           setAttrs((prev) => {
             const next = { ...prev };
             for (const it of rd.items) {
@@ -554,6 +566,7 @@ export function ClusterView({
       }
     }
 
+    if (loadGenRef.current !== myGen) return;
     setSaveBusy(false);
     if (hasUnknownOutcome) {
       setSaveNotice({
@@ -608,6 +621,7 @@ export function ClusterView({
   const handlePrepareOverwrite = async (a: AttributeSchema) => {
     const cur = attrs[a.id];
     if (!cur || !cur.conflict) return;
+    const myGen = loadGenRef.current;
     let latestVersion = cur.conflict.remoteVersion;
     if (cur.conflict.isWriteOnly) {
       try {
@@ -622,6 +636,7 @@ export function ClusterView({
             },
           ],
         });
+        if (loadGenRef.current !== myGen) return;
         const it = rd.items[0];
         if (it?.status === 'ok' && it.version) {
           latestVersion = it.version;
@@ -630,6 +645,7 @@ export function ClusterView({
         // Keep existing remoteVersion if refresh fails.
       }
     }
+    if (loadGenRef.current !== myGen) return;
     setAttrs((prev) => {
       const c = prev[a.id];
       if (!c) return prev;
@@ -674,6 +690,7 @@ export function ClusterView({
       },
     }));
 
+    const myGen = loadGenRef.current;
     try {
       const res =
         cmd.kind === 'command'
@@ -684,6 +701,7 @@ export function ClusterView({
               arguments: argsObj,
             })
           : await rpc.call<InvokeResult>(cmd.id, argsObj);
+      if (loadGenRef.current !== myGen) return;
 
       if (res.status === 'accepted') {
         onOperationAccepted({
@@ -715,6 +733,7 @@ export function ClusterView({
         }));
       }
     } catch (err) {
+      if (loadGenRef.current !== myGen) return;
       const unknown = err instanceof RpcClientError && (err.isTimeout || err.isNetwork);
       setCmdDrafts((prev) => ({
         ...prev,
@@ -937,19 +956,29 @@ export function ClusterView({
                         <div>
                           <div class="small muted">{t('cluster.deviceValue')}</div>
                           <div class="mono small">
-                            {formatReadOnlyValue(
-                              locale, cluster.endpointId, cluster.clusterId, a.id, a,
-                              st.conflict.remoteValue ?? null,
-                            )}
+                            <ConflictValueView
+                              locale={locale}
+                              endpointId={cluster.endpointId}
+                              clusterId={cluster.clusterId}
+                              itemId={a.id}
+                              schema={a}
+                              value={st.conflict.remoteValue ?? null}
+                              otherValue={st.draft}
+                            />
                           </div>
                         </div>
                         <div>
                           <div class="small muted">{t('cluster.yourDraft')}</div>
                           <div class="mono small">
-                            {formatReadOnlyValue(
-                              locale, cluster.endpointId, cluster.clusterId, a.id, a,
-                              st.draft,
-                            )}
+                            <ConflictValueView
+                              locale={locale}
+                              endpointId={cluster.endpointId}
+                              clusterId={cluster.clusterId}
+                              itemId={a.id}
+                              schema={a}
+                              value={st.draft}
+                              otherValue={st.conflict.remoteValue ?? null}
+                            />
                           </div>
                         </div>
                       </div>

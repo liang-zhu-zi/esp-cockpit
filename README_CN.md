@@ -4,7 +4,7 @@
 
 一个独立、模块化的 ESP-IDF 组件，用于通过 HTTPS/WSS 之上的 JSON-RPC 2.0 在 Espressif SoC 上构建安全的本地 Web 管理门户。
 
-> **当前状态**：**`v1.1.0` 已正式发布（规范 `02/03/04/07` 已晋升为正式冻结基准；已在 `esp32s31` Config-A Wi-Fi 与 Config-B Ethernet 上实机验证通过）**。本次升级将 Cluster 寻址拆分为显式的 `endpointId` + `clusterId`（支持可选 `endpointLabel` / `clusterLabel`），将数据模型扩展至 11 种类型（9 种标量：`boolean`、`integer` + `step`、`number` + `step`/`precision`、`int64`/`uint64` 十进制字符串 + `step`、`enum`、`string`、`bitmap`、`raw`，以及嵌套深度 `<= 2` 的受限 `struct` 和 `array`），公共 C API 由 30 个扩展为 **34** 个（新增 4 个 `esp_cockpit_arena_alloc_*()` 回调 arena 分配函数），`limits` 由 34 项扩展为 **38** 项（`maxRawBytes = 1024`、`maxStructFields = 16`、`maxArrayItems = 32`、`maxValueArenaBytes = 16384`）。自动化验证已通过 Host L1（**`17/17`**，ASan/UBSan，C17/C23/C++20/C++26，含 `test_datamodel_unit` 与全部 11 类型宏）、WebUI Vitest（**`18/18`**）、可复现的 `assets/webui_default.gz`（原始 `102,967 B` → Gzip **`32,338 B`**，含贴近保存栏的 `.save-notice`、内联 `.cmd-op-status` 与右下悬浮 `.ops-bar` 体验优化）、L3 TypeScript `tsc --noEmit`（零错误）、最小裁剪 `esp32s31` 构建（`0xeb7e0 B`，剩余 54%）、`compote component pack`（`475,384 B`，清单审计通过）+ 打包引用示例构建（`0x153f90 B`，剩余 34%）、双配置实机回归（**Config-A Wi-Fi STA 与 Config-B Ethernet**：9/9 E2E 含 `ch1/io` 6 类型读写与 Config-B `ch1_io_wss_push=5/5` 复合类型 WSS 推送、P0-1 边界校验、白盒 `FI-01..FI-05`、Playwright + axe-core L3 含 `Extended I/O` 交互编辑/保存/刷新及 UX 优化后 Config-B 回归 `playwright_l3_ux_config_b.log` 且 0 CSP/WCAG 2.2 AA 违规、以及带 mDNS `esp-demo.local` 的全特性 `examples/basic_external_network`）及 Config-B 30 分钟 `stress_5x5.py` + 3 轮 Test D（`overall_pass=true`，HTTP `9,002/0`，WSS `17,998` 消息，`0` 丢包/`seq_err`/致命错误/`ctrl queue full`，堆无泄漏）。证据归档位于 `docs/evidence/datamodel-upgrade-2026-12-31/`。双配置 1h 5+5 长稳与 Config-B 30 分钟空闲超时 WSS `4401` 验证承袭自 `v1.0.0` 归档基线。`v1.0.0` 浏览器人工验收覆盖 Windows Edge/Chrome 与 iOS Safari（**macOS Safari/Chrome、Android Chrome 与手动读屏实测因不具备测试条件已在 v1.0 取消**）。产品/量产签署仍由产品厂商依据 `docs/06-qa-and-support-matrix.md` 独立负责。
+> **当前状态**：**`v1.1.1` 收口修复中（基于 `v1.1.0` 正式冻结规范 `docs/02/03/04/07`；待完成 `v1.1.1` 干净提交 `esp32s31` Config-A Wi-Fi 与 Config-B Ethernet 实机回归签收）**。`v1.1.1` 修复了 `v1.1.0` 状态评审发现的 P0/P1/P2 传输层、安全、生命周期、WebUI（`--bundle-version 2`，原始 `106,609 B` → Gzip `33,236 B`）、打包及 CI/文档问题，同时保持 `include/esp_cockpit.h`（34 个公共 API、11 种类型、38 项 `limits`）不变。此前 `v1.1.0` 证据（Host L1 `17/17`、Config-A/B E2E/FI/P0-1/L3/示例、Config-B 30 分钟 5+5 长稳）归档于 `docs/evidence/datamodel-upgrade-2026-12-31/`，双配置 1h 5+5 长稳与 Config-B 30 分钟空闲超时 WSS `4401` 验证承袭自 `v1.0.0` 归档基线。`v1.0.0` 浏览器人工验收覆盖 Windows Edge/Chrome 与 iOS Safari（**macOS Safari/Chrome、Android Chrome 与手动读屏实测因不具备测试条件已在 v1.0 取消**）。产品/量产签署仍由产品厂商依据 `docs/06-qa-and-support-matrix.md` 独立负责。
 
 ## 目标基线
 
@@ -27,7 +27,7 @@
 - `test/include/esp_cockpit_test_fi.h` — 私有白盒故障注入头文件（仅测试构建使用）
 - `test/host/` — Linux 宿主机测试（Unity、ASan/UBSan、FI 钩子、`gnu17`/`gnu23`/`gnu++20`/`gnu++26`、CMake 校验器、打包工具与 `ECWP` 生成器测试）
 - `test/e2e_webui/` — Playwright + axe-core 实机浏览器 L3 测试套件
-- `docs/` — 治理规则、PRD、v1.0 规范、内部设计、QA 支持矩阵与脱敏证据归档（入口：[docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md)）
+- `docs/` — 治理规则、PRD、冻结 v1.0 / v1.1.x 规范、内部设计、QA 支持矩阵与脱敏证据归档（入口：[docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md)）
 
 ## 安装
 
@@ -37,7 +37,7 @@
 dependencies:
   esp-cockpit:
     git: "https://github.com/liang-zhu-zi/esp-cockpit.git"
-    version: "v1.1.0"
+    version: "v1.1.1"
 ```
 
 从 ESP Component Registry 引用时，请填写发布命名空间前缀（`<namespace>/esp-cockpit`）：

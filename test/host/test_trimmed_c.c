@@ -1,5 +1,7 @@
+#include <string.h>
 #include "unity.h"
 #include "esp_cockpit.h"
+#include "rpc/esp_cockpit_rpc_dispatch.h"
 
 void setUp(void) {}
 void tearDown(void) {}
@@ -57,9 +59,60 @@ static void test_trimmed_allows_smaller_cert_limits(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(handle));
 }
 
+static void test_trimmed_csrf_allowlist_fail_closed(void)
+{
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "esp-trimmed.local";
+    cfg.tls.storage_namespace = "cockpit";
+
+    const esp_cockpit_app_descriptor_t app = {
+        .namespace_id = "com.example.trimmed",
+        .clusters = NULL,
+        .cluster_count = 0u,
+        .methods = NULL,
+        .method_count = 0u,
+        .capabilities = NULL,
+        .capability_count = 0u,
+        .app_error_first = 0,
+        .app_error_last = 0,
+    };
+    esp_cockpit_handle_t handle = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &app, &handle));
+
+    static const char *const k_bodies[] = {
+        "{\"jsonrpc\":\"2.0\",\"id\":\"t1\",\"method\":\"esp_cockpit.cert.info.get\"}",
+        "{\"jsonrpc\":\"2.0\",\"id\":\"t2\",\"method\":\"esp_cockpit.audit.list\"}",
+    };
+    char resp_buf[1024];
+    for (size_t i = 0u; i < 2u; i++) {
+        cockpit_rpc_req_ctx_t req = {
+            .is_ws = false,
+            .http_method = "POST",
+            .origin_hdr = "https://esp-trimmed.local",
+            .content_type_hdr = "application/json",
+            .csrf_hdr = NULL,
+            .has_valid_session = true,
+            .session_id_hex = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            .session_csrf_token = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+            .body = k_bodies[i],
+            .body_len = strlen(k_bodies[i]),
+        };
+        cockpit_rpc_resp_t resp;
+        memset(&resp, 0, sizeof(resp));
+        resp.json_body = resp_buf;
+        resp.json_body_cap = sizeof(resp_buf);
+        TEST_ASSERT_EQUAL(ESP_OK, cockpit_rpc_process_request(handle, &req, &resp));
+        TEST_ASSERT_EQUAL_UINT16(403u, resp.http_status);
+    }
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(handle));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_trimmed_allows_smaller_cert_limits);
+    RUN_TEST(test_trimmed_csrf_allowlist_fail_closed);
     return UNITY_END();
 }

@@ -556,6 +556,29 @@ static void test_step2_round_robin_fairness(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
 }
 
+static void test_reset_runtime_refresh_fault_persistence(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+
+    inst->refresh_fault.faulted = true;
+    inst->refresh_fault.reason = ESP_COCKPIT_REFRESH_FAULT_INTERNAL_INVARIANT;
+    inst->refresh_fault.internal_code = -1;
+
+    /* stop()-equivalent reset must preserve refresh_fault. */
+    cockpit_sub_reset_runtime(inst, false);
+    TEST_ASSERT_TRUE(inst->refresh_fault.faulted);
+    TEST_ASSERT_EQUAL(ESP_COCKPIT_REFRESH_FAULT_INTERNAL_INVARIANT, inst->refresh_fault.reason);
+
+    /* start()-equivalent reset must clear refresh_fault. */
+    cockpit_sub_reset_runtime(inst, true);
+    TEST_ASSERT_FALSE(inst->refresh_fault.faulted);
+    TEST_ASSERT_EQUAL(ESP_COCKPIT_REFRESH_FAULT_NONE, inst->refresh_fault.reason);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -565,5 +588,6 @@ int main(void)
     RUN_TEST(test_fi02_provisional_budget_and_p01_sub_gen_accounting);
     RUN_TEST(test_rate_limited_burst_trailing_flush);
     RUN_TEST(test_step2_round_robin_fairness);
+    RUN_TEST(test_reset_runtime_refresh_fault_persistence);
     return UNITY_END();
 }

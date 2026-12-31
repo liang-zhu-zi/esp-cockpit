@@ -14,6 +14,7 @@ import {
   canUseBigIntSlider,
   canUseIntSlider,
   canUseNumberSlider,
+  formatReadOnlyValue,
 } from '../components/ValueControl';
 import {
   detectLocale,
@@ -44,6 +45,7 @@ import {
   chunkItems,
   isClusterSchemaValid,
   isNewerSequence,
+  parseBigIntSafe,
   utf8ByteLength,
   validatePasswordPolicy,
   validateRawInput,
@@ -423,6 +425,7 @@ describe('11-type codecs, validation, and slider eligibility', () => {
 
   it('checks slider eligibility with step divisibility and BigInt step count', () => {
     expect(canUseIntSlider({ type: 'integer', nullable: false, minimum: 0, maximum: 10000, step: 100 })).toBe(true);
+    expect(canUseIntSlider({ type: 'integer', nullable: false, minimum: 10, maximum: 10, step: 1 })).toBe(false);
     expect(canUseIntSlider({ type: 'integer', nullable: false, minimum: 0, maximum: 100, step: 30 })).toBe(false);
     expect(canUseNumberSlider({ type: 'number', nullable: false, minimum: 16, maximum: 30, step: 0.5 })).toBe(true);
     expect(
@@ -434,5 +437,15 @@ describe('11-type codecs, validation, and slider eligibility', () => {
         step: '10',
       }),
     ).toBe(true);
+  });
+
+  it('formats numeric string drafts with precision/unit and safely parses BigInt sequences', () => {
+    expect(
+      formatReadOnlyValue('en', '0', 'demo', 'temp_c', { type: 'number', nullable: false, precision: 1, unit: 'C' }, '25'),
+    ).toBe('25.0 C');
+    expect(parseBigIntSafe('42')).toBe(42n);
+    expect(parseBigIntSafe('not-a-number')).toBeNull();
+    expect(isNewerSequence('bad', '10')).toBe(false);
+    expect(isNewerSequence('11', 'bad')).toBe(true);
   });
 });

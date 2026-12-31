@@ -60,15 +60,15 @@ menu "ESP-Cockpit Configuration"
         depends on ESP_WIFI_ENABLED
         help
             Future optional plugin enabling ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI.
-            Not part of the v1.0 MVP release gate.
+            Not part of the v1.1.x release baseline.
 
     config ESP_COCKPIT_PLUGIN_HTTP_OTA
         bool "Enable HTTP OTA plugin (experimental)"
         default n
         depends on BOOTLOADER_APP_ROLLBACK_ENABLE
         help
-            Future optional two-phase HTTP OTA plugin. Not part of the v1.0 MVP
-            release gate.
+            Future optional two-phase HTTP OTA plugin. Not part of the v1.1.x
+            release baseline.
 
     config ESP_COCKPIT_PLUGIN_SYSINFO
         bool "Enable system info diagnostic cluster plugin (experimental)"

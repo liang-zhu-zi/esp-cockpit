@@ -35,7 +35,7 @@
    * `BLOCK_KEY3 (BLOCK7)`：`Purpose = HMAC_UP`，`RD_DIS = 0b0001000`（读保护生效），`WR_DIS = 0x04000800`；
    * `BLOCK_KEY0 (BLOCK4)`、`BLOCK_KEY1 (BLOCK5)`、`BLOCK_KEY2 (BLOCK6)`、`BLOCK_KEY4 (BLOCK8)`：全部保持 `USER` 空闲；
    * `DIS_DOWNLOAD_MODE = False`、`ENABLE_SECURITY_DOWNLOAD = False`、`SECURE_VERSION = 0`。
-3. **Gate 2 关键内存与性能实测水位（全部无 `-dirty`；归档见 `docs/evidence/bsp-smoke-2026-12-25-gate2/`，非最终 34 项 `limits`）**：
+3. **Gate 2 关键内存与性能实测水位（全部无 `-dirty`；归档见 `docs/evidence/bsp-smoke-2026-12-25-gate2/`，非最终 38 项 `limits`）**：
    * **Case 1（`6a30e82`）**：4 MiB PSRAM `write=65.3 MB/s`, `read_verify=70.0 MB/s`, `errors=0`；`5×TLS(32 KiB)+2×KDF(64 KiB)` 合成差值 `internal=-1,740 B`, `psram=-414,140 B`，释放后 `+0 B / +0 B`。
    * **Case 2（`53415a1`，48 KiB `nvs` 分区，[case2_nvs_serial.log](./evidence/bsp-smoke-2026-12-25-gate2/case2_nvs_serial.log)）**：`boot` `internal free=458,575 B` → `post_encrypted_nvs` `456,511 B`（Boot 1）/ `456,315 B`（Boot 2/3）；原始 49,152 B 扫描（写入后 `non_ff=522`、擦除后 `non_ff=555`）均 `plaintext_leaks=0`；Boot 2（`esp_restart()`）与 Boot 3（USB 硬复位+明文复烧，无程控物理断电开关）均 `PEM_match=OK KDF_match=OK`；`nvs_erase_all()` 后均返 `ESP_ERR_NVS_NOT_FOUND` → `[CASE2] ALL PASS`。
    * **Case 5（`6a30e82`，PBKDF2-HMAC-SHA-256 `100,000` 轮，`vec100k=PASS`）**：`c=1` / `c=4096`（`245 ms`）`PASS`；PSA-yielded（SRAM 工作区）1-way `6,003 ms`（`hwm=11,040 / 12,288 B`），2-way 双核墙钟 `13,359 ms`（`core0=13,359, core1=11,480, max_jitter=0 ms`）；PSA-yielded（PSRAM 工作区）1-way `6,003 ms`；原生 `psa_key_derivation` 1-way `8,362 ms`（`hwm=10,728 B`，零 WDT）。
@@ -111,10 +111,10 @@
 
 * **L1 单元测试（Linux Host，Phase 1 退出门槛）**：使用 **Unity / Host Mock 接缝**（因 `esp32s31` 暂无 QEMU 仿真支持，CI 强制以 Host + `ASan/UBSan` 为主），要求零编译告警（`-Wall -Wextra -Wpedantic -Werror`）、零 ASan/UBSan 报告且 100% 用例通过，必测矩阵覆盖：
   1. `src/core/`：`esp_cockpit_new()` 全部正反静态校验（含 `initial_cert_pem`/`initial_key_pem` 双 `NULL` 允许与单 `NULL` 拒绝、标识符词法、`device_hostname`、`limits` 单调性与 `INT32_MAX` 边界、回调完整性、状态迁移矩阵）；
-  2. `src/rpc/`：JSON-RPC 严格词法预扫描（深度 `> 16`、token `> 512`、`integer` 拒绝 `42.0`/`1e2`、反转义重复键、`\u0000`/孤立代理项、`isfinite()`、`cJSON` 任意键序绑定）、`POST /rpc` Step 1~6 顺序（未认证通道绑定必返 `401`）、`schema.list`/`capabilities.get` 确定性输出、`Operation` 槽位机与代际防 ABA、`FI-04` 只写拦截；
+  2. `src/rpc/`：JSON-RPC 严格词法预扫描（深度 `> 16`、token `> 1024`、`integer` 拒绝 `42.0`/`1e2`、反转义重复键、`\u0000`/孤立代理项、`isfinite()`、`cJSON` 任意键序绑定）、`POST /rpc` Step 1~6 顺序（未认证通道绑定必返 `401`）、`schema.list`/`capabilities.get` 确定性输出、`Operation` 槽位机与代际防 ABA、`FI-04` 只写拦截；
   3. `src/security/`：密码归一化与 `ECWP` v1 二分查表（5/5 参考向量）、Host 模拟 KV/NVS 事务下的 `aud_meta` CRC 与 `FI-05` 掉电自愈；
   4. `src/webui/`：`FEXTRA`（含多子字段 `XLEN`、`bundle_version == 0` 拒绝）流式校验、Zip-Bomb 防护、全零摘要 `'none'` CSP、`pack_webui.py` 与 `gen_weak_passwords.py` 边界。
-* **L2 实机系统与并发测试（Phase 2/3 启动前闭环剩余硬件边界，Phase 3/5 退出门槛）**：使用 **pytest-embedded** 在 `ESP32-S31-Function-CoreBoard-1` 上执行：
+* **L2 实机系统与并发测试（Phase 2/3 启动前闭环剩余硬件边界，Phase 3/5 退出门槛）**：使用**独立 Python 验证脚本**（`host_verify.py`、`e2e_verify.py`、`p0_boundary_verify.py`、`fi_verify.py`、`stress_5x5.py`、`idle_timeout_verify.py`、`verify_example.py`）在 `ESP32-S31-Function-CoreBoard-1` 上执行：
   * **Gate 2 已闭环归档项**（见 `docs/evidence/bsp-smoke-2026-12-25-gate2/`，干净提交 `53415a1`/`6a30e82`）：`espefuse`（`BLOCK_KEY3` `HMAC_UP`）、Case 2 USB 硬复位 NVS 持久化、Case 5 PBKDF2 `100,000` 轮（SRAM/PSRAM 均为 `6,003 ms`，2 路 `13,359 ms`）、Case 7 PKI+mDNS、并发以太网 Case 4、TLS 1.3 + `ws_pre_handshake_cb` 403/401、PSRAM 2 轮差值（`R1=-4,232 B, R2=+0 B`）；
   * **Gate 2.5 / L2 必测补验项**：
     * **Config-B 以太网实机复测已闭环归档**（见 `docs/evidence/bsp-smoke-2026-12-25-gate2.5/`，`SHA256SUMS.txt` 已校验）：

@@ -375,10 +375,11 @@ void cockpit_login_record_failure(cockpit_session_mgr_t *mgr, int64_t now_us)
     if (mgr->consecutive_failures == 0u ||
         (win_us > 0 && (now_us - mgr->failure_window_start_us) >= win_us)) {
         mgr->consecutive_failures = 1u;
-        mgr->failure_window_start_us = now_us;
     } else {
         mgr->consecutive_failures++;
     }
+    /* Slide the failure window from the most recent failure. */
+    mgr->failure_window_start_us = now_us;
 
     if (mgr->consecutive_failures >= 4u) {
         uint32_t shift = mgr->consecutive_failures - 4u;

@@ -25,7 +25,6 @@ typedef struct {
     uint64_t conn_gen;
     uint8_t *member_paths;        /* Bitmap of subscribed flat attribute indices */
     uint8_t *pending_paths;       /* Per-sub deferred bitmap for rate-limited flushing */
-    uint64_t *last_sent_seq;      /* Per-attribute last emitted sequence number */
     size_t member_count;
     size_t emit_attr_cursor;      /* Round-robin cursor across attr_count for Step 2 */
     int64_t next_send_allowed_us;
@@ -79,7 +78,7 @@ esp_err_t cockpit_sub_init(esp_cockpit_handle_t inst);
 void cockpit_sub_deinit(esp_cockpit_handle_t inst);
 
 /* Reset runtime subscriptions/dirty bits across stop() -> start(). */
-void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst);
+void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst, bool clear_refresh_fault);
 
 /* Register wakeup/fault hooks invoked by esp_cockpit_attribute_changed(). */
 void cockpit_sub_set_hooks(

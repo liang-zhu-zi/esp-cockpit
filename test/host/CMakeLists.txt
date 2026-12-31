@@ -221,6 +221,7 @@ esp_cockpit_add_unity_test(test_transport_unit test_transport_unit.c)
 
 add_executable(test_trimmed_c "${CMAKE_CURRENT_LIST_DIR}/test_trimmed_c.c")
 target_link_libraries(test_trimmed_c PRIVATE esp_cockpit_stub_trimmed unity)
+target_include_directories(test_trimmed_c PRIVATE "${REPO_ROOT}/src")
 target_compile_options(test_trimmed_c PRIVATE
     -std=gnu17 -Wall -Wextra -Wpedantic -Werror ${ESP_COCKPIT_SAN_FLAGS}
 )

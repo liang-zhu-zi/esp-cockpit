@@ -17,6 +17,7 @@ typedef struct {
     bool active;
     uint8_t *buf;
     size_t len;
+    size_t cap;
 } cockpit_ws_reasm_t;
 
 typedef struct {
@@ -41,7 +42,14 @@ const char *cockpit_tp_http_status_str(uint16_t code);
 /* Non-recursive JSON nesting depth guard (ignores brackets inside strings). */
 bool cockpit_tp_json_depth_within_limit(const char *buf, size_t len, uint32_t max_depth);
 
-/* Extract top-level string "id" field after guarding against excessive nesting depth. */
+/* Single-pass zero-alloc JSON preflight guard enforcing max nesting depth and token count. */
+bool cockpit_tp_json_preflight_within_limits(
+    const char *buf,
+    size_t len,
+    uint32_t max_depth,
+    size_t max_tokens);
+
+/* Extract top-level string "id" field after guarding against excessive depth/token counts. */
 char *cockpit_tp_extract_json_id_light(const char *body, size_t len);
 
 /* Build compact JSON-RPC 2.0 response/error strings (caller frees via cockpit_free()). */

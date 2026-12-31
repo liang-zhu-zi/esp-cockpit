@@ -68,7 +68,7 @@ export function canUseIntSlider(c: ParamConstraints): boolean {
     c.type !== 'integer' ||
     typeof c.minimum !== 'number' ||
     typeof c.maximum !== 'number' ||
-    c.maximum < c.minimum
+    c.maximum <= c.minimum
   ) {
     return false;
   }
@@ -130,10 +130,17 @@ export function formatReadOnlyValue(
   switch (c.type) {
     case 'boolean':
       return val ? 'On' : 'Off';
-    case 'number':
-      return typeof val === 'number'
-        ? `${formatNumberWithPrecision(val, c.precision)}${c.unit ? ` ${c.unit}` : ''}`
+    case 'number': {
+      const n =
+        typeof val === 'number'
+          ? val
+          : typeof val === 'string' && val.trim() !== ''
+            ? Number(val)
+            : NaN;
+      return Number.isFinite(n)
+        ? `${formatNumberWithPrecision(n, c.precision)}${c.unit ? ` ${c.unit}` : ''}`
         : String(val);
+    }
     case 'enum': {
       const s = String(val);
       const idx = c.enumValues?.indexOf(s) ?? -1;
@@ -169,6 +176,101 @@ interface ReadOnlyViewProps {
   itemId: string;
   schema: ParamConstraints;
   value: JsonValue | undefined;
+}
+
+interface ConflictValueViewProps extends ReadOnlyViewProps {
+  otherValue: JsonValue | undefined;
+}
+
+function valuesEqualJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function ConflictValueView({
+  locale,
+  endpointId,
+  clusterId,
+  itemId,
+  schema,
+  value,
+  otherValue,
+}: ConflictValueViewProps) {
+  if (schema.type === 'raw') {
+    const same = valuesEqualJson(value, otherValue);
+    const bytes = typeof value === 'string' ? base64ToBytes(value) : null;
+    if (!bytes) {
+      return <span class={`mono ${same ? '' : 'diff-changed'}`}>{String(value ?? '')}</span>;
+    }
+    return (
+      <div class={same ? '' : 'diff-changed'}>
+        <span class="mono small raw-preview">
+          {bytes.length === 0 ? '(empty)' : bytesToHex(bytes)}
+        </span>{' '}
+        <span class="small muted">({bytes.length} {translate(locale, 'value.bytes')})</span>
+      </div>
+    );
+  }
+
+  if (schema.type === 'struct') {
+    const obj = value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : {};
+    const otherObj =
+      otherValue && typeof otherValue === 'object' && !Array.isArray(otherValue)
+        ? (otherValue as JsonObject)
+        : {};
+    const fields = schema.fields ?? [];
+    return (
+      <dl class="kv-list">
+        {fields.map((f) => {
+          const fid = f.id ?? '';
+          const fv = obj[fid];
+          const ov = otherObj[fid];
+          const diff = !valuesEqualJson(fv, ov);
+          return (
+            <div key={fid} class={diff ? 'kv-pair diff-changed' : 'kv-pair'}>
+              <dt class={diff ? 'diff-changed' : undefined}>
+                {resolveFieldLabel(locale, endpointId, clusterId, itemId, fid, f.label)}
+              </dt>
+              <dd class={diff ? 'diff-changed' : undefined}>
+                {fid in obj
+                  ? formatReadOnlyValue(locale, endpointId, clusterId, `${itemId}.${fid}`, f, fv)
+                  : translate(locale, 'cluster.omitted')}
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+    );
+  }
+
+  if (schema.type === 'array' && schema.element) {
+    const arr = Array.isArray(value) ? value : [];
+    const otherArr = Array.isArray(otherValue) ? otherValue : [];
+    const len = Math.max(arr.length, otherArr.length);
+    if (len === 0) {
+      return <span class="muted">{translate(locale, 'value.emptyList')}</span>;
+    }
+    const elSchema = schema.element;
+    return (
+      <ol class="array-ro-list">
+        {Array.from({ length: len }, (_, idx) => {
+          const has = idx < arr.length;
+          const hasOther = idx < otherArr.length;
+          const diff = has !== hasOther || !valuesEqualJson(arr[idx], otherArr[idx]);
+          return (
+            <li key={idx} class={diff ? 'diff-changed' : undefined}>
+              {has
+                ? formatReadOnlyValue(locale, endpointId, clusterId, itemId, elSchema, arr[idx])
+                : '—'}
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
+
+  return <span>{formatReadOnlyValue(locale, endpointId, clusterId, itemId, schema, value)}</span>;
 }
 
 export function ReadOnlyValueView({
@@ -228,7 +330,7 @@ export function ReadOnlyValueView({
       a.href = url;
       a.download = `${itemId}.bin`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
     return (
       <div class="stack-xs">
@@ -525,15 +627,19 @@ export function EditableValueControl({
 
   if (schema.type === 'int64' || schema.type === 'uint64') {
     const parse = schema.type === 'int64' ? parseInt64Decimal : parseUint64Decimal;
+    const hardMin = schema.type === 'int64' ? -9223372036854775808n : 0n;
+    const hardMax = schema.type === 'int64' ? 9223372036854775807n : 18446744073709551615n;
     const minB = typeof schema.minimum === 'string' ? parse(schema.minimum) : null;
     const maxB = typeof schema.maximum === 'string' ? parse(schema.maximum) : null;
+    const loB = minB !== null && minB > hardMin ? minB : hardMin;
+    const hiB = maxB !== null && maxB < hardMax ? maxB : hardMax;
     const stepB = typeof schema.step === 'string' ? (parse(schema.step) ?? 1n) : 1n;
     const curB = parse(String(value ?? '0').trim());
 
     const adjust = (delta: bigint) => {
-      let next = (curB ?? (minB ?? 0n)) + delta;
-      if (minB !== null && next < minB) next = minB;
-      if (maxB !== null && next > maxB) next = maxB;
+      let next = (curB ?? loB) + delta;
+      if (next < loB) next = loB;
+      if (next > hiB) next = hiB;
       onChange(next.toString());
     };
 
@@ -701,11 +807,18 @@ export function EditableValueControl({
     const limit = schema.maxBytes ?? maxRawBytes;
     const currentBytes = typeof value === 'string' ? base64ToBytes(value) : null;
     const byteCount = currentBytes?.length ?? 0;
+    const rawErrId = `${inputId}-raw-err`;
+    const combinedDescribedBy = [describedBy, rawErr ? rawErrId : undefined]
+      .filter(Boolean)
+      .join(' ') || undefined;
     const switchMode = (nextMode: 'hex' | 'base64') => {
       setRawMode(nextMode);
-      setRawErr(null);
       if (currentBytes) {
+        setRawErr(null);
         setRawText(nextMode === 'hex' ? bytesToHex(currentBytes) : bytesToBase64(currentBytes));
+      } else {
+        const parsed = nextMode === 'hex' ? hexToBytes(rawText) : base64ToBytes(rawText.trim());
+        setRawErr(parsed ? null : t(nextMode === 'hex' ? 'value.invalidHex' : 'value.invalidBase64'));
       }
     };
     const handleText = (txt: string) => {
@@ -737,14 +850,23 @@ export function EditableValueControl({
       }
     };
     const handleFile = async (e: Event) => {
-      const file = (e.target as HTMLInputElement).files?.[0];
+      const input = e.target as HTMLInputElement;
+      const file = input.files?.[0];
       if (!file) return;
-      const buf = new Uint8Array(await file.arrayBuffer());
-      setRawErr(null);
-      const b64 = bytesToBase64(buf);
-      setRawText(rawMode === 'hex' ? bytesToHex(buf) : b64);
-      lastRawEmittedRef.current = b64;
-      onChange(b64);
+      try {
+        if (file.size > limit) {
+          setRawErr(t('value.fileTooLarge'));
+          return;
+        }
+        const buf = new Uint8Array(await file.arrayBuffer());
+        setRawErr(null);
+        const b64 = bytesToBase64(buf);
+        setRawText(rawMode === 'hex' ? bytesToHex(buf) : b64);
+        lastRawEmittedRef.current = b64;
+        onChange(b64);
+      } finally {
+        input.value = '';
+      }
     };
     return (
       <div class="stack-xs">
@@ -752,6 +874,7 @@ export function EditableValueControl({
           <button
             type="button"
             class={`btn btn-sm ${rawMode === 'hex' ? 'btn-primary' : ''}`}
+            aria-pressed={rawMode === 'hex'}
             onClick={() => switchMode('hex')}
           >
             {t('value.hexMode')}
@@ -759,6 +882,7 @@ export function EditableValueControl({
           <button
             type="button"
             class={`btn btn-sm ${rawMode === 'base64' ? 'btn-primary' : ''}`}
+            aria-pressed={rawMode === 'base64'}
             onClick={() => switchMode('base64')}
           >
             {t('value.base64Mode')}
@@ -774,13 +898,13 @@ export function EditableValueControl({
           class="mono"
           value={rawText}
           aria-invalid={invalid || (rawErr ? 'true' : undefined)}
-          aria-describedby={describedBy}
+          aria-describedby={combinedDescribedBy}
           onInput={(e) => handleText((e.target as HTMLTextAreaElement).value)}
         />
         <span class="small muted">
           {byteCount} / {limit} {t('value.bytes')}
         </span>
-        {rawErr && <p class="small text-error" role="alert">{rawErr}</p>}
+        {rawErr && <p id={rawErrId} class="small text-error" role="alert">{rawErr}</p>}
       </div>
     );
   }
@@ -957,20 +1081,34 @@ export function EditableValueControl({
                   </div>
                 )}
               </div>
-              <EditableValueControl
-                locale={locale}
-                endpointId={endpointId}
-                clusterId={clusterId}
-                itemId={itemId}
-                label={`${label} #${idx + 1}`}
-                inputId={elId}
-                labelId={elLblId}
-                schema={elSchema}
-                value={el}
-                maxStringBytes={maxStringBytes}
-                maxRawBytes={maxRawBytes}
-                onChange={(nv) => updateAt(idx, nv)}
-              />
+              {el !== null && (
+                <EditableValueControl
+                  locale={locale}
+                  endpointId={endpointId}
+                  clusterId={clusterId}
+                  itemId={itemId}
+                  label={`${label} #${idx + 1}`}
+                  inputId={elId}
+                  labelId={elLblId}
+                  schema={elSchema}
+                  value={el}
+                  maxStringBytes={maxStringBytes}
+                  maxRawBytes={maxRawBytes}
+                  onChange={(nv) => updateAt(idx, nv)}
+                />
+              )}
+              {elSchema.nullable && (
+                <label class="inline-check">
+                  <input
+                    type="checkbox"
+                    checked={el === null}
+                    onChange={(e) => {
+                      updateAt(idx, (e.target as HTMLInputElement).checked ? null : initialValueForSchema(elSchema));
+                    }}
+                  />
+                  <span class="small">{t('cluster.setNull')}</span>
+                </label>
+              )}
             </div>
           );
         })}

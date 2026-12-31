@@ -79,9 +79,6 @@ static void deactivate_sub_locked(cockpit_sub_ctx_t *sc, uint32_t slot_idx)
         memset(s->member_paths, 0, sc->bitmap_bytes);
         memset(s->pending_paths, 0, sc->bitmap_bytes);
     }
-    if (sc->attr_count > 0u) {
-        memset(s->last_sent_seq, 0, sc->attr_count * sizeof(uint64_t));
-    }
     if (sc->active_sub_count > 0u) {
         sc->active_sub_count--;
     }
@@ -291,10 +288,8 @@ esp_err_t cockpit_sub_init(esp_cockpit_handle_t inst)
         if (sc->bitmap_bytes > 0u) {
             sc->subs[i].member_paths = (uint8_t *)cockpit_calloc_psram_preferred(sc->bitmap_bytes, 1u);
             sc->subs[i].pending_paths = (uint8_t *)cockpit_calloc_psram_preferred(sc->bitmap_bytes, 1u);
-            sc->subs[i].last_sent_seq = (uint64_t *)cockpit_calloc_psram_preferred(total_attrs, sizeof(uint64_t));
             if (sc->subs[i].member_paths == NULL ||
-                sc->subs[i].pending_paths == NULL ||
-                sc->subs[i].last_sent_seq == NULL) {
+                sc->subs[i].pending_paths == NULL) {
                 cockpit_sub_deinit(inst);
                 return ESP_ERR_NO_MEM;
             }
@@ -314,7 +309,6 @@ void cockpit_sub_deinit(esp_cockpit_handle_t inst)
         for (uint32_t i = 0u; i < sc->max_subs; i++) {
             cockpit_free(sc->subs[i].member_paths);
             cockpit_free(sc->subs[i].pending_paths);
-            cockpit_free(sc->subs[i].last_sent_seq);
         }
         cockpit_free(sc->subs);
     }
@@ -325,7 +319,7 @@ void cockpit_sub_deinit(esp_cockpit_handle_t inst)
     memset(sc, 0, sizeof(*sc));
 }
 
-void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst)
+void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst, bool clear_refresh_fault)
 {
     if (inst == NULL) {
         return;
@@ -347,9 +341,11 @@ void cockpit_sub_reset_runtime(esp_cockpit_handle_t inst)
     sc->refresh_cursor = 0u;
     sc->emit_sub_cursor = 0u;
     sc->inst_pending_bytes = 0u;
-    inst->refresh_fault.faulted = false;
-    inst->refresh_fault.reason = ESP_COCKPIT_REFRESH_FAULT_NONE;
-    inst->refresh_fault.internal_code = 0;
+    if (clear_refresh_fault) {
+        inst->refresh_fault.faulted = false;
+        inst->refresh_fault.reason = ESP_COCKPIT_REFRESH_FAULT_NONE;
+        inst->refresh_fault.internal_code = 0;
+    }
     cockpit_mutex_unlock(&inst->sub_lock);
 }
 
@@ -610,7 +606,6 @@ esp_err_t cockpit_sub_handle_subscribe(
         bm_set(sub->member_paths, fi);
         /* Snapshot sequence BEFORE releasing L4; never clear global dirty_bits[]. */
         snap_seqs[i] = sc->change_seq[fi];
-        sub->last_sent_seq[fi] = snap_seqs[i];
     }
     sc->active_sub_count++;
     sc->conns[conn_slot].sub_count++;
@@ -736,7 +731,6 @@ esp_err_t cockpit_sub_handle_subscribe(
 
             cockpit_mutex_lock(&inst->sub_lock);
             if (sub->active && sub->sub_gen == sub_gen) {
-                sub->last_sent_seq[fi] = cur_seq;
                 bm_clear(sub->pending_paths, fi);
             }
             cockpit_mutex_unlock(&inst->sub_lock);
@@ -958,7 +952,6 @@ bool cockpit_sub_step_refresh(
                 due_conn_gen = s->conn_gen;
                 due_seq = sc->change_seq[first_pending];
                 bm_clear(s->pending_paths, (size_t)first_pending);
-                s->last_sent_seq[first_pending] = due_seq;
                 s->emit_attr_cursor = ((size_t)first_pending + 1u) % sc->attr_count;
                 sc->emit_sub_cursor = (i + 1u) % sc->max_subs;
                 s->next_send_allowed_us = now_us + min_interval_us;

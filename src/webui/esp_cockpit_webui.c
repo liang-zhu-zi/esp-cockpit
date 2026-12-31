@@ -3,6 +3,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "webui/esp_cockpit_fextra.h"
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#endif
 
 #ifdef ESP_PLATFORM
 /* Fixed linker symbols emitted by target_add_binary_data() via cmake/webui_embed.cmake. */
@@ -365,11 +369,20 @@ esp_err_t esp_cockpit_frontend_install_commit(
     /* Mark pending_swap so concurrent readers fall back to embedded bundle cleanly. */
     cockpit_mutex_lock(&inst->state_lock);
     inst->webui_ctx.pending_swap = true;
-    const uint32_t readers = inst->webui_ctx.active_readers;
+    uint32_t readers = inst->webui_ctx.active_readers;
     cockpit_mutex_unlock(&inst->state_lock);
 
+#ifdef ESP_PLATFORM
+    for (int retry = 0; readers > 0u && retry < 50; retry++) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+        cockpit_mutex_lock(&inst->state_lock);
+        readers = inst->webui_ctx.active_readers;
+        cockpit_mutex_unlock(&inst->state_lock);
+    }
+#endif
+
     if (readers > 0u) {
-        /* Refuse to rename out from under an active reader in single-threaded callers. */
+        /* Refuse to rename out from under an active reader. */
         cockpit_mutex_lock(&inst->state_lock);
         inst->webui_ctx.pending_swap = false;
         cockpit_mutex_unlock(&inst->state_lock);

@@ -270,7 +270,7 @@ input[type="checkbox"][role="switch"] {
   align-items: center;
   justify-content: center;
   padding: 0.45rem 0.9rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--input-border);
   border-radius: 0.35rem;
   background: var(--surface-alt);
   color: var(--text);
@@ -628,6 +628,24 @@ input[type="checkbox"][role="switch"] {
 .file-btn {
   position: relative;
   cursor: pointer;
+}
+
+.file-btn:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.diff-changed {
+  background: var(--warn-bg);
+  border-left: 3px solid var(--warn-text);
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 
 .sr-only {

@@ -284,7 +284,6 @@ bool cockpit_base64_decode_strict(
     uint8_t *dst,
     size_t dst_cap,
     size_t *out_len);
-size_t cockpit_base64_encoded_len(size_t raw_len);
 bool cockpit_b64_encode(
     const uint8_t *src,
     size_t src_len,
@@ -314,7 +313,6 @@ bool cockpit_op_find_by_id(
 void cockpit_op_stop_reset_all(esp_cockpit_handle_t inst);
 
 /* Internal transport runtime hooks (src/transport/esp_cockpit_transport.c). */
-esp_err_t esp_cockpit_transport_init_stub(void);
 esp_err_t cockpit_transport_start(esp_cockpit_handle_t inst);
 esp_err_t cockpit_transport_stop(esp_cockpit_handle_t inst);
 void cockpit_transport_notify_network_ready(esp_cockpit_handle_t inst, bool ready);

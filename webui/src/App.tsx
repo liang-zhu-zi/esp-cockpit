@@ -317,7 +317,9 @@ export function App() {
                               }))
                             }
                           >
-                            <span>{isCollapsed ? '▸' : '▾'} {epTitle}</span>
+                            <span>
+                              <span aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span> {epTitle}
+                            </span>
                             {epTitle !== g.endpointId && (
                               <span class="mono muted small">{g.endpointId}</span>
                             )}

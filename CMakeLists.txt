@@ -50,7 +50,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
             CONFIG_ESP_COCKPIT_PLUGIN_SYSINFO
             CONFIG_ESP_COCKPIT_PLUGIN_SYSLOG)
         if(${_esp_cockpit_unimpl_plugin})
-            message(FATAL_ERROR "${_esp_cockpit_unimpl_plugin}=y is reserved for future releases and is not implemented in ESP-Cockpit v1.0 (see docs/05-plugins-and-roadmap.md).")
+            message(FATAL_ERROR "${_esp_cockpit_unimpl_plugin}=y is reserved for future releases and is not implemented in ESP-Cockpit v1.1.x (see docs/05-plugins-and-roadmap.md).")
         endif()
     endforeach()
 
