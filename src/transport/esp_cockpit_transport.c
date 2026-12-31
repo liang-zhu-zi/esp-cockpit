@@ -2757,7 +2757,7 @@ static void lifecycle_task_fn(void *arg)
         tp->cmd_reload_tls = false;
         tp->cmd_enter_recovery = false;
         tp->cmd_exit_recovery = false;
-        const esp_cockpit_state_t cur_st = inst->state;
+        esp_cockpit_state_t cur_st = inst->state;
         const bool net_ready = inst->network_ready;
         if (cur_st != ESP_COCKPIT_STATE_STOPPING) {
             cockpit_pki_refresh_time_status_locked(inst, cockpit_time_utc_sec());
@@ -2873,10 +2873,12 @@ static void lifecycle_task_fn(void *arg)
                         tp->web_quota_held = false;
                     }
                 } else if (!tp->web_quota_held && !web_quota_acquire()) {
+                    const esp_cockpit_state_t old_st = cur_st;
                     cockpit_mutex_lock(&inst->state_lock);
                     inst->state = ESP_COCKPIT_STATE_ERROR;
+                    cur_st = ESP_COCKPIT_STATE_ERROR;
                     cockpit_mutex_unlock(&inst->state_lock);
-                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, ESP_ERR_INVALID_STATE);
+                    emit_state_change(inst, old_st, ESP_COCKPIT_STATE_ERROR, ESP_ERR_INVALID_STATE);
                 } else {
                     tp->web_quota_held = true;
                     const esp_err_t rerr = start_https_server(inst);
@@ -2885,10 +2887,12 @@ static void lifecycle_task_fn(void *arg)
                             web_quota_release();
                             tp->web_quota_held = false;
                         }
+                        const esp_cockpit_state_t old_st = cur_st;
                         cockpit_mutex_lock(&inst->state_lock);
                         inst->state = ESP_COCKPIT_STATE_ERROR;
+                        cur_st = ESP_COCKPIT_STATE_ERROR;
                         cockpit_mutex_unlock(&inst->state_lock);
-                        emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, rerr);
+                        emit_state_change(inst, old_st, ESP_COCKPIT_STATE_ERROR, rerr);
                     }
                 }
             }
@@ -2896,22 +2900,28 @@ static void lifecycle_task_fn(void *arg)
         }
 
 #if CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
+        bool entered_rec = false;
         if (do_enter_rec && (cur_st == ESP_COCKPIT_STATE_READY || cur_st == ESP_COCKPIT_STATE_WAITING_FOR_NETWORK)) {
             drain_and_stop_https(inst, 1012u);
             if (!tp->web_quota_held && !web_quota_acquire()) {
                 ESP_LOGE(TAG, "Failed to acquire global web quota for recovery window");
+                const esp_cockpit_state_t old_st = cur_st;
                 cockpit_mutex_lock(&inst->state_lock);
                 inst->recovery_window_open = false;
                 inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
+                cur_st = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
                 cockpit_mutex_unlock(&inst->state_lock);
-                emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_ERR_INVALID_STATE);
+                emit_state_change(inst, old_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_ERR_INVALID_STATE);
             } else {
                 tp->web_quota_held = true;
+                entered_rec = true;
+                const esp_cockpit_state_t old_st = cur_st;
                 cockpit_mutex_lock(&inst->state_lock);
                 inst->state = ESP_COCKPIT_STATE_PROVISIONING;
+                cur_st = ESP_COCKPIT_STATE_PROVISIONING;
                 inst->recovery_window_open = true;
                 cockpit_mutex_unlock(&inst->state_lock);
-                emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_PROVISIONING, ESP_OK);
+                emit_state_change(inst, old_st, ESP_COCKPIT_STATE_PROVISIONING, ESP_OK);
                 if (start_recovery_ap(inst) != ESP_OK) {
                     stop_recovery_ap(inst);
                     if (tp->web_quota_held) {
@@ -2921,6 +2931,7 @@ static void lifecycle_task_fn(void *arg)
                     cockpit_mutex_lock(&inst->state_lock);
                     inst->recovery_window_open = false;
                     inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
+                    cur_st = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
                     cockpit_mutex_unlock(&inst->state_lock);
                     emit_state_change(inst, ESP_COCKPIT_STATE_PROVISIONING, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_FAIL);
                 } else {
@@ -2942,19 +2953,21 @@ static void lifecycle_task_fn(void *arg)
                 }
             }
         }
-        if (cur_st == ESP_COCKPIT_STATE_PROVISIONING &&
+        if (!entered_rec && cur_st == ESP_COCKPIT_STATE_PROVISIONING &&
             (do_exit_rec || (tp->rec_deadline_us > 0 && now_us >= tp->rec_deadline_us))) {
             stop_recovery_ap(inst);
             if (tp->web_quota_held) {
                 web_quota_release();
                 tp->web_quota_held = false;
             }
+            const esp_cockpit_state_t old_st = cur_st;
             cockpit_mutex_lock(&inst->state_lock);
             inst->recovery_window_open = false;
             inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
+            cur_st = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
             tp->cmd_eval_web = true;
             cockpit_mutex_unlock(&inst->state_lock);
-            emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
+            emit_state_change(inst, old_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
             {
                 esp_cockpit_event_data_t ev;
                 memset(&ev, 0, sizeof(ev));
@@ -2970,20 +2983,25 @@ static void lifecycle_task_fn(void *arg)
         if (do_eval) {
             if (cur_st == ESP_COCKPIT_STATE_WAITING_FOR_NETWORK && net_ready && usable && !locked) {
                 if (!tp->web_quota_held && !web_quota_acquire()) {
+                    const esp_cockpit_state_t old_st = cur_st;
                     cockpit_mutex_lock(&inst->state_lock);
                     inst->state = ESP_COCKPIT_STATE_ERROR;
+                    cur_st = ESP_COCKPIT_STATE_ERROR;
                     cockpit_mutex_unlock(&inst->state_lock);
-                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, ESP_ERR_INVALID_STATE);
+                    emit_state_change(inst, old_st, ESP_COCKPIT_STATE_ERROR, ESP_ERR_INVALID_STATE);
                 } else {
                     tp->web_quota_held = true;
+                    const esp_cockpit_state_t old_st = cur_st;
                     cockpit_mutex_lock(&inst->state_lock);
                     inst->state = ESP_COCKPIT_STATE_STARTING_WEB;
+                    cur_st = ESP_COCKPIT_STATE_STARTING_WEB;
                     cockpit_mutex_unlock(&inst->state_lock);
-                    emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_STARTING_WEB, ESP_OK);
+                    emit_state_change(inst, old_st, ESP_COCKPIT_STATE_STARTING_WEB, ESP_OK);
                     const esp_err_t serr = start_https_server(inst);
                     if (serr == ESP_OK) {
                         cockpit_mutex_lock(&inst->state_lock);
                         inst->state = ESP_COCKPIT_STATE_READY;
+                        cur_st = ESP_COCKPIT_STATE_READY;
                         cockpit_mutex_unlock(&inst->state_lock);
                         emit_state_change(inst, ESP_COCKPIT_STATE_STARTING_WEB, ESP_COCKPIT_STATE_READY, ESP_OK);
                     } else {
@@ -2991,6 +3009,7 @@ static void lifecycle_task_fn(void *arg)
                         tp->web_quota_held = false;
                         cockpit_mutex_lock(&inst->state_lock);
                         inst->state = ESP_COCKPIT_STATE_ERROR;
+                        cur_st = ESP_COCKPIT_STATE_ERROR;
                         cockpit_mutex_unlock(&inst->state_lock);
                         emit_state_change(inst, ESP_COCKPIT_STATE_STARTING_WEB, ESP_COCKPIT_STATE_ERROR, serr);
                     }
@@ -3001,10 +3020,12 @@ static void lifecycle_task_fn(void *arg)
                     web_quota_release();
                     tp->web_quota_held = false;
                 }
+                const esp_cockpit_state_t old_st = cur_st;
                 cockpit_mutex_lock(&inst->state_lock);
                 inst->state = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
+                cur_st = ESP_COCKPIT_STATE_WAITING_FOR_NETWORK;
                 cockpit_mutex_unlock(&inst->state_lock);
-                emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
+                emit_state_change(inst, old_st, ESP_COCKPIT_STATE_WAITING_FOR_NETWORK, ESP_OK);
             }
         }
 
@@ -3023,10 +3044,12 @@ static void lifecycle_task_fn(void *arg)
                     if (serr != ESP_OK) {
                         web_quota_release();
                         tp->web_quota_held = false;
+                        const esp_cockpit_state_t old_st = cur_st;
                         cockpit_mutex_lock(&inst->state_lock);
                         inst->state = ESP_COCKPIT_STATE_ERROR;
+                        cur_st = ESP_COCKPIT_STATE_ERROR;
                         cockpit_mutex_unlock(&inst->state_lock);
-                        emit_state_change(inst, cur_st, ESP_COCKPIT_STATE_ERROR, serr);
+                        emit_state_change(inst, old_st, ESP_COCKPIT_STATE_ERROR, serr);
                     }
                 }
             }
