@@ -812,13 +812,67 @@ def main() -> int:
         assert st_out == 401, f"Logged-out cookie expected 401, got {st_out}"
 
         # Wave 1 regression: 4 consecutive failed logins trigger HTTP 429 cooldown (500 ms+), recovered after wait.
-        for bad_i in range(4):
+        for bad_i in range(3):
             stb, _, resb = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login",
                                     {"password": "wrong-rate-limit-check"}, f"f7-rl-{bad_i}")
             assert stb == 200 and resb.get("error", {}).get("code") == -32001, f"Bad login {bad_i} expected -32001, got {stb} {resb}"
-        st_rl, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.login",
-                               {"password": "wrong-rate-limit-check"}, "f7-rl-4")
-        assert st_rl == 429, f"5th login inside cooldown expected HTTP 429, got {st_rl}"
+
+        # Reuse one keep-alive TLS socket for f7-rl-3 and f7-rl-4 so the 5th request arrives
+        # within a few ms instead of racing the 500 ms cooldown behind a ~500 ms TLS handshake.
+        def _send_and_read_rpc(tls_sock: ssl.SSLSocket, req_id: str, keep_alive: bool) -> tuple[int, dict | None]:
+            payload = json.dumps({
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "method": "esp_cockpit.auth.login",
+                "params": {"password": "wrong-rate-limit-check"},
+            }).encode("utf-8")
+            conn_hdr = "keep-alive" if keep_alive else "close"
+            req_raw = (
+                f"POST /rpc HTTP/1.1\r\n"
+                f"Host: {args.hostname}\r\n"
+                f"Origin: https://{args.hostname}\r\n"
+                f"Content-Type: application/json\r\n"
+                f"Content-Length: {len(payload)}\r\n"
+                f"Connection: {conn_hdr}\r\n\r\n"
+            ).encode("latin1") + payload
+            tls_sock.sendall(req_raw)
+            buf = bytearray()
+            head_end = -1
+            while head_end < 0:
+                chunk = tls_sock.recv(4096)
+                if not chunk:
+                    raise EOFError("Incomplete HTTP response headers")
+                buf.extend(chunk)
+                head_end = buf.find(b"\r\n\r\n")
+            head = bytes(buf[:head_end]).decode("latin1")
+            body_buf = bytearray(buf[head_end + 4:])
+            lines = head.split("\r\n")
+            status = int(lines[0].split(" ", 2)[1])
+            cl = 0
+            for ln in lines[1:]:
+                if ":" in ln:
+                    k, v = ln.split(":", 1)
+                    if k.strip().lower() == "content-length":
+                        cl = int(v.strip())
+            while len(body_buf) < cl:
+                chunk = tls_sock.recv(4096)
+                if not chunk:
+                    break
+                body_buf.extend(chunk)
+            body_bytes = bytes(body_buf[:cl]) if cl > 0 else bytes(body_buf)
+            parsed = json.loads(body_bytes.decode("utf-8")) if body_bytes else None
+            return status, parsed
+
+        rl_ctx = make_ssl_ctx(args.ca_cert)
+        rl_raw = socket.create_connection((ip, 443), timeout=15.0)
+        with rl_ctx.wrap_socket(rl_raw, server_hostname=args.hostname) as rl_sock:
+            rl_sock.settimeout(15.0)
+            stb3, resb3 = _send_and_read_rpc(rl_sock, "f7-rl-3", keep_alive=True)
+            assert stb3 == 200 and (resb3 or {}).get("error", {}).get("code") == -32001, (
+                f"Bad login 3 expected -32001, got {stb3} {resb3}"
+            )
+            st_rl, _ = _send_and_read_rpc(rl_sock, "f7-rl-4", keep_alive=False)
+            assert st_rl == 429, f"5th login inside cooldown expected HTTP 429, got {st_rl}"
         time.sleep(1.0)
 
         # Verify maxSessions (8) LRU eviction revokes oldest session and closes its WSS with 4401.
