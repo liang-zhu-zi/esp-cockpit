@@ -1,0 +1,264 @@
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006d1a
+Core1 Saved PC:0x2f006d1a
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Dec 31 2026 09:53:39
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=40100020 size=4dbdch (318428) map
+I (266) esp_image: segment 1: paddr=0006dc04 vaddr=2f000000 size=02414h (  9236) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=f57b0h (1005488) map
+I (431) esp_image: segment 3: paddr=001657d8 vaddr=2f002414 size=12040h ( 73792) load
+I (446) esp_image: segment 4: paddr=00177820 vaddr=2f014480 size=04d70h ( 19824) load
+I (456) boot: Loaded app from partition at offset 0x20000
+I (460) oct_psram: vendor id    : 0x0d (AP)
+I (460) oct_psram: Latency      : 0x01 (Fixed)
+I (461) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (461) oct_psram: dev id       : 0x03 (generation 4)
+I (461) oct_psram: density      : 0x05 (128 Mbit)
+I (462) oct_psram: good-die     : 0x06 (Pass)
+I (462) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (462) oct_psram: BurstType    : 0x00 ( Wrap)
+I (463) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (463) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (463) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (464) oct_psram: DriveStrength: 0x00 (1/1)
+I (464) MSPI Timing: Enter psram timing tuning
+I (619) esp_psram: Found 16MB PSRAM device
+I (619) esp_psram: Speed: 200MHz
+I (620) oct_psram: psram CS IO is dedicated
+I (620) cpu_start: Multicore app
+I (983) esp_psram: SPI SRAM memory test OK
+I (992) cpu_start: Pro cpu start user code
+I (992) cpu_start: cpu freq: 320000000 Hz
+I (992) app_init: Application information:
+I (992) app_init: Project name:     esp_cockpit_e2e_test
+I (993) app_init: App version:      v1.1.0-3-g8a93791
+I (993) app_init: Compile time:     Dec 31 2026 10:02:01
+I (993) app_init: ELF file SHA256:  2e43ab2af...
+I (993) app_init: ESP-IDF:          v6.1.1
+I (993) efuse_init: Min chip rev:     v0.0
+I (994) efuse_init: Max chip rev:     v0.99 
+I (994) efuse_init: Chip rev:         v0.0
+I (994) heap_init: Initializing. RAM available for dynamic allocation:
+I (994) heap_init: At 2F0209B0 len 0005A600 (361 KiB): RAM
+I (995) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (995) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (995) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (996) spi_flash: detected chip: generic
+I (996) spi_flash: flash io: dio
+I (997) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (998) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (998) oct_psram: psram CS IO is dedicated
+I (998) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (1001) main_task: Started on CPU0
+I (1001) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (1001) main_task: Calling app_main()
+I (1031) nvs: NVS partition "nvs" is encrypted.
+I (1601) esp_eth.netif.netif_glue: 1e:29:04:d0:69:fd
+I (1601) esp_eth.netif.netif_glue: ethernet attached to netif
+I (7301) esp_netif_handlers: eth ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (7301) cockpit_e2e: [E2E-NET] ETH_IP=<LAN_IP>
+I (7301) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (7301) mdns_mem: mDNS task will be created from internal RAM
+I (7301) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (7341) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (7341) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (7351) esp_https_server: Starting server
+I (7351) esp_https_server: Server listening on port 443
+I (7351) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (7351) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=270331 free_psram=16716316 min_int=238300 min_psram=16671584
+I (7351) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=270331 free_psram=16716316 min_int=238300 min_psram=16671584
+I (7351) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=270331 free_psram=16716316 min_int=238300 min_psram=16671584
+I (7351) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=270331 free_psram=16716316
+I (7351) main_task: Returned from app_main()
+I (8581) esp_https_server: performing session handshake
+I (9091) esp_https_server: performing session handshake
+I (9521) esp_https_server: performing session handshake
+E (9531) esp-tls-mbedtls: mbedtls_ssl_handshake returned -0x6E00
+E (9531) esp_https_server: esp_tls_create_server_session failed, 0x6e00
+E (9531) httpd: httpd_accept_conn: session creation failed
+W (9531) httpd: httpd_server: error accepting new connection
+I (9541) esp_https_server: performing session handshake
+W (10021) httpd_uri: httpd_uri: uri handler execution failed
+I (10031) esp_https_server: performing session handshake
+I (10281) esp_https_server: performing session handshake
+W (10751) httpd_uri: httpd_uri: ws_pre_handshake_cb failed
+I (10771) esp_https_server: performing session handshake
+I (11301) cockpit_e2e: [E2E-EVT] init_window_opened
+I (11301) cockpit_e2e: [E2E-CMD] INIT_OPEN err=0x0
+I (11401) esp_https_server: performing session handshake
+I (11781) esp_https_server: performing session handshake
+I (12031) esp_https_server: performing session handshake
+I (17731) cockpit_e2e: [E2E-EVT] init_window_closed completed=1
+I (17731) cockpit_e2e: [E2E-EVT] event_id=6
+I (17841) esp_https_server: performing session handshake
+I (18331) esp_https_server: performing session handshake
+I (18761) esp_https_server: performing session handshake
+I (19291) esp_https_server: performing session handshake
+I (19791) esp_https_server: performing session handshake
+I (20301) esp_https_server: performing session handshake
+I (20821) esp_https_server: performing session handshake
+I (21331) esp_https_server: performing session handshake
+I (21821) esp_https_server: performing session handshake
+I (22241) esp_https_server: performing session handshake
+I (22751) esp_https_server: performing session handshake
+I (23291) esp_https_server: performing session handshake
+I (23801) esp_https_server: performing session handshake
+I (24281) esp_https_server: performing session handshake
+I (24531) esp_https_server: performing session handshake
+W (24731) httpd_uri: httpd_uri: uri handler execution failed
+I (24751) esp_https_server: performing session handshake
+I (25031) esp_https_server: performing session handshake
+I (25491) esp_https_server: performing session handshake
+I (25781) esp_https_server: performing session handshake
+I (26271) cockpit_e2e: [E2E-CMD] ATTR_BUMP setpoint=56 ver=s3 err=0x0
+I (26591) cockpit_e2e: [E2E-CMD] ATTR_BUMP setpoint=57 ver=s4 err=0x0
+I (27711) cockpit_e2e: [E2E-CMD] IO_BUMP counter=3000 fault=0x7 hour=15 lvl0=15 errs=0/0/0/0/0
+I (28171) esp_https_server: performing session handshake
+I (28571) esp_https_server: performing session handshake
+I (29071) esp_https_server: performing session handshake
+I (29651) esp_https_server: Server shuts down, releasing SSL context
+I (29651) esp_https_server: Starting server
+I (29651) esp_https_server: Server listening on port 443
+I (30071) esp_https_server: performing session handshake
+I (30571) esp_https_server: performing session handshake
+I (31061) esp_https_server: performing session handshake
+I (37091) esp_https_server: performing session handshake
+I (37501) esp_https_server: performing session handshake
+E (49011) esp-tls-mbedtls: read error :-0x004C
+W (49011) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (49011) esp-tls-mbedtls: read error :-0x004C
+W (49011) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (49071) esp_https_server: performing session handshake
+I (49521) esp_https_server: performing session handshake
+I (55621) esp_https_server: performing session handshake
+I (56041) esp_https_server: performing session handshake
+I (56511) esp_https_server: performing session handshake
+I (56771) esp_https_server: performing session handshake
+I (57281) esp_https_server: performing session handshake
+I (63301) esp_https_server: performing session handshake
+I (69341) esp_https_server: performing session handshake
+I (75311) esp_https_server: performing session handshake
+I (82391) esp_https_server: performing session handshake
+I (88381) esp_https_server: performing session handshake
+I (88761) esp_https_server: performing session handshake
+I (94641) esp_https_server: performing session handshake
+I (100541) esp_https_server: performing session handshake
+I (106521) esp_https_server: performing session handshake
+I (112541) esp_https_server: performing session handshake
+I (118511) esp_https_server: performing session handshake
+I (124551) esp_https_server: performing session handshake
+I (130581) esp_https_server: performing session handshake
+E (136551) esp-tls-mbedtls: read error :-0x004C
+W (136551) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (136551) esp-tls-mbedtls: read error :-0x004C
+W (136551) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (136621) esp_https_server: performing session handshake
+I (137041) esp_https_server: performing session handshake
+I (143081) esp_https_server: performing session handshake
+I (143511) cockpit_e2e: [E2E-EVT] event_id=7
+I (143511) cockpit_e2e: [E2E-CMD] FACTORY_RESET err=0x0
+E (143521) esp-tls-mbedtls: read error :-0x004C
+W (143521) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (143521) esp-tls-mbedtls: read error :-0x004C
+W (143521) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (143591) esp_https_server: performing session handshake
+I (144101) esp_https_server: performing session handshake
+I (144591) cockpit_e2e: [E2E-CMD] RECOVERY_OPEN err=0x0
+I (144691) esp_https_server: Server shuts down, releasing SSL context
+I (144691) cockpit_e2e: [E2E-EVT] state 4 -> 2 (err=0x0)
+I (144691) pp: pp rom version: 395df10
+I (144691) net80211: net80211 rom version: 395df10
+I (144701) wifi:wifi driver task: 2f023954, prio:23, stack:6656, core=0
+I (144701) wifi:wifi firmware version: 5bb751d
+I (144701) wifi:wifi certification version: v7.0
+I (144701) wifi:config NVS flash: enabled
+I (144701) wifi:config nano formatting: disabled
+I (144701) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (144711) wifi:Init data frame dynamic rx buffer num: 32
+I (144711) wifi:Init static rx mgmt buffer num: 5
+I (144711) wifi:Init management short buffer num: 32
+I (144711) wifi:Init dynamic tx buffer num: 32
+I (144711) wifi:Init static tx FG buffer num: 2
+I (144711) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (144711) wifi:Init static rx buffer num: 10
+I (144711) wifi:Init dynamic rx buffer num: 32
+I (144711) wifi_init: rx ba win: 6
+I (144711) wifi_init: accept mbox: 6
+I (144711) wifi_init: tcpip mbox: 32
+I (144711) wifi_init: udp mbox: 6
+I (144711) wifi_init: tcp mbox: 6
+I (144711) wifi_init: tcp tx win: 5760
+I (144711) wifi_init: tcp rx win: 5760
+I (144711) wifi_init: tcp mss: 1440
+I (144711) wifi_init: WiFi IRAM OP enabled
+I (144711) wifi_init: WiFi RX IRAM OP enabled
+I (144711) wifi_init: WiFi SLP IRAM OP enabled
+I (144721) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (144781) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (144781) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (144781) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (144781) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (144781) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (144781) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (144781) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (144781) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (144781) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (144781) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (144781) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (144781) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (144781) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (144791) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (144791) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (144791) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (144791) wifi:mode : softAP (1e:29:04:d0:69:fc)
+I (144791) wifi:Total power save buffer number: 16
+I (144791) wifi:Init max length of beacon: 752/752
+I (144791) wifi:Init max length of beacon: 752/752
+I (144791) esp_netif_lwip: DHCP server started on interface esp_cockpit_rec_ap with IP: 192.168.4.1
+I (144891) httpd: httpd_server_init: Binding server to interface: ap2
+I (144891) cockpit_e2e: [E2E-EVT] event_id=3
+W (149271) httpd_uri: httpd_uri: uri handler execution failed
+W (153471) httpd_uri: httpd_uri: URI '/rpc' not found
+W (153471) httpd_txrx: httpd_resp_send_err: 404 Not Found - Nothing matches the given URI
+W (153491) httpd_uri: httpd_uri: uri handler execution failed
+I (157731) cockpit_e2e: [E2E-REC-PROBE] if=ap2 root200_csp=1(HTTP/1.1 200 OK) badhost403=1(HTTP/1.1 403 Forbidden) status200=1(HTTP/1.1 200 OK) rpc404=1(HTTP/1.1 404 Not Found) csr_noorig403=1(HTTP/1.1 403 Forbidden) csr200=1(HTTP/1.1 200 OK) cancel200=1(HTTP/1.1 200 OK) ALL=PASS
+I (157831) wifi:flush txq
+I (157831) wifi:stop sw txq
+I (157831) wifi:lmac stop hw txq
+I (157831) wifi:Deinit lldesc rx mblock:10
+I (157841) cockpit_e2e: [E2E-EVT] state 2 -> 1 (err=0x0)
+I (157841) cockpit_e2e: [E2E-EVT] recovery_window_closed
+I (157851) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (157851) esp_https_server: Starting server
+I (157861) esp_https_server: Server listening on port 443
+I (157861) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (157911) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=271227 free_psram=16716300 min_int=181380 min_psram=16643236
+I (158511) esp_https_server: performing session handshake

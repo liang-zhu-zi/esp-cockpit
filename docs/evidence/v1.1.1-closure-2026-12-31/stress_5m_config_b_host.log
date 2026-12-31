@@ -1,0 +1,30 @@
+[STRESS] Resetting board to capture clean boot banner...
+[STRESS] Waiting for device READY (config_b_eth)...
+  READY: {'ip': '<LAN_IP>', 'state': 4, 'admin': 0, 'init_win': 0, 'rec_win': 0, 'free_int': 270199, 'free_psram': 16716316, 'min_int': 238168, 'min_psram': 16671584}
+[TEST A] 5-way concurrent full asymmetric TLS handshake burst
+  {'ok': 5, 'fail': 0, 'errors': [], 'burst_wall_ms': 1234.6, 'tls_p50_ms': 664.5, 'tls_max_ms': 1174.8, 'total_p50_ms': 907.1, 'total_max_ms': 1230.6}
+[TEST B] 5-way short HTTP Keep-Alive burst (5x10 = 50 read requests)
+  {'ok': 50, 'http_503': 0, 'fail': 0, 'errors': [], 'p50_ms': 165.6, 'p95_ms': 226.4, 'p99_ms': 279.6, 'max_ms': 279.6}
+[TEST C] 5 HTTP (1 RPS each) + 5 WSS (1 Hz, 2 paths) sustained for 300s
+  [C t=  60s] http=302/0 p95=48.6ms p99=233.3ms ws_msgs=597 drops=0 int=236367 min_int=181320 psram=16465360
+  [C t= 120s] http=601/0 p95=51.2ms p99=144.2ms ws_msgs=1195 drops=0 int=236519 min_int=181320 psram=16465192
+  [C t= 180s] http=902/0 p95=50.1ms p99=107.7ms ws_msgs=1800 drops=0 int=234947 min_int=181320 psram=16465192
+  [C t= 240s] http=1202/0 p95=49.3ms p99=92.2ms ws_msgs=2398 drops=0 int=225571 min_int=181320 psram=16465192
+  DONE: http=1501 ok/0 fail p50=38.7 p95=48.6 p99=91.9 ws_msgs=2994 drops=0 seq_err=0 post_int=274411 min_int=181320
+[TEST D] Round 1/2
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed_after_probe', 'healthy_msgs': [47, 47, 47, 47], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 0, 'status': 200, 'ok': True, 'ms': 6970.2}, {'idx': 1, 'status': 200, 'ok': True, 'ms': 6987.6}], 'reconnect_ok': True}
+  [TEST D r1 +0s] free_int=274391 min_int=173172 free_psram=16712084
+  [TEST D r1 +2s] free_int=274411 min_int=173172 free_psram=16712084
+  [TEST D r1 +5s] free_int=274411 min_int=173172 free_psram=16712084
+  [TEST D r1 +10s] free_int=274411 min_int=173172 free_psram=16712084
+[TEST D] Round 2/2
+[TEST D] Slow-client backpressure + 2-way concurrent 100k PBKDF2 login + reconnect
+  {'slow_client_isolated': True, 'slow_detail': 'tcp_closed_after_probe', 'healthy_msgs': [44, 44, 43, 42], 'healthy_drops': [0, 0, 0, 0], 'kdf_logins': [{'idx': 0, 'status': 200, 'ok': True, 'ms': 6417.2}, {'idx': 1, 'status': 200, 'ok': True, 'ms': 6590.6}], 'reconnect_ok': True}
+  [TEST D r2 +0s] free_int=274135 min_int=170028 free_psram=16712084
+  [TEST D r2 +2s] free_int=274155 min_int=170028 free_psram=16712084
+  [TEST D r2 +5s] free_int=274155 min_int=170028 free_psram=16712084
+  [TEST D r2 +10s] free_int=274155 min_int=170028 free_psram=16712084
+[FINAL HEAP] {'ip': '<LAN_IP>', 'state': 4, 'admin': 1, 'init_win': 0, 'rec_win': 0, 'free_int': 274155, 'free_psram': 16712084, 'min_int': 170028, 'min_psram': 16413552} | fatal_serial_errors=0 | ctrl_queue_full=0
+
+=== VERDICT: {'test_a_ok': True, 'test_b_ok': True, 'test_c_ok': True, 'test_d_ok': True, 'no_fatal_serial': True, 'no_ctrl_queue_full': True, 'heap_no_leak_ok': True, 'overall_pass': True} ===
