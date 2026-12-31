@@ -1,6 +1,6 @@
 # ESP-Cockpit 内部并发模型与模块设计
 
-> **文档状态**：内部设计（已重新冻结 — Phase 0.5 闭环修订后作为 Phase 1~5 核心模块编码基线，`2026-12-25`）。
+> **文档状态**：**内部设计（已冻结，v1.1.0 正式实现基线）**。
 >
 > **文档定位**：本文档定义 ESP-Cockpit 组件内部的目录拆分、6 大子模块可编码级数据结构、四上下文并发与锁全序模型、`esp_https_server` 无死锁异步出站队列、TLS/NVS/PKI 安全落地细节、`ECWP` v1 弱密码表精确字节序与参考测试向量，以及完整 SRAM/PSRAM 内存预算。本文档**不替代**外部冻结规范（v1.0），也不构成对外兼容契约；所有外部接口、线协议及资源上限语义分别以 [02-spec-c-api.md](./02-spec-c-api.md)、[03-spec-wire-protocol.md](./03-spec-wire-protocol.md) 与 [04-spec-webui.md](./04-spec-webui.md) 为准。
 >
@@ -29,7 +29,7 @@
 | `tools/pack_webui.py` | WebUI 单文件 `FEXTRA` 打包与签名脚本 | 无私钥模式零第三方依赖；LF 换行归一化与严格 CSP 静态检查 |
 | `tools/gen_weak_passwords.py` | 离线弱密码拒绝表生成器 | 纯 Python 3 标准库；不解析 `#` 注释；校验零 64 位碰撞与非空输入；输出 `ECWP` v1 二进制（及可选 C 数组） |
 | `assets/` | 预构建前端包与合规离线词表 | `webui_default.gz`、`weak_passwords_default.txt`（10,000 条，无 `#` 注释行）、`weak_passwords_default.NOTICE` |
-| `include/esp_cockpit.h` | 公共 C API 与描述符声明 | 严格与 `02-spec-c-api.md §1` 一致（30 个公共 API，英文注释） |
+| `include/esp_cockpit.h` | 公共 C API 与描述符声明 | 严格与 `02-spec-c-api.md §1` 一致（34 个公共 API，英文注释） |
 | `src/esp_cockpit_internal.h` | 内部跨模块契约与 Kconfig 归一化 | `ESP_PLATFORM` 下未定义 bool `CONFIG_ESP_COCKPIT_*` 一律定义为 `0`（绝不可默认为 `1`）；仅 Host 分支提供默认 `1` |
 | `src/core/` | 实例状态机、配额保留、锁全序、事件派发、Context D、`esp_cockpit_fi.c`（仅测试构建） | 负责全部 `new()` 描述符静态校验、`stop()` 排空防 UAF、重入检测与 `maintenance_lock` |
 | `src/transport/` | `esp_https_server` / WSS、无死锁出站发送队列、异步 `httpd_req_t` 回收、隔离 SoftAP 与恢复端口 80 | 见第 4 节固化模板与 `ESP-IDF v6.1.1` 必检清单 |
@@ -450,18 +450,26 @@ typedef struct {
     uint32_t completed;
     uint32_t total;
     const esp_cockpit_parameter_descriptor_t *expected_result_desc;
-    esp_cockpit_value_type_t result_type;
-    size_t result_len;
-    uint8_t *result_copy;       /* PSRAM-preferred deep copy */
+    char *result_json;          /* Pre-validated serialized JSON result (PSRAM-preferred); supports all 11 types without per-op arena */
+    size_t result_json_len;
     int32_t error_code;
     char *error_msg;
 } cockpit_op_slot_t;
+
+struct esp_cockpit_value_arena {
+    uint8_t *base;              /* Fixed PSRAM-preferred buffer sized limits.max_value_arena_bytes (default 16 KiB) */
+    size_t capacity;
+    size_t offset;              /* Bump offset; reset before/after every Context C callback */
+    bool active;                /* True only inside read_fn / invoke_fn execution window */
+};
 
 typedef struct esp_cockpit {
     /* L2-protected state & httpd handle, embedded ifreq structs, L1 atomic maintenance flag,
      * L3..L7 mutexes, task handles (B/C/D), Context D cmd_queue, stop_done_sem,
      * outbound_resp_queue/notify_queue, req_reclaim_queue, active_bundle meta,
-     * cockpit_store_ops_t store, and preallocated Context C scratch buffers. */
+     * cockpit_store_ops_t store, preallocated Context C scratch buffers
+     * (read_str_buf, read_raw_buf, ver_buf, err_buf, value_arena), and
+     * json_scan (nums[1024] + bindings[1024]). */
     uint64_t cred_gen;
     uint64_t next_conn_gen;
     bool draining;
@@ -473,23 +481,26 @@ typedef struct esp_cockpit {
 
 ### 6.1 `src/core/` 完整静态校验清单
 
-`esp_cockpit_new()` 严格实施 [02-spec-c-api.md §2.4](./02-spec-c-api.md) 全部静态校验：`namespace_id`、`cluster_id`、`attribute`/`command`/`argument`/`method`/`capability` 词法与唯一性、`device_hostname`（`1..64` B RFC 1123）、回调非空、`enum`/`default`/`range`/`isfinite()`、`schema_version` 与线上整型 `<= INT32_MAX`、`max_concurrent_password_verifications`（`1..2`）、`max_open_sockets + 3 <= CONFIG_LWIP_MAX_SOCKETS`、`initial_cert_pem`/`initial_key_pem` **允许双 `NULL`（`len == 0`），仅拒绝单侧 `NULL` 或长度/NUL 不合规**、`storage_namespace` `1..15` B、`ENABLE_CERT_MGMT || ENABLE_IDENTITY_RECOVERY_AP` 下校验 `ca_bundle_pem != NULL` 及 `max_string_bytes >= 4096` / `max_request_bytes >= 8192`。
+`esp_cockpit_new()` 严格实施 [02-spec-c-api.md §2.4](./02-spec-c-api.md) 全部静态校验：`namespace_id`、双键 `endpoint_id` + `cluster_id` 词法与 `(endpoint_id, cluster_id)` 唯一性、同端点 `endpoint_label` 逐字节一致性、`attribute`/`command`/`argument`/`field`/`bitmap.id`/`method`/`capability` 词法与唯一性、`device_hostname`（`1..64` B RFC 1123）、回调非空、全部 11 种数据类型约束（含 `int32`/`double`/`int64`/`uint64` 的 `step` 合法性与有界整除性、`precision <= 6`、`bitmap` 掩码与严格升序位表精确匹配、`raw.max_bytes <= limits.max_raw_bytes`、`struct`/`array` 嵌套深度 `<= 2` 且禁 `array<array>` 与顶层 `has_default`）、`schema_version` 与线上整型 `<= INT32_MAX`、`((max_raw_bytes + 2) / 3) * 4 <= max_string_bytes`、`max_concurrent_password_verifications`（`1..2`）、`max_open_sockets + 3 <= CONFIG_LWIP_MAX_SOCKETS`、`initial_cert_pem`/`initial_key_pem` **允许双 `NULL`（`len == 0`），仅拒绝单侧 `NULL` 或长度/NUL 不合规**、`storage_namespace` `1..15` B、`ENABLE_CERT_MGMT || ENABLE_IDENTITY_RECOVERY_AP` 下校验 `ca_bundle_pem != NULL` 及 `max_string_bytes >= 4096` / `max_request_bytes >= 8192`。
 
-### 6.2 `src/rpc/` 严格词法预扫描器与 `cJSON` 精确绑定 + `Operation`
+### 6.2 `src/rpc/` 严格词法预扫描器、`cJSON` 精确绑定、线性 Arena 与 `Operation`
 
-1. **防 OOM 上限与 DOM 瞬时生命周期**：预扫描器强制限制 JSON 最大嵌套深度 **`16`**、最大 JSON 值/键节点数 **`512`**（对象键与值计入，标点不计）、最大请求字节 `limits.max_request_bytes`；Context A 解析并校验参数后**立即 `cJSON_Delete()`**，仅将紧凑的 PSRAM 参数切片入 `rpc_queue`（严禁把 `cJSON *` DOM 留存在队列中占用 Internal SRAM）。
+1. **防 OOM 上限与 DOM 瞬时生命周期**：预扫描器强制限制 JSON 最大嵌套深度 **`16`**、最大 JSON 值/键节点数 **`1024`**（`COCKPIT_JSON_MAX_TOKENS = 1024`，对象键与值计入，标点不计；较旧版 `512` 扩容以容纳双键 `endpointId`+`clusterId` 批量请求与 `struct`/`array`）、最大请求字节 `limits.max_request_bytes`；Context A 解析并校验参数后**立即 `cJSON_Delete()`**，仅将紧凑的 PSRAM 参数切片入 `rpc_queue`（严禁把 `cJSON *` DOM 留存在队列中占用 Internal SRAM）。
 2. **预扫描器与 `cJSON` 节点精确绑定（消除键序错位、栈溢出与 `strtoll` 误用）**：
-   * 单遍扫描输入 UTF-8 原始字节流：(a) 校验合法 UTF-8，拒绝字符串内嵌 `\u0000`、`< 0x20` 控制字节与孤立 UTF-16 代理项（`\uD800..\uDFFF`）；(b) 按对象嵌套栈比较**反转义后**的 UTF-8 键名拒绝重复键；(c) 遇到每个 JSON 数字 token 时**直接在原始文本切片上**按 RFC 8259 数字文法校验（拒前导 `+`/`01` 等）并以溢出安全手写十进制扫描（禁对非 NUL 切片直接调 `strtoll()`）写入**预分配在实例 PSRAM 缓冲**的 `cockpit_num_meta_t nums[MAX_TOKENS]`（严禁放栈上）；
+   * 单遍扫描输入 UTF-8 原始字节流：(a) 校验合法 UTF-8，拒绝字符串内嵌 `\u0000`、`< 0x20` 控制字节与孤立 UTF-16 代理项（`\uD800..\uDFFF`）；(b) 按对象嵌套栈比较**反转义后**的 UTF-8 键名拒绝重复键；(c) 遇到每个 JSON 数字 token 时**直接在原始文本切片上**按 RFC 8259 数字文法校验（拒前导 `+`/`01` 等）并以溢出安全手写十进制扫描（禁对非 NUL 切片直接调 `strtoll()`）写入**预分配在实例 PSRAM 缓冲**的 `cockpit_num_meta_t nums[1024]`（严禁放栈上）；
    * 调用 `cJSON_ParseWithLengthOpts(buf, len, &parse_end, 0)`，要求 `parse_end` 之后仅剩 JSON 空白（` ` `\t` `\r` `\n`）；
-   * 执行单遍文档前序遍历，将 `cJSON` 数值节点与 `nums[]` 绑定至**同样预分配在实例 PSRAM 缓冲**的平行表 `(const cJSON *node, cockpit_num_meta_t meta)`；后续按 Schema 字段名查找时通过 `node` 指针查询对应 `meta`，期望 `integer` 时若 `!is_strict_int || !fits_int32` 返 `-32602`（拦截 `42.0`、`1e2` 与溢出），期望 `number` 时校验 `isfinite(node->valuedouble)`；
-   * 64 位整数与 `bootId` 按十进制字符串编解码；响应序列化调用 `cJSON_PrintPreallocated()` 写入受 `max_response_bytes` 约束的 PSRAM 缓冲。
-3. **`Operation` 槽位机（`L5 op_lock`）**：定长槽位数组 `[max_operations]`，`operationId` 编码为 `"<slot>-<generation>"`（防止 ABA/UAF）。`operation_begin()` 初始化为 `queued`，首次 `set_progress()` 转入 `running`，超时（`-32011`）转入 `failed` 并保留 `operation_retention_ms` 后回收递增 `generation`。
-4. **`schema.list` 游标**：游标编码为 `<schemaVersion>:<nextIndex>`（ASCII），校验 `schemaVersion` 不匹配时返 `-32009`（`stale_cursor`），格式非法返 `-32602`。
-5. **Context C 预分配输出缓冲**：实例创建时按 `max_string_bytes + 1`、`max_value_version_bytes + 1`、`max_error_message_bytes + 1` 在 PSRAM 预分配并复用 `read_result`/`write_result`/`callback_error` 的 scratch 缓冲。
+   * 执行单遍文档前序遍历，将 `cJSON` 数值节点与 `nums[]` 绑定至**同样预分配在实例 PSRAM 缓冲**的平行表 `(const cJSON *node, cockpit_num_meta_t meta)`（容量 `1024`）；后续按 Schema 字段名查找时通过 `node` 指针查询对应 `meta`，期望 `integer` 时若 `!is_strict_int || !fits_int32` 返 `-32602`（拦截 `42.0`、`1e2` 与溢出），期望 `number` 时校验 `isfinite(node->valuedouble)`；
+   * 64 位业务整数（`int64`/`uint64` 及 `step`）与固有计数/`bootId` 按严格十进制字符串编解码；`bitmap` 通过规范小写十六进制 `"0x..."` 编解码并严格校验 `(val & ~valid_mask) == 0`；`raw` 通过内置严格 RFC 4648 Base64 编解码器处理（拒绝空白、非法字符、缺失填充或非零填充位）；响应序列化调用 `cJSON_PrintPreallocated()` 写入受 `max_response_bytes` 约束的 PSRAM 缓冲。
+3. **`cockpit_value_arena_t`（Context C 线性无碎片 Arena）**：
+   * 实例创建时按 `limits.max_value_arena_bytes`（默认 `16 KiB`）在 PSRAM 预分配单块连续对齐缓冲，仅由单工作线程 Context C 独占使用。
+   * **入站**（`write` / `invoke`）：组件将通过 Schema 校验的 `struct`/`array`/`raw`（Base64 解码字节）直接展开至该 Arena 后传入宿主回调；**出站**（`read` / `invoke` 同步返回）：宿主通过 `esp_cockpit_arena_alloc_{fields,items,bytes,string}()` 在同一 Arena 分配输出节点与嵌套字符串/字节缓冲（8 字节对齐，越界返回 `NULL`），组件完成 Schema 校验与 JSON 序列化后立即 `offset = 0` 整块归零，零零散 `malloc`/`free`、零碎片与零泄漏。
+4. **`Operation` 槽位机（`L5 op_lock`）**：定长槽位数组 `[max_operations]`，`operationId` 编码为 `"<slot>-<generation>"`（防止 ABA/UAF）。`operation_begin()` 初始化为 `queued`，首次 `set_progress()` 转入 `running`，`operation_complete()` 同步校验 `result` 并直接序列化为 `result_json` 存入槽位（原生支持全部 11 种类型而无需每槽位独立 Arena），超时（`-32011`）转入 `failed` 并保留 `operation_retention_ms` 后回收递增 `generation`。
+5. **`schema.list` 游标**：游标编码为 `<schemaVersion>:<nextIndex>`（ASCII），校验 `schemaVersion` 不匹配时返 `-32009`（`stale_cursor`），格式非法返 `-32602`。
+6. **Context C 预分配输出缓冲**：实例创建时按 `max_string_bytes + 1`、`max_raw_bytes`、`max_value_version_bytes + 1`、`max_error_message_bytes + 1` 在 PSRAM 预分配并复用 `read_result`/`write_result`/`callback_error` 的 scratch 缓冲（`read_str_buf`、`read_raw_buf`、`ver_buf`、`err_buf`）。
 
 ### 6.3 `src/sub/` 无分配脏标位图、三级背压账本、延迟唤醒与 `FI-01..FI-03`
 
-1. **静态脏标位图（零堆分配）与 `FI-03`**：在 `new()` 期按总可订阅属性数分配定长 `uint8_t dirty_bits[]`、属性单调序号 `uint64_t change_seq[]`（初始快照 `"0"`，每次有效变更递增，合并发送允许跳号）与轮转游标 `refresh_cursor`；`esp_cockpit_attribute_changed()` 仅在 `L4 sub_lock` 下置位并递增 `change_seq`、唤醒 Context C；若唤醒信号投递失败或触发 `FI-03`，置 `refresh_fault`、向 Context D 投递故障事件（派发 `ESP_COCKPIT_EVENT_REFRESH_FAULT` 并关闭受影响 WSS）并返 `ESP_FAIL`。
+1. **静态脏标位图（零堆分配）与 `FI-03`**：在 `new()` 期按总可订阅属性数展平分配定长 `cockpit_sub_attr_t attrs[]`、`uint8_t dirty_bits[]`、属性单调序号 `uint64_t change_seq[]`（初始快照 `"0"`，每次有效变更递增，合并发送允许跳号）与轮转游标 `refresh_cursor`；`esp_cockpit_attribute_changed()` 按 `(endpoint_id, cluster_id, attribute_id)` 三段 `memcmp` 定位扁平下标（**位图内存零膨胀**），仅在 `L4 sub_lock` 下置位并递增 `change_seq`、唤醒 Context C；`subscription.report` 输出 `path: {"endpointId", "clusterId", "attributeId"}`；若唤醒信号投递失败或触发 `FI-03`，置 `refresh_fault`、向 Context D 投递故障事件（派发 `ESP_COCKPIT_EVENT_REFRESH_FAULT` 并关闭受影响 WSS）并返 `ESP_FAIL`。
 2. **三级背压字节账本（唯一记账所有权不变量）**：维护 `sub->pending_bytes`、`conn->pending_bytes` 与 `inst->pending_bytes`；每条待发通知（`is_notify == true`）在入队 `outbound_notify_queue` 前按 `L4 -> L6` 原子预扣预算。已入队通知字节仅在出队发送/丢弃或被 `close_fn` 从 `L6` 同步移除时精确扣减一次：`inst->pending_bytes` 必减，`conn->pending_bytes` 仅在 `conn->active && conn->conn_gen == msg.conn_gen` 时减，`sub->pending_bytes` 仅在 `sub->active && sub->sub_gen == msg.sub_gen` 时减。
 3. **1:1 公平交替调度、per-sub 位图与定时器唤醒**：每个 `cockpit_sub_t` 维护独立 `pending_paths` 位图与 `next_send_allowed_us`。Context C 每次读取脏属性后将其最新快照标入所有受影响订阅的 `pending_paths`：未超限频的订阅立即发送，被限频的订阅保留 `pending_paths` 置位；Context C 采用有界 `xTaskNotifyWait(timeout)`（计算所有非空 `pending_paths` 中最早 `next_send_allowed_us` 的剩余时间），确保突发变更结束后**末次值必在窗口到期时发出**，不会无限滞留。
 4. **快照竞态微状态机（`FI-01`）**：`subscribe` 先登记“临时订阅”并记录每路径快照前 `snapshot_seq = change_seq[attr]`（**绝不清空全局 `dirty_bits[]`**）→ 释放 `L4` 后触发 `FI-01` 钩子并执行初始快照 `read`（若在此期间触发 `attribute_changed()` 则 `change_seq` 递增）→ 快照成功后转为正式订阅并立即将响应入队；若任一路径 `change_seq[attr] != snapshot_seq`，在成功响应**之后**立即再排入一条最新 `subscription.report`，确保零状态丢失。
@@ -511,17 +522,17 @@ typedef struct esp_cockpit {
 | **Context B (2× KDF Worker)** | Internal SRAM | 栈 `2 × 12 KiB = 24 KiB` | ~576 B 热工作区驻留 SRAM（用后零化，见 §5.2） |
 | **Context C (回调 Worker)** | Internal SRAM | 栈 `8 KiB` | 压测期以 `uxTaskGetStackHighWaterMark()` 校核 |
 | **Context D (生命周期/定时)** | Internal SRAM | 栈 `6 KiB` | 承载 `event_handler`、重连/重载与 `async_complete` |
-| **瞬时 `cJSON` DOM 峰值（解析/序列化）** | Internal SRAM | `~40–60 KiB` | 默认 `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384`，`cJSON` 小节点走 Internal SRAM；因 Context A 解析完立即 `cJSON_Delete()`，同时最多存在 2 个受 `<=512` token 约束的 DOM |
-| **新增 Internal SRAM 合计（相对裸冒烟）** | Internal SRAM | **约 `78–98 KiB`** | `38 KiB` 新增任务栈 + `40–60 KiB` 瞬时 `cJSON` 峰值；`Config-A` 峰值余量预计约 `105–125 KiB`（`202.9 KiB - 78~98 KiB`） |
+| **瞬时 `cJSON` DOM 峰值（解析/序列化）** | Internal SRAM | `~45–75 KiB`（待 Phase 2 复测） | 默认 `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=16384`，`cJSON` 小节点走 Internal SRAM；`max_tokens` 由 `512` 扩至 `1024`（`maxRawBytes = 1024` Base64 后 `1368 B`，仍远低于 `4096 B` `maxStringBytes`）；Context A 解析完立即 `cJSON_Delete()` |
+| **新增 Internal SRAM 合计（相对裸冒烟）** | Internal SRAM | **约 `83–113 KiB`（待 Phase 2 复测）** | `38 KiB` 新增任务栈 + `45–75 KiB` 瞬时 `cJSON` 峰值；`Config-A` 峰值余量仍预期 `~90–120 KiB` |
 | **TLS 缓冲（5+5 = 10 路并发会话）+ KDF（2 路）** | PSRAM | **`~680–810 KiB`** | 按 5 WSS + 5 HTTPS 实际 10 路并发核算（`max_open_sockets = 12` 峰值另留余量） |
-| **RPC 参数切片队列 / 回调预分配缓冲** | PSRAM | `~90 KiB` | 统一 `cockpit_alloc_psram_preferred()`（`>= 256 B`） |
+| **RPC 参数切片队列 / 回调预分配缓冲 / `json_scan` / `value_arena`** | PSRAM | `~125 KiB` | 含 `json_scan` `1024` 项（较 `512` 增约 `+16 KiB`）、`value_arena` `16 KiB`、`read_raw_buf` `1 KiB`；统一 `cockpit_alloc_psram_preferred()` |
 | **出站双队列 + 通知背压 + WS 重组 + Op** | PSRAM | **`~350–500 KiB`** | 含 `5×16 KiB` HTTP 响应 + `16×16 KiB` 排队 WS 响应 + `64 KiB` 通知 + `16×4 KiB` Op 结果 + `5×8 KiB` WS 重组 |
 | **WebUI `FEXTRA` 解压/流缓冲** | PSRAM | `~40 KiB` | `zlib` 自定义 `zalloc`/`zfree` + 4 KiB 发送分块 |
 | **`ECWP` v1 弱密码表** | Flash XIP `.rodata` | `80,016 B` | `0 B` SRAM / `0 B` PSRAM |
 | **本地极简恢复单页 HTML** | Flash XIP `.rodata` | `< 4 KiB` | `0 B` SRAM / `0 B` PSRAM |
 
-* **`cJSON` 碎片化防护**：不调用全局 `cJSON_InitHooks()` 篡改宿主行为；通过 `max_depth=16`、`max_tokens=512` 与 Context A 立即 `cJSON_Delete()` 严控 Internal SRAM 峰值；实机 5+5 压测监控 `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`。
-* 最终 34 项 `limits` 生产默认值已于 `v1.0.0` 压测校准并回填至 [06-qa-and-support-matrix.md §2](./06-qa-and-support-matrix.md)。
+* **`cJSON` 碎片化防护**：不调用全局 `cJSON_InitHooks()` 篡改宿主行为；通过 `max_depth=16`、`max_tokens=1024` 与 Context A 立即 `cJSON_Delete()` 严控 Internal SRAM 峰值；Phase 2 实机 5+5 压测须重新监控 `heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)`。
+* **38** 项 `limits` 生产默认值已完成双配置实机验证并登记于 [06-qa-and-support-matrix.md §2](./06-qa-and-support-matrix.md)。
 
 ---
 
@@ -534,3 +545,4 @@ typedef struct esp_cockpit {
   * **修复 5 项 Blocker**：Context D 唯一生命周期执行者与主动泵排空循环消除 `CMD_RELOAD_TLS` 自死锁（B-1）和 `stop()` 竞态/UAF（B-2）；补齐端口 80 延迟关窗与任务同步 Join；引入 `(fd, conn_gen)` 防 LwIP FD 复用串包（B-3）；引入 `cred_gen` 与 KDF 后 `L2->L3->L7` 二次原子复核防 TOCTOU（B-4）；新增 §2.1 平台抽象与分层测试接缝、补齐 `FI-04` 埋点与 FI 线程安全（B-5）。
   * **修复 7 项 Major 及 6 项 Minor**：拆分 `outbound_resp_queue`/`notify_queue` + 每连接控制位、将 `outbound_drain_scheduled` 纳入 `L6`、`L6` 弹出后释放再拿 `L4` 归还背压字节、发 `4401`/`1012` 后真关 socket、`send_wait_timeout=2` 与 `L1` 保底释放；`cJSON` 原始切片 `strtoll()` 预扫绑定表、`isfinite()` 与孤立代理项校验；`aud_meta` 加 `magic/version/crc32` 与断电自愈、`factory_reset()` `rst_pend`；按 10 路 TLS 与 `cJSON` Internal SRAM 修正 §7 内存预算；同步 `initial_cert_pem`/`initial_key_pem` 双 `NULL`；补齐订阅 per-sub `pending_paths` 延迟唤醒、`change_seq`、`ext_types` EKU 检查、`memcpy()` 防未对齐读取、`12,629 ms` 笔误及 §6.0 6 大子模块核心结构体骨架。
 * **2026-12-25（Gate 2 实机证据同步）**：移除无归档证据的原生 PBKDF2 `150k/200k` 行，同步干净提交 `6a30e82` 实测表（原生 `100k = 8,362 ms`，PSA-yielded `SRAM/PSRAM 100k = 6,003 ms`，2 路 `13,359 ms`）；将 NVS 容量建议更新为 `>= 48 KiB`（推荐 `64 KiB`）；将 `ext_types` 改为公开辅助函数 `mbedtls_x509_crt_has_ext_type()`；同步 TLS 1.3 + `mdns` + Keep-Alive LRU 实测水位与 PSRAM `R1=-4,232 B / R2=+0 B` 结论。
+* **2026-12-31（v1.1.0 正式冻结，零存量窗口期统一升级）**：更新双键 `(endpoint_id, cluster_id)` 与同端点 `endpoint_label` 一致性校验、11 种类型静态校验、`COCKPIT_JSON_MAX_TOKENS = 1024`、`cockpit_value_arena_t`（Context C 默认 `16 KiB` PSRAM 线性无碎片 Arena）、`read_raw_buf`（`1 KiB`）、`cockpit_op_slot_t.result_json` 预校验 JSON 存储、严格 RFC 4648 Base64 与规范小写 `"0x..."` `bitmap` 编解码，以及 §7 内存预算更新（已通过 `esp32s31` 双配置 E2E/FI/L3 与 Config-B 30 min 5+5 长稳实机复核，证据归档见 `docs/evidence/datamodel-upgrade-2026-12-31/`）。

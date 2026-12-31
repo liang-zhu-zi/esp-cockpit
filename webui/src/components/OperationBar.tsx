@@ -48,7 +48,11 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
               state: 'succeeded',
               progress: res.progress,
               resultText:
-                res.result === null ? translate(localeRef.current, 'cluster.voidResult') : String(res.result),
+                res.result === null
+                  ? translate(localeRef.current, 'cluster.voidResult')
+                  : typeof res.result === 'object'
+                    ? JSON.stringify(res.result)
+                    : String(res.result),
             });
           } else if (res.state === 'failed') {
             onUpdate({
@@ -111,7 +115,12 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
             </div>
             {(op.state === 'queued' || op.state === 'running') && (
               op.progress && op.progress.total > 0 ? (
-                <progress value={op.progress.completed} max={op.progress.total} aria-label={op.label} />
+                <div class="ops-meta">
+                  <progress value={op.progress.completed} max={op.progress.total} aria-label={op.label} />
+                  <span class="mono muted small">
+                    {op.progress.completed}/{op.progress.total}
+                  </span>
+                </div>
               ) : (
                 <span class="spinner" aria-hidden="true" />
               )

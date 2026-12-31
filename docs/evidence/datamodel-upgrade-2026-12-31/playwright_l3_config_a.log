@@ -1,0 +1,6 @@
+Running 2 tests using 1 worker
+
+     1 …00/304), offline i18n, zero Web Storage, and WCAG 2.2 AA on initial view
+  ✓  1 …, offline i18n, zero Web Storage, and WCAG 2.2 AA on initial view (3.0s)     2 …ontrols, -32003 dual-column merge, async op, security panel, WCAG 2.2 AA
+  ✓  2 … -32003 dual-column merge, async op, security panel, WCAG 2.2 AA (36.3s)
+  2 passed (40.1s)

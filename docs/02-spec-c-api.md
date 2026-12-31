@@ -1,6 +1,6 @@
 # ESP-Cockpit 嵌入式 C 集成与生命周期规范
 
-> **文档状态**：冻结规范（v1.0）（统一整合版，适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`；已通过 v1.0.0 组件首版发布门禁正式冻结，破坏性变更须升主版本）。
+> **文档状态**：**冻结规范（v1.0 / 组件 v1.1.0 正式基准）**（适用于 C API 主版本 `ESP_COCKPIT_API_MAJOR = 1`，多端点双键寻址、11 类型数据模型与 34 个公共 API 已完成实机闭环并正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 固件侧 C/ESP-IDF 集成的**唯一权威参考**，合并了原分散在《最小互操作基线》《公共 C API 补充规范》与《网络生命周期设计补充》中的所有公共头文件声明、内存所有权规则、实例生命周期状态机、线程上下文与物理安全窗口行为。
 >
@@ -59,26 +59,56 @@ typedef struct {
  * 3. Data Model Scalar Types & Registration Descriptors
  * ========================================================================== */
 
+typedef struct esp_cockpit_struct_field_value esp_cockpit_struct_field_value_t;
+typedef struct esp_cockpit_value_arena esp_cockpit_value_arena_t;
+
 typedef enum {
     ESP_COCKPIT_VALUE_NULL = 0,
     ESP_COCKPIT_VALUE_BOOL = 1,
     ESP_COCKPIT_VALUE_INT32 = 2,
     ESP_COCKPIT_VALUE_DOUBLE = 3,
     ESP_COCKPIT_VALUE_STRING = 4,
+    ESP_COCKPIT_VALUE_INT64 = 5,
+    ESP_COCKPIT_VALUE_UINT64 = 6,
+    ESP_COCKPIT_VALUE_BITMAP = 7,
+    ESP_COCKPIT_VALUE_RAW = 8,
+    ESP_COCKPIT_VALUE_STRUCT = 9,
+    ESP_COCKPIT_VALUE_ARRAY = 10,
 } esp_cockpit_value_type_t;
 
-typedef struct {
+typedef struct esp_cockpit_value {
     esp_cockpit_value_type_t type;
     union {
         bool boolean;
         int32_t int32;
         double number;
+        int64_t int64;
+        uint64_t uint64;
+        uint64_t bitmap;
         struct {
             const char *data;
             size_t length;
         } string;
+        struct {
+            const uint8_t *data;
+            size_t length;
+        } raw;
+        struct {
+            const esp_cockpit_struct_field_value_t *fields;
+            size_t field_count;
+        } object;
+        struct {
+            const struct esp_cockpit_value *items;
+            size_t item_count;
+        } array;
     } as;
 } esp_cockpit_value_t;
+
+struct esp_cockpit_struct_field_value {
+    const char *id;
+    bool present;
+    esp_cockpit_value_t value;
+};
 
 typedef struct {
     const char *data;
@@ -86,24 +116,49 @@ typedef struct {
 } esp_cockpit_text_t;
 
 typedef struct {
+    uint8_t bit;                    /* Bit index in 0..63 (must be strictly ascending within bitmap_bits) */
+    const char *id;                 /* Machine-readable bit identifier */
+    const char *label;              /* Optional display label */
+} esp_cockpit_bitmap_bit_descriptor_t;
+
+typedef struct esp_cockpit_parameter_descriptor {
     const char *id;
     esp_cockpit_value_type_t type;
-    uint32_t access;                /* Attributes: ESP_COCKPIT_ACCESS_READ / _WRITE; arguments/results: 0 */
-    bool required;                  /* Applies to arguments; attributes/results must set true */
+    uint32_t access;                /* Attributes: ESP_COCKPIT_ACCESS_READ / _WRITE; arguments/fields/elements/results: 0 */
+    bool required;                  /* Applies to arguments & struct fields; attributes/elements/results must set true */
     bool nullable;
-    bool has_default;               /* Defaults are UI suggestions only, never implicit writes */
+    bool has_default;               /* Defaults are UI suggestions only, never implicit writes; disallowed on STRUCT/ARRAY */
     esp_cockpit_value_t default_value;
     bool has_minimum;
     bool has_maximum;
     int32_t int32_min;
     int32_t int32_max;
+    int32_t int32_step;             /* INT32 only; 0 means unset (UI/control hint; static divisibility check when bounded) */
     double number_min;
     double number_max;
-    size_t max_bytes;               /* Strings only; 0 means fallback to limits.max_string_bytes */
+    double number_step;             /* DOUBLE only; 0.0 means unset (UI hint only) */
+    bool has_precision;             /* DOUBLE only; UI display fraction digits hint */
+    uint8_t number_precision;       /* DOUBLE only; valid range 0..6 when has_precision is true */
+    int64_t int64_min;
+    int64_t int64_max;
+    int64_t int64_step;             /* INT64 only; 0 means unset (UI/control hint; serialized as decimal string) */
+    uint64_t uint64_min;
+    uint64_t uint64_max;
+    uint64_t uint64_step;           /* UINT64 only; 0 means unset (UI/control hint; serialized as decimal string) */
+    size_t max_bytes;               /* STRING/RAW only; 0 means fallback to limits.max_string_bytes / limits.max_raw_bytes */
     const char *const *enum_values; /* Non-NULL with enum_value_count > 0 & type == STRING serializes as wire type "enum" */
     size_t enum_value_count;
     const char *const *enum_labels; /* Optional; if non-NULL, count must match enum_value_count */
     size_t enum_label_count;
+    uint8_t bitmap_width;           /* BITMAP only; 1..64 */
+    uint64_t bitmap_valid_mask;     /* BITMAP only; non-zero mask matching declared bitmap_bits */
+    const esp_cockpit_bitmap_bit_descriptor_t *bitmap_bits;
+    size_t bitmap_bit_count;
+    const struct esp_cockpit_parameter_descriptor *fields;  /* STRUCT only; 1..limits.max_struct_fields */
+    size_t field_count;
+    const struct esp_cockpit_parameter_descriptor *element; /* ARRAY only; scalar or depth-1 STRUCT (no ARRAY of ARRAY) */
+    size_t min_items;               /* ARRAY only; 0..max_items */
+    size_t max_items;               /* ARRAY only; 1..limits.max_array_items */
     const char *label;              /* Optional display label */
     const char *unit;               /* Optional numeric unit */
 } esp_cockpit_parameter_descriptor_t;
@@ -118,8 +173,14 @@ typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
  */
 #define _ESP_COCKPIT_PARAM_INIT( \
     _id, _type, _access, _required, _nullable, \
-    _has_min, _has_max, _i_min, _i_max, _n_min, _n_max, \
+    _has_min, _has_max, \
+    _i32_min, _i32_max, _i32_step, \
+    _n_min, _n_max, _n_step, _has_prec, _n_prec, \
+    _i64_min, _i64_max, _i64_step, \
+    _u64_min, _u64_max, _u64_step, \
     _max_bytes, _enum_vals, _enum_val_cnt, _enum_lbls, _enum_lbl_cnt, \
+    _bm_width, _bm_mask, _bm_bits, _bm_cnt, \
+    _fields, _field_cnt, _elem, _min_items, _max_items, \
     _label, _unit) { \
     .id = (_id), \
     .type = (_type), \
@@ -130,83 +191,263 @@ typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
     .default_value = { .type = ESP_COCKPIT_VALUE_NULL, .as = { .boolean = false } }, \
     .has_minimum = (_has_min), \
     .has_maximum = (_has_max), \
-    .int32_min = (_i_min), \
-    .int32_max = (_i_max), \
+    .int32_min = (_i32_min), \
+    .int32_max = (_i32_max), \
+    .int32_step = (_i32_step), \
     .number_min = (_n_min), \
     .number_max = (_n_max), \
+    .number_step = (_n_step), \
+    .has_precision = (_has_prec), \
+    .number_precision = (_n_prec), \
+    .int64_min = (_i64_min), \
+    .int64_max = (_i64_max), \
+    .int64_step = (_i64_step), \
+    .uint64_min = (_u64_min), \
+    .uint64_max = (_u64_max), \
+    .uint64_step = (_u64_step), \
     .max_bytes = (_max_bytes), \
     .enum_values = (_enum_vals), \
     .enum_value_count = (_enum_val_cnt), \
     .enum_labels = (_enum_lbls), \
     .enum_label_count = (_enum_lbl_cnt), \
+    .bitmap_width = (_bm_width), \
+    .bitmap_valid_mask = (_bm_mask), \
+    .bitmap_bits = (_bm_bits), \
+    .bitmap_bit_count = (_bm_cnt), \
+    .fields = (_fields), \
+    .field_count = (_field_cnt), \
+    .element = (_elem), \
+    .min_items = (_min_items), \
+    .max_items = (_max_items), \
     .label = (_label), \
     .unit = (_unit), \
 }
 
 /**
- * @brief Convenience initializers for static attribute descriptors (v1.0 non-nullable defaults).
+ * @brief Convenience initializers for static attribute descriptors (non-nullable defaults).
  */
 #define ESP_COCKPIT_ATTR_BOOL(_id, _access, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_BOOL, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ATTR_INT32(_id, _access, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_INT32, (_access), true, false, \
-        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, (_min), (_max), 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT32_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, (_access), true, false, \
+        true, true, (_min), (_max), (_step), 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ATTR_DOUBLE(_id, _access, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_DOUBLE, (_access), true, false, \
-        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, 0, 0, 0, (_min), (_max), 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_DOUBLE_EX(_id, _access, _min, _max, _step, _has_prec, _prec, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, (_access), true, false, \
+        true, true, 0, 0, 0, (_min), (_max), (_step), (_has_prec), (_prec), \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT64(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT64_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), (_step), 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_UINT64(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_UINT64_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), (_step), 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ATTR_STRING(_id, _access, _max_bytes, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ATTR_ENUM(_id, _access, _values, _labels, _count, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, 0, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, \
         (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
-        (_label), NULL)
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_BITMAP(_id, _access, _width, _mask, _bits, _bit_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BITMAP, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        (_width), (_mask), (_bits), (_bit_cnt), NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_RAW(_id, _access, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_RAW, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_STRUCT(_id, _access, _fields, _field_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRUCT, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, (_fields), (_field_cnt), NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_ARRAY(_id, _access, _elem, _min_items, _max_items, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_ARRAY, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, (_elem), (_min_items), (_max_items), (_label), NULL)
 
 /**
- * @brief Convenience initializers for command/method arguments and return results.
+ * @brief Convenience initializers for command/method arguments, struct fields, array elements, and return results.
  */
 #define ESP_COCKPIT_RESULT_VOID() \
     _ESP_COCKPIT_PARAM_INIT( \
         NULL, ESP_COCKPIT_VALUE_NULL, 0, true, true, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, NULL, NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, NULL, NULL)
 
 #define ESP_COCKPIT_ARG_BOOL(_id, _required, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_BOOL, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ARG_INT32(_id, _required, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_INT32, 0, (_required), false, \
-        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, (_min), (_max), 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_INT32_STEP(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, 0, (_required), false, \
+        true, true, (_min), (_max), (_step), 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ARG_DOUBLE(_id, _required, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_DOUBLE, 0, (_required), false, \
-        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, 0, 0, 0, (_min), (_max), 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_DOUBLE_EX(_id, _required, _min, _max, _step, _has_prec, _prec, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, 0, (_required), false, \
+        true, true, 0, 0, 0, (_min), (_max), (_step), (_has_prec), (_prec), \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_INT64(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, 0, (_required), false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), (_step), 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_UINT64(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, 0, (_required), false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), (_step), 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ARG_STRING(_id, _required, _max_bytes, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ARG_ENUM(_id, _required, _values, _labels, _count, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, 0, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, \
         (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
-        (_label), NULL)
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_BITMAP(_id, _required, _width, _mask, _bits, _bit_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BITMAP, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        (_width), (_mask), (_bits), (_bit_cnt), NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_RAW(_id, _required, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_RAW, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_STRUCT(_id, _required, _fields, _field_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRUCT, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, (_fields), (_field_cnt), NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_ARRAY(_id, _required, _elem, _min_items, _max_items, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_ARRAY, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, (_elem), (_min_items), (_max_items), (_label), NULL)
+
+/* Struct child field aliases (identical layout to ESP_COCKPIT_ARG_*). */
+#define ESP_COCKPIT_FIELD_BOOL      ESP_COCKPIT_ARG_BOOL
+#define ESP_COCKPIT_FIELD_INT32     ESP_COCKPIT_ARG_INT32
+#define ESP_COCKPIT_FIELD_INT32_STEP ESP_COCKPIT_ARG_INT32_STEP
+#define ESP_COCKPIT_FIELD_DOUBLE    ESP_COCKPIT_ARG_DOUBLE
+#define ESP_COCKPIT_FIELD_DOUBLE_EX ESP_COCKPIT_ARG_DOUBLE_EX
+#define ESP_COCKPIT_FIELD_INT64     ESP_COCKPIT_ARG_INT64
+#define ESP_COCKPIT_FIELD_UINT64    ESP_COCKPIT_ARG_UINT64
+#define ESP_COCKPIT_FIELD_STRING    ESP_COCKPIT_ARG_STRING
+#define ESP_COCKPIT_FIELD_ENUM      ESP_COCKPIT_ARG_ENUM
+#define ESP_COCKPIT_FIELD_BITMAP    ESP_COCKPIT_ARG_BITMAP
+#define ESP_COCKPIT_FIELD_RAW       ESP_COCKPIT_ARG_RAW
+#define ESP_COCKPIT_FIELD_STRUCT    ESP_COCKPIT_ARG_STRUCT
+#define ESP_COCKPIT_FIELD_ARRAY     ESP_COCKPIT_ARG_ARRAY
 
 typedef struct {
     const char *id;
@@ -234,6 +475,9 @@ typedef struct {
     esp_cockpit_value_t value;      /* Meaningful only when has_value is true */
     char *string_buffer;            /* Component-owned, pre-allocated for STRING output */
     size_t string_capacity;
+    uint8_t *raw_buffer;            /* Component-owned, pre-allocated for RAW output (NULL if non-RAW) */
+    size_t raw_capacity;
+    esp_cockpit_value_arena_t *arena; /* Component-owned per-callback linear arena for STRUCT/ARRAY output (auto-reset after callback) */
     char *version_buffer;           /* Component-owned writable scratch buffer (capacity >= limits.max_value_version_bytes + 1) */
     size_t version_capacity;
     esp_cockpit_text_t version;     /* Required opaque runtime version token (may point to version_buffer or static literal) */
@@ -271,6 +515,9 @@ typedef struct {
     esp_cockpit_value_t value;      /* Result value when returning ESP_COCKPIT_CALLBACK_OK */
     char *string_buffer;            /* Component-owned, pre-allocated for STRING result (NULL if non-STRING) */
     size_t string_capacity;
+    uint8_t *raw_buffer;            /* Component-owned, pre-allocated for RAW result (NULL if non-RAW) */
+    size_t raw_capacity;
+    esp_cockpit_value_arena_t *arena; /* Component-owned per-callback linear arena for STRUCT/ARRAY result (auto-reset after callback) */
 } esp_cockpit_invoke_result_t;
 
 typedef esp_cockpit_callback_status_t (*esp_cockpit_invoke_fn)(
@@ -292,7 +539,10 @@ typedef struct {
 } esp_cockpit_command_descriptor_t;
 
 typedef struct {
-    const char *id;                 /* Full "endpoint/cluster" identifier */
+    const char *endpoint_id;        /* Logical endpoint identifier (lowercase [a-z0-9_-]+) */
+    const char *cluster_id;         /* Logical cluster identifier (lowercase [a-z0-9_-]+) */
+    const char *endpoint_label;     /* Optional UTF-8 display label for endpoint; consistent across clusters sharing endpoint_id */
+    const char *cluster_label;      /* Optional UTF-8 display label for cluster */
     uint32_t schema_version;
     const esp_cockpit_attribute_descriptor_t *attributes;
     size_t attribute_count;
@@ -305,7 +555,8 @@ typedef struct {
 
 typedef struct {
     const char *method;             /* Full RPC method name under app namespace */
-    const char *cluster_id;         /* Owning "endpoint/cluster" identifier */
+    const char *endpoint_id;        /* Owning endpoint identifier */
+    const char *cluster_id;         /* Owning cluster identifier */
     const esp_cockpit_parameter_descriptor_t *arguments;
     size_t argument_count;
     esp_cockpit_parameter_descriptor_t result;
@@ -383,8 +634,12 @@ typedef struct {
     size_t   max_queued_parameter_bytes;
     size_t   max_id_bytes;
     size_t   max_string_bytes;
+    size_t   max_raw_bytes;
     size_t   max_error_message_bytes;
     size_t   max_value_version_bytes;
+    uint32_t max_struct_fields;
+    uint32_t max_array_items;
+    size_t   max_value_arena_bytes;
     uint32_t max_schema_page_items;
     uint32_t max_multi_path_items;
     uint32_t max_queued_requests;
@@ -424,8 +679,12 @@ typedef struct {
     .max_queued_parameter_bytes = 16384, \
     .max_id_bytes = 64, \
     .max_string_bytes = 4096, \
+    .max_raw_bytes = 1024, \
     .max_error_message_bytes = 256, \
     .max_value_version_bytes = 64, \
+    .max_struct_fields = 16, \
+    .max_array_items = 32, \
+    .max_value_arena_bytes = 16384, \
     .max_schema_page_items = 32, \
     .max_multi_path_items = 16, \
     .max_queued_requests = 16, \
@@ -583,10 +842,42 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle);
  */
 esp_err_t esp_cockpit_attribute_changed(
     esp_cockpit_handle_t handle,
+    const char *endpoint_id,
+    size_t endpoint_id_len,
     const char *cluster_id,
     size_t cluster_id_len,
     const char *attribute_id,
     size_t attribute_id_len);
+
+/**
+ * @brief Allocate structured field slots from the component-owned callback arena (read_fn/invoke_fn only).
+ * @note Returned memory is zero-initialized and automatically reclaimed after the callback and serialization finish.
+ *       Returns NULL if arena is NULL, count == 0, or max_value_arena_bytes is exhausted.
+ */
+esp_cockpit_struct_field_value_t *esp_cockpit_arena_alloc_fields(
+    esp_cockpit_value_arena_t *arena,
+    size_t count);
+
+/**
+ * @brief Allocate array element slots from the component-owned callback arena (read_fn/invoke_fn only).
+ */
+esp_cockpit_value_t *esp_cockpit_arena_alloc_items(
+    esp_cockpit_value_arena_t *arena,
+    size_t count);
+
+/**
+ * @brief Allocate raw byte storage from the component-owned callback arena (read_fn/invoke_fn only).
+ */
+uint8_t *esp_cockpit_arena_alloc_bytes(
+    esp_cockpit_value_arena_t *arena,
+    size_t len);
+
+/**
+ * @brief Allocate a NUL-terminated UTF-8 string buffer of length len + 1 from the callback arena.
+ */
+char *esp_cockpit_arena_alloc_string(
+    esp_cockpit_value_arena_t *arena,
+    size_t len);
 
 esp_err_t esp_cockpit_operation_begin(
     esp_cockpit_handle_t handle,
@@ -936,7 +1227,8 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `esp_cockpit_config_t` 及所有嵌套字符串/证书缓冲指针（不含 `frontend.app_embedded_gz`） | **组件深拷贝** | `esp_cockpit_new()` 返回前完成深拷贝，调用返回后应用可立即释放原始内存 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_frontend_config_t.app_embedded_gz` | **应用借用（只读/XIP 零拷贝）** | 组件不深拷贝；应用必须保证其在 `esp_cockpit_del()` 成功返回前保持有效且只读不可变 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_app_descriptor_t` 及其所有子数组、字符串与 `user_ctx` | **应用借用** | 组件不深拷贝；应用必须保证其在 `esp_cockpit_del()` 成功返回前保持有效且只读不可变 | 仅任务上下文 |
-| `esp_cockpit_read_fn` 的 `out->string_buffer` 与 `esp_cockpit_invoke_fn` 的 `out_result->string_buffer` | **组件分配** | 仅在本次回调及随后的响应序列化期间有效；当期望类型为 `STRING` 时组件预分配 `string_capacity`（已预留末尾 `'\0'` 空间），应用须写入合法 UTF-8 并以 `'\0'` 结尾，且设置 `value.as.string.length` 为不含 `'\0'` 的字节数 | 组件单工作线程上下文 |
+| `esp_cockpit_read_fn` 的 `out->string_buffer` / `out->raw_buffer` 与 `esp_cockpit_invoke_fn` 的 `out_result->string_buffer` / `out_result->raw_buffer` | **组件分配** | 仅在本次回调及随后的响应序列化期间有效；期望类型为 `STRING` 时组件预分配 `string_capacity`（预留末尾 `'\0'`，须以 `'\0'` 结尾且 `length` 不含 `'\0'`）；期望类型为 `RAW` 时组件预分配 `raw_capacity`（至少 `limits.max_raw_bytes`）；非对应类型传 `NULL` | 组件单工作线程上下文 |
+| `out->arena` / `out_result->arena`（`esp_cockpit_arena_alloc_*()` 分配内存） | **组件线性 Arena 拥有** | 仅在 `read_fn` / `invoke_fn` 回调执行及紧随其后的响应序列化期间有效，组件在回调完成序列化后自动 `arena_reset()` 整块回收（宿主严禁 `free()` 或跨回调保存指针）；嵌套 `STRUCT`/`ARRAY` 内部字符串与短二进制亦通过 `arena_alloc_string` / `arena_alloc_bytes` 分配 | 组件单工作线程上下文 |
 | `out->version`（`read`/`write`）与 `error->message` | **组件预分配缓冲 / 可选应用字面量** | 组件在单工作线程中为 `out->version_buffer`（`version_capacity >= limits.max_value_version_bytes + 1`）与 `error->message_buffer`（`message_capacity >= limits.max_error_message_bytes + 1`）预分配可写临时缓冲，彻底消除回调栈局部变量悬空风险；应用可将 `text.data` 指向组件提供的对应 `*_buffer` 或静态只读字面量，**严禁**指向回调栈局部数组，且组件在下次回调执行前完成内部深拷贝 | 组件单工作线程上下文 |
 | `esp_cockpit_operation_handle_t` 值句柄 | **组件槽位 + 代际校验** | 值拷贝结构包含 `instance`、`slot` 与非零 `generation`；若操作因 `max_operation_duration_ms` 超时或 `stop()`/`start()` 被回收，滞后调用 `operation_set_progress()` / `complete()` / `fail()` / `abort()` 会因代际不匹配安全返回 `ESP_ERR_INVALID_STATE`（无 ABA/UAF 风险）。调用 `esp_cockpit_del()` 前应用须先同步停止/回收持有句柄的后台任务 | 仅任务上下文（禁止 ISR） |
 | `esp_cockpit_write_fn` / `invoke_fn` 的输入 `value` / `arguments` | **组件拥有** | 仅在本次回调执行期间有效；应用若需异步保留必须自行深拷贝 | 组件单工作线程上下文 |
@@ -950,11 +1242,12 @@ esp_err_t esp_cockpit_frontend_install_abort(
 
 * **标识符词法规则**（除特别说明外均要求长度 `1..limits.max_id_bytes` 且非空）：
   * `namespace_id`：至少 3 段点分小写 ASCII 反向域名，每段匹配 `^[a-z][a-z0-9_-]*$`（兼容 `"com.example.esp_cockpit_demo"`），禁止以保留前缀 `esp_cockpit`（精确匹配或其后紧跟 `.`、`/`、`_`、`-`）开头。
-  * `cluster_id`：`"endpoint/cluster"` 两段格式，恰好包含 1 个 `'/'`，两段均非空且仅含 `[a-z0-9_-]`（兼容 `"0/demo"`）；整串与 `cluster` 段均禁止以保留前缀 `esp_cockpit` 开头。
-  * `attribute.id`、`command.id`、`argument.id`：非空，匹配 `^[a-zA-Z0-9_-]+$`。
-  * `method.method`：非空，禁止以保留前缀 `esp_cockpit` 开头，必须以 `<namespace_id>.` 为前缀且后缀匹配 `^[a-zA-Z0-9_.-]+$`（不得以 `.` 开头/结尾或含连续 `..`）；`method.cluster_id` 必须引用本 `app_descriptor` 中已注册的 Cluster。
+  * `endpoint_id` 与 `cluster_id`：各自非空、长度 `1..limits.max_id_bytes`，仅含 `[a-z0-9_-]`（**严禁包含 `'/'`**），均禁止以保留前缀 `esp_cockpit`（精确匹配或其后紧跟 `.`、`/`、`_`、`-`）开头；`(endpoint_id, cluster_id)` 二元组在 `app_descriptor->clusters[]` 中必须全局唯一。
+  * `endpoint_label` 与 `cluster_label`：可选 UTF-8 展示名；非 `NULL` 时须非空且字节长 `<= limits.max_string_bytes`。**同一 `endpoint_id` 下多个 Cluster 若均填写了非 `NULL` `endpoint_label`，必须逐字节完全一致（`strcmp == 0`）**，否则返回 `ESP_ERR_INVALID_ARG`；若仅部分 Cluster 填写了 `endpoint_label`，`capabilities.get` 对该 `endpoint_id` 下的所有 Cluster 统一输出该 `endpointLabel`。
+  * `attribute.id`、`command.id`、`argument.id`、`struct` 子字段 `id`、`bitmap` 位 `id`：非空，匹配 `^[a-zA-Z0-9_-]+$`。
+  * `method.method`：非空，禁止以保留前缀 `esp_cockpit` 开头，必须以 `<namespace_id>.` 为前缀且后缀匹配 `^[a-zA-Z0-9_.-]+$`（不得以 `.` 开头/结尾或含连续 `..`）；`(method.endpoint_id, method.cluster_id)` 必须引用本 `app_descriptor` 中已注册的 Cluster。
   * `capabilities[]`：每项非空，禁止以保留前缀 `esp_cockpit` 开头，不得重复。
-  * 同作用域内 Cluster ID、Cluster 内 Attribute ID、Cluster 内 Command ID、Command/Method 内 Argument ID、全局 Method 名、全局 Capability 名均不得重复。
+  * 同作用域内 `(endpoint_id, cluster_id)` 二元组、Cluster 内 Attribute ID、Cluster 内 Command ID、Command/Method 内 Argument ID、Struct 内子字段 ID、Bitmap 内位索引（严格升序）与位 ID、全局 Method 名、全局 Capability 名均不得重复。
 * **网络、TLS 与恢复窗口参数边界**：
   * `tls.device_hostname`：非空，长度 `1..64` 字节（满足 RFC 5280 `ub-common-name` 与 `esp_cockpit_cert_info_t.subject_cn[65]`），仅允许 RFC 1123 域名字符 `[a-zA-Z0-9.-]`，首尾不得为 `.` 或 `-`，严禁 `,`、`=`、空白与控制字符（防止 X.509 RDN 注入）。
   * `http.https_port != 0`、`http.ws_ping_interval_ms > 0`、`http.ws_pong_timeout_ms > 0`、`frontend.max_uncompressed_bytes > 0`、`tls.storage_namespace` 非空且长度 `1..15` 字节。
@@ -962,12 +1255,15 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * `esp_cockpit_recovery_window_config_t`：`recovery_ap_ssid` 必须非 `NULL` 且长度 `1..32` 字节；`recovery_ap_password` 长度 `8..63` 字节可打印 ASCII（`0x20..0x7E`，符合 WPA2-PSK）；`window_duration_ms > 0`。
 * **配置指针成对与 `limits` 约束**：
   * `frontend.app_embedded_gz` 与 `frontend.bundle_pubkey_pem`：`(ptr == NULL) != (len == 0)` 视为非法；非 `NULL` 的 `bundle_pubkey_pem` 须 `len >= 2` 且末尾为 `'\0'`。
-  * `1 <= limits.max_concurrent_password_verifications <= 2`；在 `ESP_PLATFORM` 目标端构建下须满足 `(uint64_t)limits.max_http_connections + (uint64_t)limits.max_websocket_connections + 5 <= CONFIG_LWIP_MAX_SOCKETS`（预留 `2` 路连接缓冲与 `httpd` 内部 `3` 个 socket）。
+  * `1 <= limits.max_concurrent_password_verifications <= 2`；`((uint64_t)limits.max_raw_bytes + 2u) / 3u * 4u <= (uint64_t)limits.max_string_bytes`（确保 Base64 编码不突破字符串上限）；在 `ESP_PLATFORM` 目标端构建下须满足 `(uint64_t)limits.max_http_connections + (uint64_t)limits.max_websocket_connections + 5 <= CONFIG_LWIP_MAX_SOCKETS`（预留 `2` 路连接缓冲与 `httpd` 内部 `3` 个 socket）。
 * **描述符结构与回调完整性**：
   * `attribute_count > 0` 时 `cluster.read != NULL`；若存在任一含 `ESP_COCKPIT_ACCESS_WRITE` 权限的属性则 `cluster.write != NULL`；所有 `command` 与 `method` 的 `invoke != NULL`。
-  * `attribute.access != 0` 且禁含未知高位 bit（`(access & ~(ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE)) == 0`）；`argument.access == 0`、`attribute.required == true`、`result.required == true`；属性与参数 `type` 不得为 `ESP_COCKPIT_VALUE_NULL`（仅 `command`/`method` 的 `result.type` 允许 `ESP_COCKPIT_VALUE_NULL` 表示 Void 返回值）。
-  * `has_minimum` / `has_maximum` 仅适用于 `INT32` / `DOUBLE`（其他类型置 `true` 拒绝）；`DOUBLE` 任意启用侧须满足 `isfinite()`；双侧同时启用须满足 `min <= max`。`max_bytes > 0` 仅限非枚举 `STRING` 类型且须 `<= limits.max_string_bytes`。
-  * `enum_values` 仅用于 `STRING` 类型（`enum_values != NULL && enum_value_count == 0` 或 `enum_labels == NULL && enum_label_count != 0` 拒绝），各项非空唯一且字节长 `<= limits.max_string_bytes`，若 `enum_labels != NULL` 则计数须等于 `enum_value_count` 且各项非空；`has_default == true` 时默认值类型/范围/枚举/nullable 合法。
+  * `attribute.access != 0` 且禁含未知高位 bit（`(access & ~(ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE)) == 0`）；`argument.access == 0`、`field.access == 0`、`element.access == 0`、`result.access == 0`；`attribute.required == true`、`element.required == true`、`result.required == true`；属性、参数、`struct` 子字段及 `array` 元素 `type` 均不得为 `ESP_COCKPIT_VALUE_NULL`（仅 `command`/`method` 的 `result.type` 允许 `ESP_COCKPIT_VALUE_NULL` 表示 Void 返回值）。
+  * **数值范围、`step` 与 `precision`**：`has_minimum` / `has_maximum` 仅适用于 `INT32` / `DOUBLE` / `INT64` / `UINT64`（其他类型置 `true` 拒绝）；`DOUBLE` 任意启用侧须满足 `isfinite()`；双侧同时启用须满足 `min <= max`。`int32_step >= 0`（非 `INT32` 须为 `0`），若 `int32_step > 0 && has_minimum && has_maximum` 则要求 `((int64_t)int32_max - (int64_t)int32_min) % (int64_t)int32_step == 0`。`number_step >= 0.0 && isfinite(number_step)`（非 `DOUBLE` 须为 `0.0`）。`has_precision` 仅限 `DOUBLE`，为 `true` 时 `number_precision <= 6`。`int64_step >= 0`（非 `INT64` 须为 `0`），若 `int64_step > 0 && has_minimum && has_maximum` 则要求 `((uint64_t)int64_max - (uint64_t)int64_min) % (uint64_t)int64_step == 0u`（防有符号减法溢出 UB）。`uint64_step`（非 `UINT64` 须为 `0`），若 `uint64_step > 0 && has_minimum && has_maximum` 则要求 `(uint64_max - uint64_min) % uint64_step == 0u`。**运行期语义**：所有数值类型的 `step` 与 `DOUBLE` 的 `precision` 均为 **UI/控制提示**，组件不在运行期因未对齐步进返回 `-32602` 或 `-32000`（防止浮点误差与订阅误杀）。
+  * **`STRING`、`ENUM` 与 `RAW`**：`max_bytes > 0` 仅限非枚举 `STRING` 或 `RAW` 类型；非枚举 `STRING` 须 `<= limits.max_string_bytes`，`RAW` 须 `<= limits.max_raw_bytes`。`enum_values` 仅用于 `STRING` 类型（`enum_values != NULL && enum_value_count == 0` 或 `enum_labels == NULL && enum_label_count != 0` 拒绝），各项非空唯一且字节长 `<= limits.max_string_bytes`，若 `enum_labels != NULL` 则计数须等于 `enum_value_count` 且各项非空。
+  * **`BITMAP`**：`bitmap_width` 须在 `1..64`；`bitmap_valid_mask != 0` 且不得包含超出 `bitmap_width` 的高位 bit（`bitmap_width < 64` 时 `(mask >> bitmap_width) == 0`）；`bitmap_bits != NULL && bitmap_bit_count > 0`，`bit` 索引严格升序且 `< bitmap_width`，`id` 非空唯一，且全部声明 `bit` 组成的掩码须精确等于 `bitmap_valid_mask`。运行期严禁 `(val & ~bitmap_valid_mask) != 0`（入站返 `-32602`，出站返 `-32000`）。
+  * **`STRUCT` 与 `ARRAY`（最大容器嵌套深度 `<= 2`）**：`STRUCT` 要求 `fields != NULL && 1 <= field_count <= limits.max_struct_fields`，子字段 `id` 合法唯一且 `access == 0`；`ARRAY` 要求 `element != NULL`、`1 <= max_items <= limits.max_array_items`、`min_items <= max_items`、`element->type != ESP_COCKPIT_VALUE_ARRAY`（**严禁 `array<array>` 二维嵌套**）。容器嵌套深度上限为 **`2`**：顶层 `STRUCT`（深度 1）可含标量、子 `STRUCT`（深度 2，仅含标量字段）或子 `ARRAY`（深度 2，元素仅可为标量）；顶层 `ARRAY`（深度 1）的元素仅可为标量或深度 2 的纯标量 `STRUCT`。
+  * **`default` 默认值**：`has_default == true` 仅允许用于全部 9 种标量类型，且默认值须通过类型/范围/枚举/`valid_mask` 校验；**`STRUCT` 与 `ARRAY` 顶层禁止设置 `has_default == true`**（`STRUCT` 的标量子字段可各自声明 `default`）。
   * 各维度数量不得超过 `limits.max_clusters`、`max_attributes_per_cluster`、`max_commands_per_cluster`、`max_application_methods`、`max_capabilities`；且 `schema_version`、`limits.*` 与线上以 `integer` 编码的字段值不得超过 `INT32_MAX`（`2147483647`）。
 * **回调参数、`Operation` 与事件处理器语义**：
   * `esp_cockpit_invoke_fn` 的 `arguments[]` 始终按描述符声明顺序传递，长度恒等于 `descriptor->argument_count`；未传入的可选参数 `present = false` 且 `value.type = ESP_COCKPIT_VALUE_NULL`。
@@ -1026,7 +1322,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 * **递归调用防护**：严禁在 `read`、`write`、`invoke` 或 `event_handler` 回调内部同步调用 `esp_cockpit_stop()` 或 `esp_cockpit_del()`；若在回调内调用 `stop()`，组件必须立即返回 `ESP_ERR_INVALID_STATE` 以防止工作线程自锁。
 * **销毁前同步责任**：调用 `esp_cockpit_del()` 前，应用必须先使实例进入 `CREATED` 或 `STOPPED` 状态，同步停止/等待所有仍持有 `esp_cockpit_operation_handle_t` 的应用后台任务结束，并确保应用侧其他任务不再并发调用该句柄的任意 API。
 * **恢复出厂前置与清理边界**：`esp_cockpit_factory_reset()` 允许在任意非 `STOPPING` 状态下调用（`STOPPING` 态或维护锁被占用时返回 `ESP_ERR_INVALID_STATE`）；执行期间内部获取并释放 `maintenance_lock`，撤销全部活动会话并以 Close Code `4401` 断开关联 WSS 连接；仅清除组件自身数据（含管理员凭据、活动会话、审计日志、托管 Wi-Fi 凭据与未消费的 `pending_key`，保留当前活动设备证书/私钥与 `device_hostname`），不直接擦除宿主应用业务数据（由应用响应 `ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED` 事件自行清理）。
-* **公共 API 允许调用的生命周期状态矩阵（30 个公共 API）**：
+* **公共 API 允许调用的生命周期状态矩阵（34 个公共 API）**：
 
 | 公共 API | 允许状态 | 关键约束说明 |
 | :--- | :--- | :--- |
@@ -1039,6 +1335,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
 | `get_state` / `get_refresh_fault` / `get_security_status` | 任意已存在实例状态 | 无副作用只读快照 |
 | `get_certificate_info` / `set_time_trusted` | 除 `STOPPING` 外任意状态 | `CREATED`/`STOPPED` 允许预配置可信时间状态；`identity_usable == false` 时 `get_certificate_info()` 仍返回 `ESP_OK`（置空 `subject_cn`/`san_dns`、时间戳置 `0`、`is_expired`/`expiry_warning` 置 `false`，保留 `time_trusted` 与 `has_pending_csr`） |
 | `attribute_changed` | `READY`（其他状态返回 `ESP_ERR_INVALID_STATE`） | 刷新故障态返回 `ESP_FAIL`；只写属性返回 `ESP_ERR_NOT_SUPPORTED` |
+| `arena_alloc_fields` / `arena_alloc_items` / `arena_alloc_bytes` / `arena_alloc_string` | 仅限 Context C 的 `read_fn` / `invoke_fn` 回调执行窗口内 | 线性 Arena 分配失败（超 `limits.max_value_arena_bytes` 或 `arena == NULL`）返回 `NULL`；无需手动释放 |
 | `operation_begin` / `abort` / `set_progress` / `complete` / `fail` | `READY`（`abort`/`complete`/`fail` 跨 `stop()` 后因代际过期安全返回 `ESP_ERR_INVALID_STATE`） | `operation_begin` 仅在 `invoke_fn` 调用窗口内有效 |
 | `open_init_window` | `READY`（且未初始化、`identity_usable == true`、`https_locked == false`） | 其他状态、已初始化或 HTTPS 锁定态返回 `ESP_ERR_INVALID_STATE` |
 | `open_identity_recovery_window` | `READY`（含 HTTPS 锁定态）、`WAITING_FOR_NETWORK` | 未编译返回 `ESP_ERR_NOT_SUPPORTED`；`PROVISIONING` 等返回 `ESP_ERR_INVALID_STATE` |
@@ -1094,11 +1391,11 @@ esp_err_t esp_cockpit_frontend_install_abort(
 
 | `esp_err_t` 返回值 | 触发条件与语义 |
 | :--- | :--- |
-| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`initial_cert_pem` 与 `initial_key_pem` 仅单侧为 `NULL`、或非 `NULL` 时 `*_len < 2` / 未 NUL 结尾、或 `NULL` 时 `*_len != 0`（两者同时为 `NULL` 且 `*_len == 0` 合法）；`limits` 包含 `0`、超过 `INT32_MAX`（适用于线上整数编码字段），`max_concurrent_password_verifications > 2`，目标端 `(uint64_t)max_http_connections + (uint64_t)max_websocket_connections + 5 > CONFIG_LWIP_MAX_SOCKETS`，启用证书管理或本地身份恢复 SoftAP 时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192` / `ca_bundle_pem != NULL`，或违反订阅/背压单调一致性约束（`max_subscriptions_per_connection <= max_subscriptions_per_instance` 且 `max_pending_notification_bytes_per_subscription <= max_pending_notification_bytes_per_connection <= max_pending_notification_bytes_per_instance`）；`frontend.app_embedded_gz` / `bundle_pubkey_pem` 的 `(ptr == NULL) != (len == 0)` 或公钥未 NUL 结尾；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `cluster_id`（含 `cluster` 段）；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符或 `device_hostname` 不符合 §2.4 词法规则或超长；`operation_set_progress()` 参数超过 `INT32_MAX` 或在 `total > 0` 时 `completed > total`；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
+| `ESP_ERR_INVALID_ARG` | 必选指针为 `NULL`；`mode` 未指定或配置字段越界；`initial_cert_pem` 与 `initial_key_pem` 仅单侧为 `NULL`、或非 `NULL` 时 `*_len < 2` / 未 NUL 结尾、或 `NULL` 时 `*_len != 0`（两者同时为 `NULL` 且 `*_len == 0` 合法）；`limits` 包含 `0`、超过 `INT32_MAX`（适用于线上整数编码字段），`max_concurrent_password_verifications > 2`，`((max_raw_bytes + 2) / 3) * 4 > max_string_bytes`，目标端 `(uint64_t)max_http_connections + (uint64_t)max_websocket_connections + 5 > CONFIG_LWIP_MAX_SOCKETS`，启用证书管理或本地身份恢复 SoftAP 时未满足 `max_string_bytes >= 4096` / `max_request_bytes >= 8192` / `ca_bundle_pem != NULL`，或违反订阅/背压单调一致性约束（`max_subscriptions_per_connection <= max_subscriptions_per_instance` 且 `max_pending_notification_bytes_per_subscription <= max_pending_notification_bytes_per_connection <= max_pending_notification_bytes_per_instance`）；`frontend.app_embedded_gz` / `bundle_pubkey_pem` 的 `(ptr == NULL) != (len == 0)` 或公钥未 NUL 结尾；描述符指针为 `NULL` 且 `count > 0`；宿主注册以 `esp_cockpit` 为前缀的 `namespace_id` / `method` / `capability` / `endpoint_id` / `cluster_id`；`endpoint_id` 相同且非 `NULL` 的 `endpoint_label` 不一致；`step` 为负或非有限、 有界 `step` 不整除 `max - min`、`precision > 6`、`bitmap` 掩码/位表不匹配、`raw.max_bytes > limits.max_raw_bytes`、`struct`/`array` 嵌套深度 `> 2`、`array<array>`、`struct`/`array` 顶层设 `has_default == true`；`app_error_first`/`app_error_last` 区间非法（非 `{0,0}` 且不满足 `1 <= first <= last`）；路径标识符或 `device_hostname` 不符合 §2.4 词法规则或超长；`operation_set_progress()` 参数超过 `INT32_MAX` 或在 `total > 0` 时 `completed > total`；`import_certificate()` 证书校验失败（对应 `-32012` / HTTP `422 cert_validation_failed`） |
 | `ESP_ERR_INVALID_STATE` | 实例未运行或正在停止时调用运行时 API；在 `STOPPING` 状态下调用 `factory_reset()`；在非 `READY` 且非 `WAITING_FOR_NETWORK` 状态下调用 `open_identity_recovery_window()`；`frontend_install_begin()` 未配置 `fs_bundle_path` 或 `bundle_pubkey_pem`；`frontend_install_commit()` 检测到 `FEXTRA` 签名缺失或验签失败；安装器句柄状态非法；重复注册同一事件处理器；重复创建 `MANAGED_WIFI` 实例；在回调内递归调用 `stop()`；已初始化或未运行状态下调用 `open_init_window()`；操作无效/已终结/代际已过期（超时或重启回收）的 `operation` 句柄；维护锁已被占用或宿主误释放非宿主持有锁 |
 | `ESP_ERR_NOT_SUPPORTED` | 选择了未通过 Kconfig 编译进固件的能力（如未编译 Wi-Fi 配网时选择 `MANAGED_WIFI` 或恢复 SoftAP）；对不可订阅属性调用 `attribute_changed()` |
 | `ESP_ERR_NOT_FOUND` | 路径格式合法，但未在 `app_descriptor` 中注册；`import_certificate()` 时本地无未消费 `pending_key`（对应 `-32013` / HTTP `422 no_pending_csr`）；`frontend_install_commit()` 中 `FEXTRA` 缺少 `'EC'` 子字段 |
-| `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满；`frontend_install_commit()` 解压字节超出 `max_uncompressed_bytes`（Zip-Bomb 防护） |
+| `ESP_ERR_NO_MEM` | 实例创建深拷贝内存不足；`operation_begin()` 时活动与可回收终态 Operation 槽位已满；`operation_complete()` 序列化结果超缓冲或内存不足；`frontend_install_commit()` 解压字节超出 `max_uncompressed_bytes`（Zip-Bomb 防护）（注：`esp_cockpit_arena_alloc_*()` 耗尽 `limits.max_value_arena_bytes` 时返回 `NULL`） |
 | `ESP_ERR_INVALID_SIZE` | `frontend_install_write()` 累计写入字节超过 `expected_gz_bytes`；`frontend_install_commit()` 实际写入字节小于 `expected_gz_bytes`、Gzip / `FEXTRA` 头部截断或 `'EC'` 子字段长度超出 `106..200` 字节 |
 | `ESP_ERR_INVALID_CRC` | `frontend_install_commit()` 检测到 Gzip 尾部 `CRC32`、`ISIZE` 或 `uncompressed_sha256` 校验不匹配 |
 | `ESP_ERR_INVALID_VERSION` | `frontend_install_commit()` 检测到前端包 `protocol_major` 不匹配、`bundle_version == 0` 或 `bundle_version` 低于防回滚基线 |
@@ -1157,3 +1454,7 @@ esp_err_t esp_cockpit_frontend_install_abort(
   * **补齐 `frontend_install_*` 错误码与 `RECOVERY_AP` 依赖（M-3/M-6）**：在 §5 补全 `ESP_ERR_INVALID_SIZE` / `ESP_ERR_INVALID_CRC` / `ESP_ERR_NO_MEM` / `ESP_ERR_INVALID_STATE` / `ESP_ERR_INVALID_VERSION` 映射；§6 为 `ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP` 补充 `select MBEDTLS_X509_CREATE_C`、`PEM_WRITE_C`/`PK_WRITE_C` 校验与最小 `limits`/CA 约束。
 * **v1.0（正式冻结发布，2026-12-27）**：
   * 通过 `esp32s31`（`ESP-IDF v6.1.1`）双配置（`Config-A` Wi-Fi 与 `Config-B` Ethernet）组件首版发布门禁，文档状态由“候选冻结（RC）”正式晋升为“冻结规范（v1.0）”，与 `idf_component.yml` `1.0.0` 同步发布。
+* **v1.1.0（正式冻结发布，2026-12-31，零存量窗口期统一升级）**：
+  * **双键寻址与展示名**：将原单串 `"endpoint/cluster"` 拆分为显式 `endpoint_id` + `cluster_id`，新增可选 `endpoint_label`（同端点强制字节一致）与 `cluster_label`；`esp_cockpit_attribute_changed()` 扩为 7 参数。
+  * **11 种数据类型与 Arena API**：扩展 `esp_cockpit_value_type_t` 至 11 种类型（新增 `INT64`、`UINT64`、`BITMAP`、`RAW`、`STRUCT`、`ARRAY`）；新增 `int32_step`、`number_step`、`has_precision`/`number_precision`、`int64_min/max/step`、`uint64_min/max/step`、`bitmap_*`、`fields`/`element`/`min_items`/`max_items` 及配套便捷宏；`read_result`/`invoke_result` 新增 `raw_buffer`/`raw_capacity`/`arena`；公共 API 由 30 个增至 34 个（新增 4 个 `esp_cockpit_arena_alloc_*()` 回调线性分配 API）。
+  * **资源上限扩容（34 → 38）**：新增 `max_raw_bytes`（默认 `1024`）、`max_struct_fields`（默认 `16`）、`max_array_items`（默认 `32`）、`max_value_arena_bytes`（默认 `16384`）及 Base64/字符串长度不变量。

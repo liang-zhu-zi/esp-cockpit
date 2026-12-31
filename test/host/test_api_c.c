@@ -141,7 +141,10 @@ int main(void)
     };
     const esp_cockpit_cluster_descriptor_t clusters[] = {
         {
-            .id = "0/demo",
+            .endpoint_id = "0",
+            .cluster_id = "demo",
+            .endpoint_label = "Default",
+            .cluster_label = "Demo",
             .schema_version = 1u,
             .attributes = attrs,
             .attribute_count = 5u,
@@ -201,6 +204,6 @@ int main(void)
     assert(esp_cockpit_del(handle) == ESP_OK);
     assert(esp_cockpit_register_event_handler(NULL, dummy_event_handler, NULL) == ESP_ERR_INVALID_ARG);
 
-    printf("test_api_c: PASS (30 symbols linked, macros & validation OK)\n");
+    printf("test_api_c: PASS (34 symbols linked, macros & validation OK)\n");
     return 0;
 }

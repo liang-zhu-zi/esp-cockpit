@@ -1,5 +1,7 @@
 # ESP-Cockpit Default WebUI
 
+> **Language**: English | [中文](./README_CN.md)
+
 Built-in generic management console implemented with **Preact + TypeScript + Vite**, bundled into a single self-contained HTML file and packaged into `../assets/webui_default.gz` with an RFC 1952 `FEXTRA` manifest (`ECUI`).
 
 ESP-IDF firmware builds do **not** require Node.js; they embed the prebuilt `assets/webui_default.gz` directly via `cmake/webui_embed.cmake`.

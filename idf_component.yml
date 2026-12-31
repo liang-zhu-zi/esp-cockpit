@@ -1,4 +1,4 @@
-version: "1.0.2"
+version: "1.1.0"
 description: "ESP-Cockpit: Local Web Portal component for ESP-IDF (JSON-RPC 2.0 over HTTPS/WSS)"
 license: "Apache-2.0"
 url: "https://github.com/liang-zhu-zi/esp-cockpit"
@@ -33,6 +33,7 @@ files:
     - "**/sdkconfig.old"
     - "**/.cache/**/*"
     - ".clangd"
+    - ".vscode/**/*"
     - "docs/evidence/**/*"
     - "**/__pycache__/**/*"
     - "**/*.pyc"

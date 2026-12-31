@@ -32,6 +32,7 @@ find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(ESP_COCKPIT_PORTABLE_SRCS
     "${REPO_ROOT}/src/core/esp_cockpit_core.c"
     "${REPO_ROOT}/src/core/esp_cockpit_osal.c"
+    "${REPO_ROOT}/src/core/esp_cockpit_value.c"
     "${REPO_ROOT}/src/transport/esp_cockpit_transport_logic.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_json_scan.c"
     "${REPO_ROOT}/src/rpc/esp_cockpit_rpc.c"
@@ -208,6 +209,7 @@ endfunction()
 esp_cockpit_add_unity_test(test_unit_unity test_unit_unity.c)
 esp_cockpit_add_unity_test(test_core_unit test_core_unit.c)
 esp_cockpit_add_unity_test(test_rpc_unit test_rpc_unit.c)
+esp_cockpit_add_unity_test(test_datamodel_unit test_datamodel_unit.c)
 esp_cockpit_add_unity_test(test_webui_unit test_webui_unit.c)
 target_compile_definitions(test_webui_unit PRIVATE
     ESP_COCKPIT_REPO_ROOT="${REPO_ROOT}"

@@ -163,7 +163,7 @@ def main() -> int:
         assert ws1.handshake_status == 101
         ws1.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "fi01-sub", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         sub_ack = ws1.recv_json(timeout=5.0)
         assert "result" in sub_ack, f"FI-01 subscribe failed: {sub_ack}"
@@ -188,7 +188,7 @@ def main() -> int:
         assert ws2.handshake_status == 101
         ws2.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "fi02-sub", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         op2, data2 = ws2.recv_frame(timeout=5.0)
         saw_terminated = False
@@ -231,7 +231,7 @@ def main() -> int:
         assert ws3.handshake_status == 101
         ws3.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "fi03-sub", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         ack3 = ws3.recv_json(timeout=5.0)
         assert "result" in ack3
@@ -258,7 +258,7 @@ def main() -> int:
         assert ws3b.handshake_status == 101
         ws3b.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "fi03-sub2", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         resp3b = ws3b.recv_json(timeout=5.0)
         ws3b.close()
@@ -276,7 +276,7 @@ def main() -> int:
         assert ws3c.handshake_status == 101
         ws3c.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "fi03-sub3", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         assert "result" in ws3c.recv_json(timeout=5.0)
         ws3c.close()
@@ -288,7 +288,7 @@ def main() -> int:
         fi_arm(con, hook=4, sub_op=0, skip=0, one_shot=1, mode=0)
         st4, _, res4 = rpc_call(
             ip, args.hostname, args.ca_cert, "esp_cockpit.read",
-            {"items": [{"path": {"clusterId": "0/demo", "attributeId": "secret"}}]},
+            {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "secret"}}]},
             "fi04-rd", cookie=cookie, csrf=csrf,
         )
         assert st4 == 200 and res4 is not None

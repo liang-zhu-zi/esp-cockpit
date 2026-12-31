@@ -1,6 +1,6 @@
 # ESP-Cockpit 通用 WebUI 交互与资源打包规范
 
-> **文档状态**：冻结规范（v1.0）（统一整合版，适用于首版通用 WebUI 及前端构建工具；已通过 v1.0.0 组件首版发布门禁正式冻结，含 `v1.0-rc.5.1` 认证超时补录）。
+> **文档状态**：**冻结规范（v1.0 / 组件 v1.1.0 正式基准）**（适用于通用 WebUI 及前端构建工具，Endpoint 分组、11 类型渲染与 WCAG 2.2 AA 约束已完成实机闭环并正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit Web 前端开发与构建打包的**唯一权威参考**，合并了原《通用 WebUI 交互与 Schema 渲染补充规范》与《需求与初步设计》第 6.4 节中的前端加载优先级、单文件 Gzip `FEXTRA` 签名格式、解压防炸弹保护及版本兼容回退规则。
 >
@@ -67,23 +67,30 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
      * 收到 Close Code **`1012`**（`cert.import` 监听重载）或普通网络异常断连：保留既有会话状态，允许指数退避重连并重新调用 `capabilities.get`。
    * 每次建立新会话（`auth.login` / `auth.initialize`）或 WebSocket 断线重连后，前端**必须**立即调用 `esp_cockpit.capabilities.get` 重新拉取能力清单，禁止回退使用旧会话缓存。
    * **版本兼容检查**：若设备返回的 `protocolVersion.major` 与前端支持的协议主版本不一致，WebUI 必须进入**只读诊断模式**：清晰展示双端版本与能力差异及升级指引，全局禁用所有 `Write`、`Invoke` 及状态变更操作。
-2. **动态入口裁剪**：仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口；未编译或未启用的入口必须完全隐藏。
+2. **动态入口裁剪与 Endpoint 分组侧边栏**：
+   * 仅当 `capabilities.get` 的 `methods` 或 `capabilities` 中包含对应标识时，才渲染相应功能模块入口；未编译或未启用的入口必须完全隐藏。
+   * **多 Endpoint 分组折叠导航**：前端按 `capabilities.get.clusters[].endpointId` 对 Cluster 聚合分组；侧边栏组标题优先展示 `endpointLabel ?? endpointId`（存在 Label 时辅以等宽 `endpointId` 提示），组内 Cluster 项优先展示 `clusterLabel ?? clusterId`（内部路由、状态 Map 与 Preact `key` 仍可拼合复合键 `${endpointId}/${clusterId}`）；多 Endpoint 场景下支持 `<button aria-expanded>` 键盘可访问折叠/展开。
 3. **按需分页加载与单次自动重试**：
-   * 用户导航或展开目标 Cluster 时，调用 `esp_cockpit.schema.list`（`limit <= limits.maxSchemaPageItems`）逐页加载直至 `nextCursor === null`。
-   * **完整性门禁**：只有当该 Cluster 的全部 Schema 分页均加载完毕，或当前会话内存在对应 `schemaVersion` 未变化的完整缓存时，才允许渲染表单控件；加载期间展示骨架屏。
+   * 用户导航或展开目标 Cluster 时，按 `{"endpointId", "clusterId", "limit"}` 调用 `esp_cockpit.schema.list`（`limit <= limits.maxSchemaPageItems`）逐页加载直至 `nextCursor === null`。
+   * **完整性门禁**：只有当该 `(endpointId, clusterId)` 的全部 Schema 分页均加载完毕，或当前会话内存在对应 `schemaVersion` 未变化的完整缓存时，才允许渲染表单控件；加载期间展示骨架屏。
    * **版本漂移单次重试**：若分页过程中发现 `schemaVersion` 变化或服务端返回 `-32009`（`stale_cursor`），前端必须丢弃本轮已拉取的所有页面、重新调用 `capabilities.get` 并从头重新分页（每次用户操作最多自动重试 **1** 次；若重试仍失败则停止自动重试并展示手动重试按钮）。
-4. **Cluster 级异常隔离**：若某 Cluster 包含未知 `kind`（除 `attribute`、`command`、`method` 外）、未知 `type`（注：`command`/`method` 的无返回值 `result` 允许合法类型 `{"type": "null", "nullable": true}`，不得因此触发隔离）、未知 `access` 或影响数据含义的未知校验规则，或者分页读取失败，WebUI 必须**仅隔离该受影响的 Cluster**，其他兼容 Cluster 仍保持正常可用。
+4. **Cluster 级异常隔离**：已知类型集合涵盖 11 种类型：`boolean`、`integer`、`number`、`int64`、`uint64`、`enum`、`string`、`bitmap`、`raw`、`struct`、`array`（仅 `command`/`method` 的无返回值 `result` 另允许合法类型 `{"type": "null", "nullable": true}`）。若某 Cluster 包含未知 `kind`（除 `attribute`、`command`、`method` 外）、未知 `type`、未知 `access`、非法的 `bitmap`/`struct`/`array` 约束（含嵌套深度 `> 2`、`array<array>` 或缺失必填描述字段）、影响数据含义的未知校验规则，或者分页读取失败，WebUI 必须**仅隔离该受影响的 `(endpointId, clusterId)` Cluster**，其他兼容 Cluster 仍保持正常可用。
 
 ## 3. Schema 类型与 UI 控件映射规范
 
 | Schema `type` | 附加约束条件 | 只读（`access: ["read"]`）渲染 | 可写（含 `"write"`）渲染控件 | 前端输入校验与格式化规则 |
 | :--- | :--- | :--- | :--- | :--- |
 | `boolean` | 无 | 状态徽章（如 `On` / `Off`） | 开关组件（`<input type="checkbox" role="switch">`） | 提交严格 JSON 布尔值 `true` / `false`。 |
-| `integer` | 存在完整 `[minimum, maximum]` 且跨度 `<= 1000` | 带 `unit` 后缀的整数文本 | 滑块（`<input type="range">`）与数字框（`<input type="number" step="1">`）联动 | 必须为有符号 `int32`（`-2147483648..2147483647`），且在 `[minimum, maximum]` 闭区间内。 |
-| `integer` | 无完整边界或跨度 `> 1000` | 带 `unit` 后缀的整数文本 | 数字输入框（`<input type="number" step="1">`） | 同上；禁止输入小数点或科学计数法，提交前拦截越界输入。 |
-| `number` | 可选 `minimum`、`maximum` | 带 `unit` 后缀的数值文本 | 数字输入框（`<input type="number" step="any">`） | 必须为有限浮点数（拒绝 `NaN`/`Infinity`），且在 `[minimum, maximum]` 闭区间内。 |
+| `integer` | 完整 `[minimum, maximum]` 且 `(max - min) % (step ?? 1) === 0` 且档位数 `(max - min) / (step ?? 1) <= 1000` | 带 `unit` 后缀的整数文本 | 滑块（`<input type="range" step={step ?? 1}>`）与数字框（`<input type="number" step={step ?? 1}>`）联动 | 必须为有符号 `int32`（`-2147483648..2147483647`），且在 `[minimum, maximum]` 闭区间内；步进锚点为 `minimum ?? 0`（`step` 为 UI 提示，不阻止合规范围手输）；**属性与 `command`/`method` 参数框均须绑定 `min`、`max`、`step`**。 |
+| `integer` | 无完整边界、`(max - min) % step !== 0` 或档位数 `> 1000` | 带 `unit` 后缀的整数文本 | 数字输入框（`<input type="number" step={step ?? 1}>`） | 同上；禁止输入小数点或科学计数法，提交前拦截越界输入。若不整除则降级为数字框确保 `maximum` 可达。 |
+| `number` | 可选 `minimum`、`maximum`、`step`、`precision`（`0..6`） | 带 `unit` 后缀的数值文本（存在 `precision` 时按固定小数位格式化，不改写编辑草稿） | 数字输入框（`<input type="number" step={step ?? "any"}>`）；有界且 `step > 0` 且 `(max - min) / step <= 1000` 时可联动滑块（`onInput` 经 `toPrecision(12)` 消除浮点尾数噪声） | 必须为有限浮点数（拒绝 `NaN`/`Infinity`），且在 `[minimum, maximum]` 闭区间内。`step` 与 `precision` 仅为 UI 提示，**严禁做浮点取模硬拦截，且 `styles.css` 不得对 `:invalid` 添加红框**以免误伤手动输入。 |
+| `int64` / `uint64` | 全部边界、`step`、`default` 均为严格十进制整数字符串 | 带 `unit` 后缀的十进制整数文本（等宽 `.mono`） | `<input type="text" inputmode="numeric">` + 无障碍 `−` / `+` 步进按钮；若存在 `min`/`max`/`step` 且 `(BigInt(max) - BigInt(min)) / BigInt(step) <= 1000n`，可联动序号映射滑块 `0..N` | 全程使用 **`BigInt`** 精确校验符号与范围（严禁经 `<input type="number">` 或 `Number()` 转换防 53-bit 丢精）；提交严格十进制字符串。 |
 | `enum` | 非空 `enumValues` 与可选等长 `enumLabels` | `enumLabels[i]`（缺省显示 `enumValues[i]`） | 下拉选择器（`<select>`；选项数 `<= 5` 时可选单选组 `radiogroup`） | 界面展示 `enumLabels[i]`，线协议传输与值比较严格使用 `enumValues[i]`。 |
 | `string` | `maxBytes`（缺省为 `limits.maxStringBytes`） | 纯文本展示（保留内部空白） | 单行文本框（`<input type="text">`；`maxBytes > 128` 时使用 `<textarea>`） | 实时以 `new TextEncoder().encode(val).length` 计算 **UTF-8 字节数**；超限阻止提交并提示，**严禁前端自动截断**。 |
+| `bitmap` | `bitWidth`（`1..64`）、`validMask`、`bits[]` | 置 1 位的状态徽章组 + 规范小写 `0x...` 掩码（值为 `0` 显示 `None (0x0)`） | **`<fieldset><legend>`** + 原生复选框组（`<input type="checkbox">`），严禁对容器 `<div>` 使用 `<label for>` | 内部位运算**全程使用 `BigInt`**（防 JS 32-bit 截断与符号位 pitfall）；提交规范小写 `"0x..."` 且严格禁止置位未声明保留位。 |
+| `raw` | `maxBytes`（解码后原始字节数，`<= limits.maxRawBytes`，默认 `1024 B`） | 等宽分组十六进制 Hex（如 `01 A2 FF 00`）+ 字节计数徽章；长载荷（`> 64 B`）支持折叠展开、复制与 CSP 安全 `.bin` 下载 | 等宽 `<textarea>` 默认 **Hex 编辑模式**（支持切换 Base64 视图、实时原始字节计数 `N / maxBytes B`、`<input type="file">` 本地小文件载入与 `.bin` 导出） | 内置零依赖纯 TS RFC 4648 Base64 / Hex 严格编解码器；遇到奇数 Hex、非法字符、错误填充或超 `maxBytes` 阻止提交并报错，**严禁静默截断**。 |
+| `struct` | `fields[]`（`1..limits.maxStructFields`，深度 `<= 2`） | 紧凑键值卡片（`<dl>`），各字段复用对应简单类型格式化 | **`<fieldset><legend>`** 容器，内部递归复用各子字段简单类型或深度-2 子控件 | 按子字段逐项校验（区分可选子字段“省略”与“显式 `null`”）；整块共享 `expectedVersion` 原子保存。 |
+| `array` | `element`（标量或深度-2 纯标量 `struct`）、`minItems`、`maxItems`（`1..limits.maxArrayItems`） | `array<scalar>` 渲染有序列表；`array<struct>` 渲染 **`<table>`**（表头 `<th scope="col">` 取 `fields[].label` + `unit`） | `array<scalar>` 渲染条目控件 + 上移/下移/删除 + 新增按钮（`N / maxItems`）；`array<struct>` 渲染可展开卡片/行表单列表（`minItems === maxItems` 定长时隐藏增删按钮） | 校验 `minItems <= length <= maxItems` 及每项元素约束；严格禁止 `array<array>`。 |
 
 **特殊语义渲染规则**：
 
@@ -99,8 +106,8 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
    * 收到响应 `result.items` 后逐项更新：返回 `"ok"` 的字段更新其 `deviceVersion` 与 `deviceValue` 并清除 `isDirty`；返回 `"error"` 的字段保留用户草稿。顶部提示栏必须准确汇报部分成功统计，严禁表述为全有或全无。
 2. **版本冲突（`-32003`）人工合并流程**：
    * 前端**严禁**静默读取新版本并自动覆盖用户草稿，必须保留用户输入并执行以下合并交互：
-   * **可读属性**：立即通过 `esp_cockpit.read` 获取最新 `remoteValue` 与 `remoteVersion`（若尚未通过 WS 推送更新），在控件旁展开**双栏对比面板**，提供两个显式按钮：**“采用设备值（放弃草稿）”**与**“保留草稿并准备覆盖”**（仅更新本地 `deviceVersion` 为 `remoteVersion`，保持 `isDirty = true`）。
-   * **只写属性**：提示 *“该属性为只写安全属性，无法展示设备当前值，但自您打开页面后该值已被修改”*，提供**“取消修改”**与**“获取最新版本并确认覆盖”**按钮。
+   * **可读属性**：立即通过 `esp_cockpit.read` 获取最新 `remoteValue` 与 `remoteVersion`（若尚未通过 WS 推送更新），在控件旁展开**双栏对比面板**，提供两个显式按钮：**“采用设备值（放弃草稿）”**与**“保留草稿并准备覆盖”**（仅更新本地 `deviceVersion` 为 `remoteVersion`，保持 `isDirty = true`）。对于 **`struct` / `array`**，双栏面板按**逐字段 / 逐元素索引**高亮差异；对于可读 **`raw`**，双栏展示分组 **Hex** 差异与字节长度对比。
+   * **只写属性**：提示 *“该属性为只写安全属性，无法展示设备当前值，但自您打开页面后该值已被修改”*（对只写 `raw`/`struct`/`array` 同样严禁泄露旧值），提供**“取消修改”**与**“获取最新版本并确认覆盖”**按钮。
    * **仅重提冲突路径**：用户确认后再次点击“保存更改”时，前端**仅**提交仍处于 `isDirty === true` 的路径，绝不重复提交前一次已成功的路径。
 3. **后台推送到达时的草稿保护**：用户正在编辑某字段（`isDirty === true`）期间，若收到该路径的 `subscription.report`，不得覆盖输入框内容，而应在控件旁显示非阻塞提示（“设备值已在后台更新为 X”）。
 
@@ -118,8 +125,11 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 ### 6.1 离线 i18n 与防 XSS 纯文本渲染
 
 * **离线语言包**：所有 UI 字典必须随单页 Gzip 包离线提供，禁止请求在线翻译服务。英文（`en`）为强制内置基线；初始化按 `navigator.languages` 匹配固件打包语言（支持 `zh-CN` $\rightarrow$ `zh` 降级），无匹配时回退 `en`，页脚提供手动切换器。
-* **Schema 展示文本解析优先级**：(1) 字典查找标准键 `schema.<clusterId>.<id>.label` / `schema.<clusterId>.<id>.enum.<enumValue>` $\rightarrow$ (2) 查找 C 描述符 `label` / `enumLabels[i]` 本身命中的字典键 $\rightarrow$ (3) 使用 Schema 返回的 `label` / `enumLabels[i]` 原文 $\rightarrow$ (4) 兜底展示 `id` / `enumValues[i]`。
-* **防注入红线**：来自设备 Schema 的 `label`、`unit`、`enumLabels` 与错误 `message` 属于不可信数据，**必须**使用框架纯文本插值或 `textContent` 渲染，严禁使用 `innerHTML` / `dangerouslySetInnerHTML` / `v-html`。
+* **Schema 展示文本解析优先级（5 级回退，支持跨 Endpoint 复用 Cluster 翻译）**：
+  * 属性/命令/方法标签：(1) `schema.<endpointId>.<clusterId>.<id>.label` $\rightarrow$ (2) `schema.<clusterId>.<id>.label` $\rightarrow$ (3) C 描述符 `label` 本身命中的字典键 $\rightarrow$ (4) Schema 返回的 `label` 原文 $\rightarrow$ (5) 兜底展示 `id`。
+  * 枚举项 / 位图位 / 结构体子字段：同理按 `schema.<endpointId>.<clusterId>.<id>.{enum.<val>|bit.<bitId>|field.<fieldId>}` $\rightarrow$ `schema.<clusterId>.<id>.{...}` $\rightarrow$ 原始 label 字典键 $\rightarrow$ 原始 label $\rightarrow$ 值/ID 回退。
+  * Endpoint 与 Cluster 标题：优先查 `endpoint.<endpointId>.label`（或 `cluster.<endpointId>.<clusterId>.label` $\rightarrow$ `cluster.<clusterId>.label`），再使用 `capabilities.get` 返回的 `endpointLabel` / `clusterLabel`，最后兜底展示 ID。
+* **防注入红线**：来自设备 Schema 的 `endpointLabel`、`clusterLabel`、`label`、`unit`、`enumLabels`、`bits[].label` 与错误 `message` 属于不可信数据，**必须**使用框架纯文本插值或 `textContent` 渲染，严禁使用 `innerHTML` / `dangerouslySetInnerHTML` / `v-html`。
 
 ### 6.2 浏览器安全存储与 CSP
 
@@ -133,7 +143,8 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
 
 ### 6.3 WCAG 2.2 AA 无障碍实现细则
 
-* 所有动态生成的控件必须绑定 `<label for="...">`；校验错误与帮助文本通过 `aria-describedby` 关联，校验失败时设置 `aria-invalid="true"`。
+* 所有动态生成的控件必须绑定 `<label for="...">`；多控件组（`bitmap`、`struct`、单选组）必须使用 `<fieldset>` + `<legend>`；只读 `array<struct>` 表格必须使用 `<th scope="col">`；校验错误与帮助文本通过 `aria-describedby` 关联，校验失败时设置 `aria-invalid="true"`。
+* `array` 增删/排序按钮（新增、上移、下移、删除）及 `int64`/`uint64` 的 `−`/`+` 微调按钮必须携带清晰上下文 `aria-label`（如 `"Move item 2 up"`）。
 * 所有交互控件与模态框支持纯键盘操作（`Tab` / `Shift+Tab` / `Enter` / `Space` / `Esc`），保持清晰焦点轮廓（`:focus-visible` 对比度 `>= 3:1`），正文对比度 `>= 4.5:1`。
 * 保存结果、版本冲突警报与 Operation 状态变化必须挂载至 `aria-live="polite"` 或 `role="alert"` 区域供屏幕阅读器实时播报。
 
@@ -157,3 +168,6 @@ $$\text{Flash 文件系统签名资源包（如 } \texttt{/spiffs/webui.gz}\text
   * **上调认证客户端超时（§5）**：依据 `esp32s31` 实机双路并发 100k PBKDF2 耗时基准（见 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)），将 `auth.login`/`auth.initialize` 客户端超时下限上调至 `>= 45 s`、`auth.password.change`（双次 PBKDF2）上调至 `>= 60 s`，与 `webui/src/rpc.ts` 保持一致。
 * **v1.0（正式冻结发布，2026-12-27）**：
   * 通过双配置实机 Playwright + axe-core WCAG 2.2 AA L3 与 Windows Edge/Chrome、iOS Safari 实机验收（macOS Safari/Chrome、Android Chrome 及手动读屏实测因不具备测试条件在 v1.0 取消），文档状态正式晋升为“冻结规范（v1.0）”。
+* **v1.1.0（正式冻结发布，2026-12-31，零存量窗口期统一升级）**：
+  * **Endpoint 分组与 5 级 i18n 回退**：侧边栏按 `endpointId` 折叠分组并展示可选 `endpointLabel`/`clusterLabel`；i18n 升级为支持跨 Endpoint 共享 `<clusterId>` 字典的 5 级回退，并覆盖 `.bit.*` / `.field.*`。
+  * **11 种类型渲染、冲突合并与无障碍规范**：补齐 `integer.step`（含命令参数框绑定 `min`/`max`/`step` 与 `(max - min) % step === 0` 滑块门禁）、`number.step`/`precision`、`int64`/`uint64`（`BigInt` + 序号映射滑块）、`bitmap`（`BigInt` + `<fieldset>` 复选框组）、`raw`（默认分组 Hex + Base64 切换 + CSP 安全导入导出）、`struct`（`<dl>` / `<fieldset>` 递归表单）及 `array`（`<table>` / 可增删排序列表），以及 `-32003` 逐字段/Hex 差异合并规则。

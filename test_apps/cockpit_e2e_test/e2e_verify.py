@@ -456,7 +456,7 @@ def main() -> int:
         print("[FLOW 2] Origin 403, unauth POST /rpc 401, unauth /rpc/ws")
         st_bad_orig, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.status", None, "f2-1", origin="https://evil.example")
         assert st_bad_orig == 403, f"Bad Origin expected 403, got {st_bad_orig}"
-        st_unauth, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read", {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}, "f2-2")
+        st_unauth, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read", {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}, "f2-2")
         assert st_unauth == 401, f"Unauth read expected 401, got {st_unauth}"
         ws_bad = MinimalWSClient(ip, args.hostname, args.ca_cert, f"https://{args.hostname}")
         ws_bad_st = ws_bad.handshake_status
@@ -490,43 +490,91 @@ def main() -> int:
         print("[FLOW 4] capabilities/schema/read/write/invoke/op/custom/audit")
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.capabilities.get", None, "f4-1", cookie=cookie, csrf=csrf)
         assert st == 200 and "e2e_demo" in json.dumps(res["result"]), f"capabilities mismatch: {res}"
-        st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.schema.list", {"clusterId": "0/demo", "limit": 10}, "f4-2", cookie=cookie, csrf=csrf)
-        assert st == 200 and "0/demo" in json.dumps(res["result"]), f"schema.list mismatch: {res}"
+        caps_res = res["result"]
+        limits = caps_res.get("limits", {})
+        for lk in ("maxRawBytes", "maxStructFields", "maxArrayItems", "maxValueArenaBytes"):
+            assert lk in limits and int(limits[lk]) > 0, f"missing limit {lk}: {limits}"
+        clusters_by_key = {(c.get("endpointId"), c.get("clusterId")): c for c in caps_res.get("clusters", [])}
+        assert ("0", "demo") in clusters_by_key, f"missing ('0', 'demo') in clusters: {caps_res.get('clusters')}"
+        assert clusters_by_key[("0", "demo")].get("endpointLabel") == "Controller"
+        assert clusters_by_key[("0", "demo")].get("clusterLabel") == "Demo"
+        assert ("ch1", "io") in clusters_by_key, f"missing ('ch1', 'io') in clusters: {caps_res.get('clusters')}"
+        st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.schema.list", {"endpointId": "0", "clusterId": "demo", "limit": 10}, "f4-2", cookie=cookie, csrf=csrf)
+        assert st == 200 and res["result"].get("endpointId") == "0" and res["result"].get("clusterId") == "demo", f"schema.list mismatch: {res}"
 
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read",
-                               {"items": [{"path": {"clusterId": "0/demo", "attributeId": "secret"}}]},
+                               {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "secret"}}]},
                                "f4-3", cookie=cookie, csrf=csrf)
         it_sec = res["result"]["items"][0]
         assert st == 200 and it_sec["status"] == "ok" and "value" not in it_sec, f"Write-only leaked value: {res}"
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read",
-                               {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]},
+                               {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]},
                                "f4-4", cookie=cookie, csrf=csrf)
         it_sp = res["result"]["items"][0]
         assert st == 200 and it_sp["status"] == "ok" and it_sp["value"] == 50, f"Initial setpoint mismatch: {res}"
         ver = it_sp["version"]
 
         st_nocsrf, _, _ = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.write",
-                                   {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": ver}]},
+                                   {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": ver}]},
                                    "f4-5", cookie=cookie, csrf=None)
         assert st_nocsrf == 403, f"Missing CSRF expected 403, got {st_nocsrf}"
 
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.write",
-                               {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": "wrong"}]},
+                               {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": "wrong"}]},
                                "f4-6", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["items"][0]["error"]["code"] == -32003, f"Version conflict expected -32003, got {st} {res}"
 
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.write",
-                               {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": ver}]},
+                               {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}, "value": 55, "expectedVersion": ver}]},
                                "f4-7", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["items"][0]["status"] == "ok", f"Write failed: {st} {res}"
 
+        # Extended 11-type data model round-trip on ('ch1', 'io').
+        io_paths = [
+            {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": aid}}
+            for aid in ("counter", "energy_wh", "fault_mask", "calib_blob", "schedule", "levels")
+        ]
+        st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read",
+                               {"items": io_paths}, "f4-io-rd", cookie=cookie, csrf=csrf)
+        assert st == 200, f"ch1/io read failed: {st} {res}"
+        io_items = {it["path"]["attributeId"]: it for it in res["result"]["items"]}
+        assert all(it.get("status") == "ok" for it in io_items.values()), f"ch1/io read item error: {res}"
+        assert io_items["counter"]["value"] == "-1000"
+        assert io_items["energy_wh"]["value"] == "420"
+        assert io_items["fault_mask"]["value"] == "0x1"
+        assert io_items["calib_blob"]["value"] == "3q2+7w=="
+        assert io_items["schedule"]["value"] == {"hour": 8, "enabled": True}
+        assert io_items["levels"]["value"] == [20, 50, 80]
+
+        st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.write",
+                               {"items": [
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "counter"}, "value": "2000", "expectedVersion": io_items["counter"]["version"]},
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "energy_wh"}, "value": "500", "expectedVersion": io_items["energy_wh"]["version"]},
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "fault_mask"}, "value": "0x5", "expectedVersion": io_items["fault_mask"]["version"]},
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "calib_blob"}, "value": "AQIDBA==", "expectedVersion": io_items["calib_blob"]["version"]},
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "schedule"}, "value": {"hour": 14, "enabled": False}, "expectedVersion": io_items["schedule"]["version"]},
+                                   {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": "levels"}, "value": [10, 90], "expectedVersion": io_items["levels"]["version"]},
+                               ]}, "f4-io-wr", cookie=cookie, csrf=csrf)
+        assert st == 200 and all(it.get("status") == "ok" for it in res["result"]["items"]), f"ch1/io write failed: {st} {res}"
+
+        st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.read",
+                               {"items": io_paths}, "f4-io-rd2", cookie=cookie, csrf=csrf)
+        assert st == 200, f"ch1/io verify read failed: {st} {res}"
+        io_items2 = {it["path"]["attributeId"]: it for it in res["result"]["items"]}
+        assert io_items2["counter"]["value"] == "2000"
+        assert io_items2["energy_wh"]["value"] == "500"
+        assert io_items2["fault_mask"]["value"] == "0x5"
+        assert io_items2["calib_blob"]["value"] == "AQIDBA=="
+        assert io_items2["schedule"]["value"] == {"hour": 14, "enabled": False}
+        assert io_items2["levels"]["value"] == [10, 90]
+
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.invoke",
-                               {"clusterId": "0/demo", "commandId": "double_val", "arguments": {"x": 21}},
+                               {"endpointId": "0", "clusterId": "demo", "commandId": "double_val", "arguments": {"x": 21}},
                                "f4-8", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["status"] == "completed" and res["result"]["result"] == 42, f"Sync invoke mismatch: {res}"
 
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.invoke",
-                               {"clusterId": "0/demo", "commandId": "double_val", "arguments": {"x": 77}},
+                               {"endpointId": "0", "clusterId": "demo", "commandId": "double_val", "arguments": {"x": 77}},
                                "f4-9", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["status"] == "accepted", f"Async invoke expected accepted: {res}"
         op_id = res["result"]["operationId"]
@@ -581,7 +629,7 @@ def main() -> int:
         assert ws.handshake_status == 101, f"WS upgrade failed: {ws.handshake_status}"
         ws.send_text(json.dumps({
             "jsonrpc": "2.0", "id": "ws-sub", "method": "esp_cockpit.subscribe",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }))
         sub_ack = ws.recv_json()
         assert "result" in sub_ack, f"subscribe failed: {sub_ack}"
@@ -602,7 +650,7 @@ def main() -> int:
         # Verify stream remained synced after PING/PONG using a fragmented TEXT frame (fin=0 TEXT + fin=1 CONT).
         frag_msg = json.dumps({
             "jsonrpc": "2.0", "id": "ws-frag", "method": "esp_cockpit.read",
-            "params": {"items": [{"path": {"clusterId": "0/demo", "attributeId": "setpoint"}}]}
+            "params": {"items": [{"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}}]}
         }).encode("utf-8")
         mid = len(frag_msg) // 2
         ws.send_raw_frame(0x1, frag_msg[:mid], fin=False)
@@ -631,7 +679,50 @@ def main() -> int:
         except TimeoutError:
             pass
         assert not got_post_unsub, "Received subscription.report after unsubscribe!"
-        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok, unsub=ok)")
+
+        # Composite & new-type WSS push verification on ('ch1', 'io').
+        io_sub_names = ("counter", "fault_mask", "calib_blob", "schedule", "levels")
+        ws.send_text(json.dumps({
+            "jsonrpc": "2.0", "id": "ws-io-sub", "method": "esp_cockpit.subscribe",
+            "params": {"items": [
+                {"path": {"endpointId": "ch1", "clusterId": "io", "attributeId": aid}}
+                for aid in io_sub_names
+            ]},
+        }))
+        io_sub_ack = ws.recv_json(timeout=5.0)
+        assert "result" in io_sub_ack, f"ch1/io subscribe failed: {io_sub_ack}"
+        assert all("error" not in it for it in io_sub_ack["result"]["items"]), f"ch1/io snapshot error: {io_sub_ack}"
+        io_sub_id = io_sub_ack["result"]["subscriptionId"]
+        m_io = con.mark()
+        con.send_cmd("IO_BUMP")
+        bump_io_ln = con.wait_for(r"\[E2E-CMD\] IO_BUMP counter=(-?\d+) fault=(0x[0-9a-f]+) hour=(\d+) lvl0=(\d+)", since=m_io, timeout=5.0)
+        mio = re.search(r"counter=(-?\d+) fault=(0x[0-9a-f]+) hour=(\d+) lvl0=(\d+)", bump_io_ln)
+        assert mio is not None
+        exp_cnt, exp_fault, exp_hour, exp_lvl0 = mio.group(1), mio.group(2), int(mio.group(3)), int(mio.group(4))
+        got_io: dict[str, dict[str, object]] = {}
+        io_deadline = time.monotonic() + 5.0
+        while len(got_io) < len(io_sub_names) and time.monotonic() < io_deadline:
+            msg_io = ws.recv_json(timeout=max(0.2, io_deadline - time.monotonic()))
+            if msg_io.get("method") != "esp_cockpit.subscription.report":
+                continue
+            for upd in msg_io.get("params", {}).get("updates", []):
+                p = upd.get("path", {})
+                if p.get("endpointId") == "ch1" and p.get("clusterId") == "io":
+                    got_io[p.get("attributeId")] = upd
+        assert set(got_io.keys()) == set(io_sub_names), f"Missing ch1/io WSS updates: {got_io}"
+        assert all(str(got_io[k].get("sequence")) == "1" for k in io_sub_names), f"Expected seq '1': {got_io}"
+        assert got_io["counter"]["value"] == exp_cnt, got_io["counter"]
+        assert got_io["fault_mask"]["value"] == exp_fault, got_io["fault_mask"]
+        assert isinstance(got_io["calib_blob"]["value"], str) and len(got_io["calib_blob"]["value"]) > 0, got_io["calib_blob"]
+        assert isinstance(got_io["schedule"]["value"], dict) and got_io["schedule"]["value"]["hour"] == exp_hour, got_io["schedule"]
+        assert isinstance(got_io["levels"]["value"], list) and got_io["levels"]["value"][0] == exp_lvl0, got_io["levels"]
+        ws.send_text(json.dumps({
+            "jsonrpc": "2.0", "id": "ws-io-unsub", "method": "esp_cockpit.unsubscribe",
+            "params": {"subscriptionId": io_sub_id},
+        }))
+        io_unsub_resp = ws.recv_json(timeout=5.0)
+        assert io_unsub_resp.get("id") == "ws-io-unsub" and io_unsub_resp.get("result", {}).get("removed") is True, io_unsub_resp
+        print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok, unsub=ok, ch1_io_wss_push=5/5)")
 
         # Flow 6: CSR + bad import -32012 + good import -> WSS Close 1012 + cert serial #2 + RAM session preserved
         print("[FLOW 6] cert.csr.generate + cert.import reload (1012) + session preserved")

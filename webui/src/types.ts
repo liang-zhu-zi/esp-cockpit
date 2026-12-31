@@ -1,4 +1,6 @@
 export type JsonPrimitive = string | number | boolean | null;
+export type JsonObject = { [key: string]: JsonValue };
+export type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
 
 export interface ProtocolVersion {
   major: number;
@@ -6,7 +8,10 @@ export interface ProtocolVersion {
 }
 
 export interface ClusterSummary {
-  id: string;
+  endpointId: string;
+  clusterId: string;
+  endpointLabel?: string;
+  clusterLabel?: string;
   schemaVersion: number;
 }
 
@@ -18,8 +23,12 @@ export interface LimitsConfig {
   maxQueuedParameterBytes: number;
   maxIdBytes: number;
   maxStringBytes: number;
+  maxRawBytes: number;
   maxErrorMessageBytes: number;
   maxValueVersionBytes: number;
+  maxStructFields: number;
+  maxArrayItems: number;
+  maxValueArenaBytes: number;
   maxSchemaPageItems: number;
   maxMultiPathItems: number;
   maxQueuedRequests: number;
@@ -55,22 +64,49 @@ export interface CapabilitiesResult {
   limits: LimitsConfig;
 }
 
-export type WireType = 'boolean' | 'integer' | 'number' | 'enum' | 'string' | 'null';
+export type WireType =
+  | 'boolean'
+  | 'integer'
+  | 'number'
+  | 'int64'
+  | 'uint64'
+  | 'enum'
+  | 'string'
+  | 'bitmap'
+  | 'raw'
+  | 'struct'
+  | 'array'
+  | 'null';
 export type AccessMode = 'read' | 'write';
+
+export interface BitmapBitDescriptor {
+  bit: number;
+  id: string;
+  label?: string;
+}
 
 export interface ParamConstraints {
   id?: string;
   required?: boolean;
   type: string;
   nullable: boolean;
-  minimum?: number;
-  maximum?: number;
+  minimum?: number | string;
+  maximum?: number | string;
+  step?: number | string;
+  precision?: number;
   maxBytes?: number;
   enumValues?: string[];
   enumLabels?: string[];
+  bitWidth?: number;
+  validMask?: string;
+  bits?: BitmapBitDescriptor[];
+  fields?: ParamConstraints[];
+  element?: ParamConstraints;
+  minItems?: number;
+  maxItems?: number;
   label?: string;
   unit?: string;
-  default?: JsonPrimitive;
+  default?: JsonValue;
 }
 
 export interface AttributeSchema extends ParamConstraints {
@@ -90,6 +126,7 @@ export interface CommandSchema {
 export type SchemaItem = AttributeSchema | CommandSchema;
 
 export interface SchemaPageResult {
+  endpointId: string;
   clusterId: string;
   schemaVersion: number;
   items: SchemaItem[];
@@ -97,6 +134,7 @@ export interface SchemaPageResult {
 }
 
 export interface AttrPath {
+  endpointId: string;
   clusterId: string;
   attributeId: string;
 }
@@ -109,7 +147,7 @@ export interface RpcErrorObject {
 export interface ReadItemResult {
   path: AttrPath;
   status: 'ok' | 'error';
-  value?: JsonPrimitive;
+  value?: JsonValue;
   version?: string;
   error?: RpcErrorObject;
 }
@@ -120,7 +158,7 @@ export interface ReadResult {
 
 export interface WriteItemRequest {
   path: AttrPath;
-  value: JsonPrimitive;
+  value: JsonValue;
   expectedVersion: string;
 }
 
@@ -136,7 +174,7 @@ export interface WriteResult {
 }
 
 export type InvokeResult =
-  | { status: 'completed'; result: JsonPrimitive }
+  | { status: 'completed'; result: JsonValue }
   | { status: 'accepted'; operationId: string };
 
 export interface OperationProgress {
@@ -148,7 +186,7 @@ export interface OperationResult {
   operationId: string;
   state: 'queued' | 'running' | 'succeeded' | 'failed';
   progress: OperationProgress | null;
-  result: JsonPrimitive;
+  result: JsonValue;
   error: RpcErrorObject | null;
 }
 
@@ -207,7 +245,7 @@ export interface AuditListResult {
 
 export interface SubscriptionUpdate {
   path: AttrPath;
-  value: JsonPrimitive;
+  value: JsonValue;
   version: string;
   sequence: string;
 }
@@ -225,7 +263,7 @@ export interface SubscriptionTerminatedParams {
 export interface SubscribeAckItem {
   path: AttrPath;
   status?: 'ok' | 'error';
-  value?: JsonPrimitive;
+  value?: JsonValue;
   version?: string;
   sequence?: string;
   error?: RpcErrorObject;
@@ -234,4 +272,8 @@ export interface SubscribeAckItem {
 export interface SubscribeResult {
   subscriptionId: string;
   items: SubscribeAckItem[];
+}
+
+export function clusterKey(endpointId: string, clusterId: string): string {
+  return `${endpointId}/${clusterId}`;
 }

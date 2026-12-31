@@ -99,6 +99,7 @@ esp_err_t cockpit_sub_handle_subscribe(
     uint32_t conn_slot,
     uint64_t conn_gen,
     const char *req_id,
+    const char *const *endpoint_ids,
     const char *const *cluster_ids,
     const char *const *attr_ids,
     size_t path_count,

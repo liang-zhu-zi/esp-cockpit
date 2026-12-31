@@ -43,26 +43,56 @@ typedef struct {
  * 3. Data Model Scalar Types & Registration Descriptors
  * ========================================================================== */
 
+typedef struct esp_cockpit_struct_field_value esp_cockpit_struct_field_value_t;
+typedef struct esp_cockpit_value_arena esp_cockpit_value_arena_t;
+
 typedef enum {
     ESP_COCKPIT_VALUE_NULL = 0,
     ESP_COCKPIT_VALUE_BOOL = 1,
     ESP_COCKPIT_VALUE_INT32 = 2,
     ESP_COCKPIT_VALUE_DOUBLE = 3,
     ESP_COCKPIT_VALUE_STRING = 4,
+    ESP_COCKPIT_VALUE_INT64 = 5,
+    ESP_COCKPIT_VALUE_UINT64 = 6,
+    ESP_COCKPIT_VALUE_BITMAP = 7,
+    ESP_COCKPIT_VALUE_RAW = 8,
+    ESP_COCKPIT_VALUE_STRUCT = 9,
+    ESP_COCKPIT_VALUE_ARRAY = 10,
 } esp_cockpit_value_type_t;
 
-typedef struct {
+typedef struct esp_cockpit_value {
     esp_cockpit_value_type_t type;
     union {
         bool boolean;
         int32_t int32;
         double number;
+        int64_t int64;
+        uint64_t uint64;
+        uint64_t bitmap;
         struct {
             const char *data;
             size_t length;
         } string;
+        struct {
+            const uint8_t *data;
+            size_t length;
+        } raw;
+        struct {
+            const esp_cockpit_struct_field_value_t *fields;
+            size_t field_count;
+        } object;
+        struct {
+            const struct esp_cockpit_value *items;
+            size_t item_count;
+        } array;
     } as;
 } esp_cockpit_value_t;
+
+struct esp_cockpit_struct_field_value {
+    const char *id;
+    bool present;
+    esp_cockpit_value_t value;
+};
 
 typedef struct {
     const char *data;
@@ -70,24 +100,49 @@ typedef struct {
 } esp_cockpit_text_t;
 
 typedef struct {
+    uint8_t bit;                    /* Bit index in 0..63 (must be strictly ascending within bitmap_bits) */
+    const char *id;                 /* Machine-readable bit identifier */
+    const char *label;              /* Optional display label */
+} esp_cockpit_bitmap_bit_descriptor_t;
+
+typedef struct esp_cockpit_parameter_descriptor {
     const char *id;
     esp_cockpit_value_type_t type;
-    uint32_t access;                /* Attributes: ESP_COCKPIT_ACCESS_READ / _WRITE; arguments/results: 0 */
-    bool required;                  /* Applies to arguments; attributes/results must set true */
+    uint32_t access;                /* Attributes: ESP_COCKPIT_ACCESS_READ / _WRITE; arguments/fields/elements/results: 0 */
+    bool required;                  /* Applies to arguments & struct fields; attributes/elements/results must set true */
     bool nullable;
-    bool has_default;               /* Defaults are UI suggestions only, never implicit writes */
+    bool has_default;               /* Defaults are UI suggestions only, never implicit writes; disallowed on STRUCT/ARRAY */
     esp_cockpit_value_t default_value;
     bool has_minimum;
     bool has_maximum;
     int32_t int32_min;
     int32_t int32_max;
+    int32_t int32_step;             /* INT32 only; 0 means unset (UI/control hint; static divisibility check when bounded) */
     double number_min;
     double number_max;
-    size_t max_bytes;               /* Strings only; 0 means fallback to limits.max_string_bytes */
+    double number_step;             /* DOUBLE only; 0.0 means unset (UI hint only) */
+    bool has_precision;             /* DOUBLE only; UI display fraction digits hint */
+    uint8_t number_precision;       /* DOUBLE only; valid range 0..6 when has_precision is true */
+    int64_t int64_min;
+    int64_t int64_max;
+    int64_t int64_step;             /* INT64 only; 0 means unset (UI/control hint; serialized as decimal string) */
+    uint64_t uint64_min;
+    uint64_t uint64_max;
+    uint64_t uint64_step;           /* UINT64 only; 0 means unset (UI/control hint; serialized as decimal string) */
+    size_t max_bytes;               /* STRING/RAW only; 0 means fallback to limits.max_string_bytes / limits.max_raw_bytes */
     const char *const *enum_values; /* Non-NULL with enum_value_count > 0 & type == STRING serializes as wire type "enum" */
     size_t enum_value_count;
     const char *const *enum_labels; /* Optional; if non-NULL, count must match enum_value_count */
     size_t enum_label_count;
+    uint8_t bitmap_width;           /* BITMAP only; 1..64 */
+    uint64_t bitmap_valid_mask;     /* BITMAP only; non-zero mask matching declared bitmap_bits */
+    const esp_cockpit_bitmap_bit_descriptor_t *bitmap_bits;
+    size_t bitmap_bit_count;
+    const struct esp_cockpit_parameter_descriptor *fields;  /* STRUCT only; 1..limits.max_struct_fields */
+    size_t field_count;
+    const struct esp_cockpit_parameter_descriptor *element; /* ARRAY only; scalar or depth-1 STRUCT (no ARRAY of ARRAY) */
+    size_t min_items;               /* ARRAY only; 0..max_items */
+    size_t max_items;               /* ARRAY only; 1..limits.max_array_items */
     const char *label;              /* Optional display label */
     const char *unit;               /* Optional numeric unit */
 } esp_cockpit_parameter_descriptor_t;
@@ -102,8 +157,14 @@ typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
  */
 #define _ESP_COCKPIT_PARAM_INIT( \
     _id, _type, _access, _required, _nullable, \
-    _has_min, _has_max, _i_min, _i_max, _n_min, _n_max, \
+    _has_min, _has_max, \
+    _i32_min, _i32_max, _i32_step, \
+    _n_min, _n_max, _n_step, _has_prec, _n_prec, \
+    _i64_min, _i64_max, _i64_step, \
+    _u64_min, _u64_max, _u64_step, \
     _max_bytes, _enum_vals, _enum_val_cnt, _enum_lbls, _enum_lbl_cnt, \
+    _bm_width, _bm_mask, _bm_bits, _bm_cnt, \
+    _fields, _field_cnt, _elem, _min_items, _max_items, \
     _label, _unit) { \
     .id = (_id), \
     .type = (_type), \
@@ -114,83 +175,263 @@ typedef esp_cockpit_parameter_descriptor_t esp_cockpit_attribute_descriptor_t;
     .default_value = { .type = ESP_COCKPIT_VALUE_NULL, .as = { .boolean = false } }, \
     .has_minimum = (_has_min), \
     .has_maximum = (_has_max), \
-    .int32_min = (_i_min), \
-    .int32_max = (_i_max), \
+    .int32_min = (_i32_min), \
+    .int32_max = (_i32_max), \
+    .int32_step = (_i32_step), \
     .number_min = (_n_min), \
     .number_max = (_n_max), \
+    .number_step = (_n_step), \
+    .has_precision = (_has_prec), \
+    .number_precision = (_n_prec), \
+    .int64_min = (_i64_min), \
+    .int64_max = (_i64_max), \
+    .int64_step = (_i64_step), \
+    .uint64_min = (_u64_min), \
+    .uint64_max = (_u64_max), \
+    .uint64_step = (_u64_step), \
     .max_bytes = (_max_bytes), \
     .enum_values = (_enum_vals), \
     .enum_value_count = (_enum_val_cnt), \
     .enum_labels = (_enum_lbls), \
     .enum_label_count = (_enum_lbl_cnt), \
+    .bitmap_width = (_bm_width), \
+    .bitmap_valid_mask = (_bm_mask), \
+    .bitmap_bits = (_bm_bits), \
+    .bitmap_bit_count = (_bm_cnt), \
+    .fields = (_fields), \
+    .field_count = (_field_cnt), \
+    .element = (_elem), \
+    .min_items = (_min_items), \
+    .max_items = (_max_items), \
     .label = (_label), \
     .unit = (_unit), \
 }
 
 /**
- * @brief Convenience initializers for static attribute descriptors (v1.0 non-nullable defaults).
+ * @brief Convenience initializers for static attribute descriptors (non-nullable defaults).
  */
 #define ESP_COCKPIT_ATTR_BOOL(_id, _access, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_BOOL, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ATTR_INT32(_id, _access, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_INT32, (_access), true, false, \
-        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, (_min), (_max), 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT32_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, (_access), true, false, \
+        true, true, (_min), (_max), (_step), 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ATTR_DOUBLE(_id, _access, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_DOUBLE, (_access), true, false, \
-        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, 0, 0, 0, (_min), (_max), 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_DOUBLE_EX(_id, _access, _min, _max, _step, _has_prec, _prec, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, (_access), true, false, \
+        true, true, 0, 0, 0, (_min), (_max), (_step), (_has_prec), (_prec), \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT64(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_INT64_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), (_step), 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_UINT64(_id, _access, _min, _max, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ATTR_UINT64_STEP(_id, _access, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, (_access), true, false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), (_step), 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ATTR_STRING(_id, _access, _max_bytes, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ATTR_ENUM(_id, _access, _values, _labels, _count, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, (_access), true, false, \
-        false, false, 0, 0, 0.0, 0.0, 0, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, \
         (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
-        (_label), NULL)
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_BITMAP(_id, _access, _width, _mask, _bits, _bit_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BITMAP, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        (_width), (_mask), (_bits), (_bit_cnt), NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_RAW(_id, _access, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_RAW, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_STRUCT(_id, _access, _fields, _field_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRUCT, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, (_fields), (_field_cnt), NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ATTR_ARRAY(_id, _access, _elem, _min_items, _max_items, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_ARRAY, (_access), true, false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, (_elem), (_min_items), (_max_items), (_label), NULL)
 
 /**
- * @brief Convenience initializers for command/method arguments and return results.
+ * @brief Convenience initializers for command/method arguments, struct fields, array elements, and return results.
  */
 #define ESP_COCKPIT_RESULT_VOID() \
     _ESP_COCKPIT_PARAM_INIT( \
         NULL, ESP_COCKPIT_VALUE_NULL, 0, true, true, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, NULL, NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, NULL, NULL)
 
 #define ESP_COCKPIT_ARG_BOOL(_id, _required, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_BOOL, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ARG_INT32(_id, _required, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_INT32, 0, (_required), false, \
-        true, true, (_min), (_max), 0.0, 0.0, 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, (_min), (_max), 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_INT32_STEP(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT32, 0, (_required), false, \
+        true, true, (_min), (_max), (_step), 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ARG_DOUBLE(_id, _required, _min, _max, _unit, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_DOUBLE, 0, (_required), false, \
-        true, true, 0, 0, (_min), (_max), 0, NULL, 0, NULL, 0, (_label), (_unit))
+        true, true, 0, 0, 0, (_min), (_max), 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_DOUBLE_EX(_id, _required, _min, _max, _step, _has_prec, _prec, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_DOUBLE, 0, (_required), false, \
+        true, true, 0, 0, 0, (_min), (_max), (_step), (_has_prec), (_prec), \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_INT64(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_INT64, 0, (_required), false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        (_min), (_max), (_step), 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
+
+#define ESP_COCKPIT_ARG_UINT64(_id, _required, _min, _max, _step, _unit, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_UINT64, 0, (_required), false, \
+        true, true, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, (_min), (_max), (_step), 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), (_unit))
 
 #define ESP_COCKPIT_ARG_STRING(_id, _required, _max_bytes, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, (_max_bytes), NULL, 0, NULL, 0, (_label), NULL)
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
 
 #define ESP_COCKPIT_ARG_ENUM(_id, _required, _values, _labels, _count, _label) \
     _ESP_COCKPIT_PARAM_INIT( \
         (_id), ESP_COCKPIT_VALUE_STRING, 0, (_required), false, \
-        false, false, 0, 0, 0.0, 0.0, 0, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, \
         (_values), (_count), (_labels), ((const void *)(_labels) != NULL ? (_count) : 0), \
-        (_label), NULL)
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_BITMAP(_id, _required, _width, _mask, _bits, _bit_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_BITMAP, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        (_width), (_mask), (_bits), (_bit_cnt), NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_RAW(_id, _required, _max_bytes, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_RAW, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, (_max_bytes), NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_STRUCT(_id, _required, _fields, _field_cnt, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_STRUCT, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, (_fields), (_field_cnt), NULL, 0, 0, (_label), NULL)
+
+#define ESP_COCKPIT_ARG_ARRAY(_id, _required, _elem, _min_items, _max_items, _label) \
+    _ESP_COCKPIT_PARAM_INIT( \
+        (_id), ESP_COCKPIT_VALUE_ARRAY, 0, (_required), false, \
+        false, false, 0, 0, 0, 0.0, 0.0, 0.0, false, 0, \
+        0, 0, 0, 0u, 0u, 0u, 0, NULL, 0, NULL, 0, \
+        0, 0u, NULL, 0, NULL, 0, (_elem), (_min_items), (_max_items), (_label), NULL)
+
+/* Struct child field aliases (identical layout to ESP_COCKPIT_ARG_*). */
+#define ESP_COCKPIT_FIELD_BOOL      ESP_COCKPIT_ARG_BOOL
+#define ESP_COCKPIT_FIELD_INT32     ESP_COCKPIT_ARG_INT32
+#define ESP_COCKPIT_FIELD_INT32_STEP ESP_COCKPIT_ARG_INT32_STEP
+#define ESP_COCKPIT_FIELD_DOUBLE    ESP_COCKPIT_ARG_DOUBLE
+#define ESP_COCKPIT_FIELD_DOUBLE_EX ESP_COCKPIT_ARG_DOUBLE_EX
+#define ESP_COCKPIT_FIELD_INT64     ESP_COCKPIT_ARG_INT64
+#define ESP_COCKPIT_FIELD_UINT64    ESP_COCKPIT_ARG_UINT64
+#define ESP_COCKPIT_FIELD_STRING    ESP_COCKPIT_ARG_STRING
+#define ESP_COCKPIT_FIELD_ENUM      ESP_COCKPIT_ARG_ENUM
+#define ESP_COCKPIT_FIELD_BITMAP    ESP_COCKPIT_ARG_BITMAP
+#define ESP_COCKPIT_FIELD_RAW       ESP_COCKPIT_ARG_RAW
+#define ESP_COCKPIT_FIELD_STRUCT    ESP_COCKPIT_ARG_STRUCT
+#define ESP_COCKPIT_FIELD_ARRAY     ESP_COCKPIT_ARG_ARRAY
 
 typedef struct {
     const char *id;
@@ -218,6 +459,9 @@ typedef struct {
     esp_cockpit_value_t value;      /* Meaningful only when has_value is true */
     char *string_buffer;            /* Component-owned, pre-allocated for STRING output */
     size_t string_capacity;
+    uint8_t *raw_buffer;            /* Component-owned, pre-allocated for RAW output (NULL if non-RAW) */
+    size_t raw_capacity;
+    esp_cockpit_value_arena_t *arena; /* Component-owned per-callback linear arena for STRUCT/ARRAY output (auto-reset after callback) */
     char *version_buffer;           /* Component-owned writable scratch buffer (capacity >= limits.max_value_version_bytes + 1) */
     size_t version_capacity;
     esp_cockpit_text_t version;     /* Required opaque runtime version token (may point to version_buffer or static literal) */
@@ -255,6 +499,9 @@ typedef struct {
     esp_cockpit_value_t value;      /* Result value when returning ESP_COCKPIT_CALLBACK_OK */
     char *string_buffer;            /* Component-owned, pre-allocated for STRING result (NULL if non-STRING) */
     size_t string_capacity;
+    uint8_t *raw_buffer;            /* Component-owned, pre-allocated for RAW result (NULL if non-RAW) */
+    size_t raw_capacity;
+    esp_cockpit_value_arena_t *arena; /* Component-owned per-callback linear arena for STRUCT/ARRAY result (auto-reset after callback) */
 } esp_cockpit_invoke_result_t;
 
 typedef esp_cockpit_callback_status_t (*esp_cockpit_invoke_fn)(
@@ -276,7 +523,10 @@ typedef struct {
 } esp_cockpit_command_descriptor_t;
 
 typedef struct {
-    const char *id;                 /* Full "endpoint/cluster" identifier */
+    const char *endpoint_id;        /* Logical endpoint identifier (lowercase [a-z0-9_-]+) */
+    const char *cluster_id;         /* Logical cluster identifier (lowercase [a-z0-9_-]+) */
+    const char *endpoint_label;     /* Optional UTF-8 display label for endpoint; consistent across clusters sharing endpoint_id */
+    const char *cluster_label;      /* Optional UTF-8 display label for cluster */
     uint32_t schema_version;
     const esp_cockpit_attribute_descriptor_t *attributes;
     size_t attribute_count;
@@ -289,7 +539,8 @@ typedef struct {
 
 typedef struct {
     const char *method;             /* Full RPC method name under app namespace */
-    const char *cluster_id;         /* Owning "endpoint/cluster" identifier */
+    const char *endpoint_id;        /* Owning endpoint identifier */
+    const char *cluster_id;         /* Owning cluster identifier */
     const esp_cockpit_parameter_descriptor_t *arguments;
     size_t argument_count;
     esp_cockpit_parameter_descriptor_t result;
@@ -367,8 +618,12 @@ typedef struct {
     size_t   max_queued_parameter_bytes;
     size_t   max_id_bytes;
     size_t   max_string_bytes;
+    size_t   max_raw_bytes;
     size_t   max_error_message_bytes;
     size_t   max_value_version_bytes;
+    uint32_t max_struct_fields;
+    uint32_t max_array_items;
+    size_t   max_value_arena_bytes;
     uint32_t max_schema_page_items;
     uint32_t max_multi_path_items;
     uint32_t max_queued_requests;
@@ -408,8 +663,12 @@ typedef struct {
     .max_queued_parameter_bytes = 16384, \
     .max_id_bytes = 64, \
     .max_string_bytes = 4096, \
+    .max_raw_bytes = 1024, \
     .max_error_message_bytes = 256, \
     .max_value_version_bytes = 64, \
+    .max_struct_fields = 16, \
+    .max_array_items = 32, \
+    .max_value_arena_bytes = 16384, \
     .max_schema_page_items = 32, \
     .max_multi_path_items = 16, \
     .max_queued_requests = 16, \
@@ -567,10 +826,42 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle);
  */
 esp_err_t esp_cockpit_attribute_changed(
     esp_cockpit_handle_t handle,
+    const char *endpoint_id,
+    size_t endpoint_id_len,
     const char *cluster_id,
     size_t cluster_id_len,
     const char *attribute_id,
     size_t attribute_id_len);
+
+/**
+ * @brief Allocate structured field slots from the component-owned callback arena (read_fn/invoke_fn only).
+ * @note Returned memory is zero-initialized and automatically reclaimed after the callback and serialization finish.
+ *       Returns NULL if arena is NULL, count == 0, or max_value_arena_bytes is exhausted.
+ */
+esp_cockpit_struct_field_value_t *esp_cockpit_arena_alloc_fields(
+    esp_cockpit_value_arena_t *arena,
+    size_t count);
+
+/**
+ * @brief Allocate array element slots from the component-owned callback arena (read_fn/invoke_fn only).
+ */
+esp_cockpit_value_t *esp_cockpit_arena_alloc_items(
+    esp_cockpit_value_arena_t *arena,
+    size_t count);
+
+/**
+ * @brief Allocate raw byte storage from the component-owned callback arena (read_fn/invoke_fn only).
+ */
+uint8_t *esp_cockpit_arena_alloc_bytes(
+    esp_cockpit_value_arena_t *arena,
+    size_t len);
+
+/**
+ * @brief Allocate a NUL-terminated UTF-8 string buffer of length len + 1 from the callback arena.
+ */
+char *esp_cockpit_arena_alloc_string(
+    esp_cockpit_value_arena_t *arena,
+    size_t len);
 
 esp_err_t esp_cockpit_operation_begin(
     esp_cockpit_handle_t handle,

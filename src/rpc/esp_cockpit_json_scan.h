@@ -11,7 +11,7 @@ extern "C" {
 #endif
 
 #define COCKPIT_JSON_MAX_DEPTH  16u
-#define COCKPIT_JSON_MAX_TOKENS 512u
+#define COCKPIT_JSON_MAX_TOKENS 1024u
 
 typedef struct {
     bool is_strict_int; /* No decimal point, no exponent */

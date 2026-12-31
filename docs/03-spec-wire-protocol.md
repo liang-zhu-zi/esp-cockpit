@@ -1,6 +1,6 @@
 # ESP-Cockpit 线协议与错误码契约（v1.0）
 
-> **文档状态**：冻结规范（v1.0）（统一整合版，适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`；已通过 v1.0.0 组件首版发布门禁正式冻结）。
+> **文档状态**：**冻结规范（v1.0 / 组件 v1.1.0 正式基准）**（适用于 JSON-RPC 应用协议版本 `protocolVersion: {"major": 1, "minor": 0}`，多端点双键寻址、11 类型数据模型与 38 项 `limits` 已完成实机闭环并正式冻结）。
 >
 > **文档定位**：本文档是 ESP-Cockpit 前后端联调、通用 WebUI 及外部客户端实现的**唯一权威线协议参考**，合并了原《最小互操作基线》《JSON-RPC 协议契约》与《设备身份、恢复与审计线协议契约》中的所有传输规则、方法定义、通知信封、稳定错误码与 `limits` 字典。
 >
@@ -30,10 +30,20 @@
    * **禁止特性**：首版不接受 JSON-RPC Batch 数组、位置参数数组（`params` 必须为命名对象或规定的可省略对象）以及 `id: null`。
    * **客户端 Notification 与 WSS 异常帧处理**：仅限 WSS 上若客户端发送无 `id` 的消息，服务端将其视为 JSON-RPC Notification 直接丢弃、不执行方法、不返回错误信封（连接保持可用）；HTTP `POST /rpc` 缺少 `id` 视为非法请求，在 Step 2 返回 HTTP `200` + `-32600`。WSS 收到超 `limits.maxRequestBytes` 的消息时以 Close Code `1009` 关连，收到 Binary 帧（opcode `0x02`）时以 Close Code `1003` 关连。
 3. **严格输入与宽松输出**：服务端严格拒绝未知请求字段、缺少必填字段或类型错误（返回 `-32602`），严禁静默截断字符串或忽略多余字段。除明确允许省略的 `params` 外，`params: null` 不等同于 `{}`。服务端失败位于 `error: {"code": integer, "message": string}`（首版不发送 `error.data`）。客户端必须忽略响应中不认识的新增扩展字段。
-4. **数据类型、词法边界与 64 位大整数约定**：
-   * 协议标量类型限于 `boolean`、有符号 32 位 `integer`（`-2147483648..2147483647`）、有限 `number`（拒绝 `NaN`/`Infinity`）、合法 UTF-8 `string`（字节数受 `limits.maxStringBytes` 及字段 `maxBytes` 约束）及 Schema 允许时的 `null`。
-   * **`integer` 词法严格校验**：期望 `integer` 类型的字段在 JSON 文本层必须为无小数点、无指数部分的纯十进制整数 token（例如 `42.0` 或 `1e2` 均按类型错误返回 `-32602`）。
-   * **64 位整数编码约定**：为避免浏览器 IEEE-754 双精度浮点数发生精度丢失，所有 64 位整数及无符号 32 位 `bootId` 序列号、计数与时间戳（`sequence`、`recordSeq`、`droppedCount`、`bootId`、`uptimeMs`、`notBeforeUnix`、`notAfterUnix`、`utcTimestamp`）在 JSON 中统一编码为**十进制整数字符串**。
+4. **数据类型（9 种标量 + 2 种受限组合）、词法边界与编码约定**：
+   * **基础标量类型**：
+     * `boolean`：严格 JSON `true` / `false`。
+     * `integer`（对应 C `INT32`）：有符号 32 位整数（`-2147483648..2147483647`），**JSON 文本层必须为无小数点、无指数部分的纯十进制整数 token**（例如 `42.0` 或 `1e2` 均按类型错误返回 `-32602`）。
+     * `number`（对应 C `DOUBLE`）：有限 IEEE-754 双精度浮点数（拒绝 `NaN`/`Infinity`）。
+     * `int64` / `uint64`（64 位业务整数）：为避免浏览器 IEEE-754 双精度浮点数与 `cJSON` 的精度丢失，其 `value`、`minimum`、`maximum`、`default`、`step` **一律编码为严格十进制整数字符串**：`int64` 匹配 `^-?(0|[1-9][0-9]*)$`（范围 `-9223372036854775808..9223372036854775807`），`uint64` 匹配 `^(0|[1-9][0-9]*)$`（范围 `0..18446744073709551615`）；协议内固有 64 位计数与时间戳（`sequence`、`recordSeq`、`droppedCount`、`bootId`、`uptimeMs`、`notBeforeUnix`、`notAfterUnix`、`utcTimestamp`）同样遵循十进制整数字符串约定。
+     * `enum`：取值须严格命中 Schema 声明的 `enumValues` 字符串数组。
+     * `string`：合法 UTF-8 字符串（禁止 `\u0000` 与孤立代理项），UTF-8 字节数受 `maxBytes`（缺省为 `limits.maxStringBytes`）约束。
+     * `bitmap`（1~64 位位图掩码）：出站规范编码为**小写十六进制字符串**（`"0x0"` 或 `"0x<1..16 位小写十六进制且无前导零>"`）；入站接受 `^0x[0-9a-fA-F]{1,16}$`，溢出或置位了未声明的保留位（`(val & ~validMask) != 0`）**必须强校验拒绝**（入站返 `-32602`，出站返 `-32000`）。
+     * `raw`（受限短二进制）：编码为**严格 RFC 4648 标准 Base64 字符串**（字符集 `A-Za-z0-9+/`、强制 `=` 填充、禁空白符、末字符填充位必须为 0；空字节流为 `""`），解码后字节数 `<= maxBytes`（缺省为 `limits.maxRawBytes`，默认 `1024 B`，Base64 长度 `1368 B`）。WSS Binary 帧（opcode `0x02`）继续禁用（Close Code `1003`）；`> 1 KiB` 大文件/OTA 仍走独立原生 HTTPS 流通道。
+   * **受限组合类型（最大容器嵌套深度 `<= 2`）**：
+     * `struct`（组合对象）：JSON Object `{ "<fieldId>": <value>, ... }`，字段清单由 Schema `fields` 定义（`1..limits.maxStructFields`）；严格拒绝未知键与缺失 `required: true` 字段（返 `-32602`）。
+     * `array`（有界列表）：JSON Array `[<elem0>, ...]`，元素类型由 Schema `element` 定义（仅限标量或 1 层纯标量 `struct`，**严禁 `array<array>`**），长度须满足 `minItems <= len <= maxItems`（`1 <= maxItems <= limits.maxArrayItems`，否则返 `-32602`）。
+   * **可空与 UI 提示语义**：任意标量或组合类型在 Schema 声明 `nullable: true` 时均接受 `null`（无返回值命令 `result` 使用 `{"type": "null", "nullable": true}`）。所有数值类型的 `step`、`number` 的 `precision`（`0..6`）以及标量 `default` 均属于 **UI/控制提示**，服务端不在运行期因步进未对齐拒绝合法范围值（`-32602` / `-32000`）；`default` 绝不自动写入，且 `struct`/`array` 顶层禁止声明 `default`。
 
 ## 2. 认证、会话管理与安全窗口规则
 
@@ -43,7 +53,7 @@
   * 窗口期内仅允许**首个合法客户端**原子完成 `esp_cockpit.auth.initialize`，成功后窗口立即关闭；**若因密码不符合强度/拒绝列表规范而初始化失败，窗口保持开放直至超时或某次调用成功**。
 * **`POST /rpc` 预分发与鉴权精确流水线（强制顺序）**：
   1. **HTTP 层检查**：方法校验（非 `POST` 返 `405`）→ 精确 `Origin` 校验（缺失/不匹配返 `403`）→ `Content-Type` 校验（接受 `application/json` 与 `application/json; charset=utf-8`，否则返 `415`）→ 请求体长度 `<= limits.maxRequestBytes`（超限返 `413`）。
-  2. **JSON 严格词法预检与信封解析**：拒绝嵌套深度 `> 16` 或 token 数 `> 512`、合法 UTF-8 与禁孤立 UTF-16 代理项（`\uD800..\uDFFF`）/ `\u0000` / 反转义重复键；语法或信封错误返 HTTP `200` + `-32700`/`-32600`（不在鉴权前执行通道绑定检查，以免未认证请求泄露通道规则）。
+  2. **JSON 严格词法预检与信封解析**：拒绝嵌套深度 `> 16` 或 token 数 `> 1024`、合法 UTF-8 与禁孤立 UTF-16 代理项（`\uD800..\uDFFF`）/ `\u0000` / 反转义重复键；语法或信封错误返 HTTP `200` + `-32700`/`-32600`（不在鉴权前执行通道绑定检查，以免未认证请求泄露通道规则）。
   3. **统一会话门禁**：凡 `method` 不属于公开集合 `{esp_cockpit.auth.status, esp_cockpit.auth.initialize, esp_cockpit.auth.login}`，**无论设备是否已初始化、无论方法是否存在**，一律先校验 `esp_cockpit_session` Cookie；缺失、无效、过期或已被 LRU 淘汰均**直接返回 HTTP `401 Unauthorized`**（不泄露方法清单，并与 WebUI `auth.session.get` 启动探测一致）。
   4. **CSRF 门禁**：免 CSRF 只读方法白名单为 `{esp_cockpit.auth.session.get, esp_cockpit.capabilities.get, esp_cockpit.schema.list, esp_cockpit.read, esp_cockpit.operation.get, esp_cockpit.cert.info.get, esp_cockpit.audit.list}`；其余全部已认证 HTTP 方法（含未知方法与 WSS 专属方法）均 fail-closed 经恒定时间比对校验 `X-CSRF-Token` → 失败返 HTTP `403`。
   5. **方法分发、通道绑定、前置状态与参数校验**：先检查通道绑定（如经 HTTP 调用 `subscribe`/`unsubscribe`，或经已认证 WSS 调用仅限 HTTP 的认证方法 → 返 `-32600`）；未知方法返 `-32601`；`auth.initialize`（已初始化或窗口未开放）与 `auth.login`（`initialized == false`）先检查初始化状态 → 不满足直接返 `-32008`（不消耗 KDF 算力与限速额度）；按 Schema 校验参数结构、类型以及密码长度/可打印 ASCII（`0x20..0x7E`）与（仅新密码）`ECWP` v1 弱密码拒绝列表 → 不合规直接返 `-32602`（不消耗 KDF 算力与限速额度）。
@@ -81,11 +91,11 @@
 | `esp_cockpit.auth.session.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | 省略或 `{}` | `{"authenticated": true, "csrfToken": string}`（F5 刷新恢复 CSRF） |
 | `esp_cockpit.auth.logout` | 仅 HTTP；有效会话 Cookie + `Origin` + `X-CSRF-Token` | 省略或 `{}` | `{"loggedOut": true}`（下发 `Max-Age=0` 清除 Cookie，并立即以 Close Code `4401` 关闭该会话关联的全部活跃 WSS 连接） |
 | `esp_cockpit.auth.password.change` | 仅 HTTP；有效会话 Cookie + `Origin` + `X-CSRF-Token` | `{"currentPassword": string, "newPassword": string}` | `{"changed": true}`（清除当前 Cookie 并撤销全设备会话与 WS） |
-| `esp_cockpit.capabilities.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"protocolVersion": {"major": 1, "minor": 0}, "methods": [...], "capabilities": [...], "clusters": [{"id", "schemaVersion"}], "limits": {...}}` |
-| `esp_cockpit.schema.list` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"clusterId": string, "limit": integer, "cursor"?: string}` | `{"clusterId": string, "schemaVersion": integer, "items": [...], "nextCursor": string \| null}` |
-| `esp_cockpit.read` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"items": [{"path": {"clusterId": string, "attributeId": string}}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "value"?: any, "version"?: string, "error"?: {"code", "message"}}]}` |
+| `esp_cockpit.capabilities.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | 省略或 `{}` | `{"protocolVersion": {"major": 1, "minor": 0}, "methods": [...], "capabilities": [...], "clusters": [{"endpointId": string, "clusterId": string, "endpointLabel"?: string, "clusterLabel"?: string, "schemaVersion": integer}], "limits": {...}}` |
+| `esp_cockpit.schema.list` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"endpointId": string, "clusterId": string, "limit": integer, "cursor"?: string}` | `{"endpointId": string, "clusterId": string, "schemaVersion": integer, "items": [...], "nextCursor": string \| null}` |
+| `esp_cockpit.read` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF） | `{"items": [{"path": {"endpointId": string, "clusterId": string, "attributeId": string}}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "value"?: any, "version"?: string, "error"?: {"code", "message"}}]}` |
 | `esp_cockpit.write` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"items": [{"path": {...}, "value": any, "expectedVersion": string}]}` | `{"items": [{"path": {...}, "status": "ok" \| "error", "version"?: string, "error"?: {"code", "message"}}]}` |
-| `esp_cockpit.invoke` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
+| `esp_cockpit.invoke` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | `{"endpointId": string, "clusterId": string, "commandId": string, "arguments": object}` | 同步：`{"status": "completed", "result": any}`；长操作：`{"status": "accepted", "operationId": string}` |
 | `<app_namespace>.<method>` | HTTP/WSS；有效会话 Cookie + `Origin`；HTTP 需 `X-CSRF-Token` | 命名参数对象 `{...}`（0 参数时允许省略或 `{}`） | 与 `esp_cockpit.invoke` 一致（`completed` 或 `accepted` 信封） |
 | `esp_cockpit.operation.get` | HTTP/WSS；有效会话 Cookie + `Origin`（免 CSRF，不续期） | `{"operationId": string}` | `{"operationId": string, "state": "queued" \| "running" \| "succeeded" \| "failed", "progress": null \| {"completed": int, "total": int}, "result": any, "error": null \| {"code": integer, "message": string}}`（`total == 0` 必须输出 `progress: null`，非空 `progress` 满足 `0 <= completed <= total <= INT32_MAX` 且 `total > 0`；非终态 `result: null, error: null`；`"succeeded"` 含 `result` 且 `error: null`；`"failed"` 含 `error` 且 `result: null`；超时 `-32011` 仍保留 `operationRetentionMs` 供查询） |
 | `esp_cockpit.subscribe` | 仅限 WSS 会话 | `{"items": [{"path": {...}}]}` | `{"subscriptionId": string, "items": [{"path": {...}, "value": any, "version": string, "sequence": "0"}]}` |
@@ -94,10 +104,10 @@
 **核心语义补充**：
 
 * **批量路径与分页边界**：
-  * `esp_cockpit.read`、`esp_cockpit.write` 与 `esp_cockpit.subscribe` 均要求 `items` 为非空数组且同一请求内 `(clusterId, attributeId)` 路径唯一；空数组、重复路径或信封/类型结构错误一律整条拒绝并返回 `-32602`（`Invalid params`）；条目数超过 `limits.maxMultiPathItems`（`read`/`write`）或 `limits.maxSubscriptionPaths`（`subscribe`）整条拒绝并返回 `-32005`（`resource_limit`）。
-  * `read`/`write` 通过整条校验后允许部分成功：未知路径（`-32004`）、只读属性写（`-32002`）、单值类型/范围错（`-32602`）、乐观锁版本冲突（`-32003`）及单路径回调错误均归入对应逐项 `items[].error`，其余合法路径继续执行。
-  * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；未知 `clusterId` 返回 `-32004`，非法 `cursor` 返回 `-32602`，`cursor` 绑定 `schemaVersion` 过期返回 `-32009`；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 Cluster 的 `method`）；`cursor` 对客户端完全不透明。
-  * `esp_cockpit.capabilities.get` 输出的 `methods`、`capabilities` 与 `clusters` 均按 ASCII 字典序确定性排列（内置方法集合包含 §3.1 与 §4 中当前编译启用的全部 `esp_cockpit.*` 方法及已注册 `<app_namespace>.<method>`）。
+  * `esp_cockpit.read`、`esp_cockpit.write` 与 `esp_cockpit.subscribe` 均要求 `items` 为非空数组且同一请求内 `(endpointId, clusterId, attributeId)` 路径三元组唯一；空数组、重复路径或信封/类型结构错误一律整条拒绝并返回 `-32602`（`Invalid params`）；条目数超过 `limits.maxMultiPathItems`（`read`/`write`）或 `limits.maxSubscriptionPaths`（`subscribe`）整条拒绝并返回 `-32005`（`resource_limit`）。
+  * `read`/`write` 通过整条校验后允许部分成功：未知路径（`-32004`）、只读属性写（`-32002`）、单值类型/范围/`validMask`/组合字段错误（`-32602`）、乐观锁版本冲突（`-32003`）及单路径回调错误均归入对应逐项 `items[].error`，其余合法路径继续执行。
+  * `esp_cockpit.schema.list` 要求 `1 <= limit <= limits.maxSchemaPageItems`（`limit <= 0` 返回 `-32602`，超出上限返回 `-32005`）；未知 `(endpointId, clusterId)` 返回 `-32004`，非法 `cursor` 返回 `-32602`，`cursor` 绑定 `schemaVersion` 过期返回 `-32009`；项输出顺序确定（按注册顺序依次输出 `attribute` $\rightarrow$ `command` $\rightarrow$ 归属该 `(endpointId, clusterId)` 的 `method`）；`cursor` 对客户端完全不透明。
+  * `esp_cockpit.capabilities.get` 输出的 `methods` 与 `capabilities` 按 ASCII 字典序确定性排列，`clusters` 按 **`(endpointId, clusterId)` ASCII 字典序**排列；若同一 `endpointId` 下任一 Cluster 声明了 `endpoint_label`，则该 `endpointId` 下的所有 Cluster 条目统一输出该 `endpointLabel`（未声明时省略）；`clusterLabel` 仅在声明时输出（内置方法集合包含 §3.1 与 §4 中当前编译启用的全部 `esp_cockpit.*` 方法及已注册 `<app_namespace>.<method>`）。
 * **只写属性读取与订阅未知路径**：已认证管理员调用 `read` 查询只写属性时，仅返回 `version` 与状态，不返回 `value`；只写属性不可订阅（`subscribe` 包含只写路径整条拒绝返回 `-32002` `not_authorized`；包含未知路径整条拒绝返回 `-32004` `not_found`）。
 * **服务端推送 Notification（无 `id`，仅限 WSS）**：
   * `esp_cockpit.subscription.report`：`params: {"subscriptionId": string, "updates": [{"path": {...}, "value": any, "version": string, "sequence": string}]}`（`esp_cockpit.subscribe` 初始快照响应中每个路径的 `sequence` 固定为 `"0"`；后续变更推送的 `sequence` 从 `"1"` 开始单调递增，跳号表示服务端合并了中间更新，客户端按 `BigInt` 数值比较仅应用 `newSeq > lastSeq` 的最新值）。
@@ -105,8 +115,22 @@
 
 ### 3.2 Schema 条目字段规范
 
-* **`attribute`**：必填 `kind`、`id`、`type`（`boolean` | `integer` | `number` | `string` | `enum`）、`access`（非空数组，成员 `read`/`write`）、`nullable`。可选 `minimum`、`maximum`、`maxBytes`（`string` 类型未指定或 C 端 `max_bytes == 0` 时输出 `limits.maxStringBytes`）、`enumValues`（非空字符串数组）、`enumLabels`（与 `enumValues` 等长）、`label`、`unit`、`default`（仅作 UI 建议，绝不自动写入）。
-* **`command` / `method`**：必填 `kind`、`id`（`command` 为局部标识，`method` 为完整方法名）、`arguments`（对象数组，含 `id`、`type`（支持 `boolean` | `integer` | `number` | `string` | `enum`）、`required`、`nullable` 及可选约束）、`result`（类型描述对象，支持上述类型；无返回值用 `{"type": "null", "nullable": true}`）、`retrySafe`（布尔值，缺失或未知一律视为 `false`）。
+所有参数/属性/子字段/数组元素共享同一约束描述模型，`type` 取值为 `boolean` | `integer` | `number` | `int64` | `uint64` | `enum` | `string` | `bitmap` | `raw` | `struct` | `array`（仅 `command`/`method` 的 `result` 另允许 `null`）：
+
+* **`attribute`**：必填 `kind`（`"attribute"`）、`id`、`type`、`access`（非空数组，成员 `read`/`write`）、`nullable`，以及对应 `type` 的专用约束字段。
+* **`command` / `method`**：必填 `kind`、`id`（`command` 为局部标识，`method` 为完整方法名）、`arguments`（对象数组，每项含 `id`、`type`、`required`、`nullable` 及专用约束）、`result`（类型描述对象；无返回值用 `{"type": "null", "nullable": true}`）、`retrySafe`（布尔值，缺失或未知一律视为 `false`）。
+* **按 `type` 的专用约束字段**：
+  * **`boolean`**：无额外约束。
+  * **`integer`（`int32`）**：可选 `minimum`、`maximum`、`step`（正整数 JSON integer；UI/控制提示）。
+  * **`number`（`double`）**：可选 `minimum`、`maximum`、`step`（正有限 JSON number；UI 提示）、`precision`（整数 `0..6`；UI 显示小数位数提示，严禁作倍率缩放）。
+  * **`int64` / `uint64`**：可选 `minimum`、`maximum`、`step`、`default`（**全部编码为严格十进制整数字符串**；`step` 为正十进制字符串，UI/控制提示）。
+  * **`enum`**：必填 `enumValues`（非空字符串数组）；可选 `enumLabels`（与 `enumValues` 等长）。
+  * **`string`**：`maxBytes`（UTF-8 字节上限；C 端 `max_bytes == 0` 时输出 `limits.maxStringBytes`）。
+  * **`bitmap`**：必填 `bitWidth`（`1..64` 整数）、`validMask`（规范小写 `"0x..."` 十六进制串，非 0）、`bits`（对象数组 `[{"bit": integer, "id": string, "label"?: string}]`，`bit` 严格升序且集合精确等于 `validMask`）。
+  * **`raw`**：`maxBytes`（**解码后**原始字节上限；C 端 `max_bytes == 0` 时输出 `limits.maxRawBytes`，且须 `<= limits.maxRawBytes`）。
+  * **`struct`**：必填 `fields`（非空子字段描述对象数组，长度 `1..limits.maxStructFields`，每项含 `id`、`type`、`required`、`nullable` 及对应类型约束；嵌套深度 `<= 2`；顶层禁输出 `default`）。
+  * **`array`**：必填 `element`（单个元素描述对象，无 `id`/`required`，仅允许标量或 1 层纯标量 `struct`，**禁 `array<array>`**）、`maxItems`（`1..limits.maxArrayItems`）；可选 `minItems`（`0..maxItems`，为 `0` 时可省略；顶层禁输出 `default`）。
+  * **通用可选展示字段**：`label`、`unit`、`default`（仅限 9 种标量类型，作 UI 建议，绝不自动写入）。
 
 ## 4. 设备证书管理与安全审计 RPC 契约
 
@@ -174,13 +198,14 @@
 
 ## 7. 资源上限（`limits`）字段字典
 
-能力发现 `esp_cockpit.capabilities.get` 的 `limits` 对象必须完整包含以下 34 个正整数字段（与 C 结构体 `esp_cockpit_limits_config_t` 一一对应，实测生产阈值登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）：
+能力发现 `esp_cockpit.capabilities.get` 的 `limits` 对象必须完整包含以下 **38** 个正整数字段（与 C 结构体 `esp_cockpit_limits_config_t` 一一对应，实测生产阈值登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)）：
 
 | 协议字段名 | 单位与语义边界 |
 | :--- | :--- |
 | `maxHttpConnections`, `maxWebSocketConnections` | 并发短 HTTP 请求处理数上限、并发持续 WS 连接数上限 |
 | `maxRequestBytes`, `maxResponseBytes`, `maxQueuedParameterBytes` | 单次请求/响应最大字节数、等待队列参数副本总字节预算 |
-| `maxIdBytes`, `maxStringBytes`, `maxErrorMessageBytes`, `maxValueVersionBytes` | JSON-RPC `id`、普通字符串、错误提示、`version` 令牌的 UTF-8 字节上限 |
+| `maxIdBytes`, `maxStringBytes`, `maxRawBytes`, `maxErrorMessageBytes`, `maxValueVersionBytes` | JSON-RPC `id`、普通字符串、解码后 `raw` 短二进制（默认 `1024 B`，满足 Base64 后 `<= maxStringBytes`）、错误提示、`version` 令牌的字节上限 |
+| `maxStructFields`, `maxArrayItems`, `maxValueArenaBytes` | 单个 `struct` 最大字段数（默认 `16`）、单个 `array` 最大元素数（默认 `32`）、Context C 回调线性 Arena 字节预算（默认 `16384 B`） |
 | `maxSchemaPageItems`, `maxMultiPathItems`, `maxQueuedRequests` | 单页 Schema 条目上限、单次多路径请求路径数上限、FIFO 等待队列槽位数 |
 | `maxQueueWaitMs` | 请求在等待队列中的最长排队毫秒数（超时返回 `-32006`，不中断已开始回调） |
 | `maxSubscriptionsPerConnection`, `maxSubscriptionsPerInstance`, `maxSubscriptionPaths` | 单连接订阅数、实例总订阅数、单订阅包含路径数上限 |
@@ -212,3 +237,6 @@
   * **补齐 Phase 1 `src/rpc` 与安全边界细节（M-4/m-1）**：明确 0 参数方法可省略 `params`、`Operation` 非终态/终态字段互斥、`schema.list` 错误码与 `maxBytes`/`enum` 输出、`capabilities.get` 字典序确定性、全路径密码去首尾 `0x20` 与 `0x20..0x7E` 校验、`subscribe` 未知路径 `-32004`、`audit.list.startSeq` 格式与恢复 `422` JSON 结构，并同步启用 `ENABLE_IDENTITY_RECOVERY_AP=y` 时的 `maxStringBytes >= 4096` / `maxRequestBytes >= 8192` 约束。
 * **v1.0（正式冻结发布，2026-12-27）**：
   * 通过 `esp32s31`（`ESP-IDF v6.1.1`）双配置组件首版发布门禁（含 31 分钟实机空闲超时主动 `4401` 验证），文档状态由“候选冻结（RC）”正式晋升为“冻结规范（v1.0）”。
+* **v1.1.0（正式冻结发布，2026-12-31，零存量窗口期统一升级）**：
+  * **双键寻址与展示名**：`capabilities.get`、`schema.list`、`read`、`write`、`invoke`、`subscribe` 与 `subscription.report` 统一采用显式 `endpointId` + `clusterId`（支持可选 `endpointLabel` 与 `clusterLabel`），按 `(endpointId, clusterId)` ASCII 字典序排列。
+  * **11 种数据类型与预检扩容**：扩展至 9 种标量（含 `integer.step`、`number.step`/`precision`、`int64`/`uint64` 十进制字符串 + `step`、`bitmap` 规范小写 `"0x..."` + 强制 `validMask` 校验、`raw` 严格 Base64 + 默认 `maxRawBytes = 1024`）及 2 种受限组合（`struct`/`array`，最大嵌套深度 `<= 2`，禁 `array<array>` 与顶层 `default`）；JSON 预检上限由 `512` token 提升至 `1024` token（深度仍为 `16`）；`limits` 字典由 34 项增至 38 项（新增 `maxRawBytes`、`maxStructFields`、`maxArrayItems`、`maxValueArenaBytes`）。

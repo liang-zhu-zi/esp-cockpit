@@ -2,3 +2,4 @@ dependencies:
   esp-cockpit:
     version: "^1.0.0"
     override_path: "../../.."
+  espressif/mdns: "^1.16.1"

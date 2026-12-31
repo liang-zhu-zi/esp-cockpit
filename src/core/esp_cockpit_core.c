@@ -81,31 +81,17 @@ static bool is_namespace_valid(const char *ns, size_t max_id_bytes)
     return (segments >= 3u);
 }
 
-static bool is_cluster_id_valid(const char *cid, size_t max_id_bytes)
+static bool is_segment_id_valid(const char *id, size_t max_id_bytes)
 {
-    if (cid == NULL || cid[0] == '\0' || has_reserved_prefix(cid)) {
+    if (id == NULL || id[0] == '\0' || has_reserved_prefix(id)) {
         return false;
     }
-    const size_t len = strlen(cid);
+    const size_t len = strlen(id);
     if (len > max_id_bytes) {
         return false;
     }
-
-    const char *slash = strchr(cid, '/');
-    if (slash == NULL || slash == cid || slash[1] == '\0') {
-        return false;
-    }
-    if (strchr(slash + 1, '/') != NULL) {
-        return false;
-    }
-    if (has_reserved_prefix(slash + 1)) {
-        return false;
-    }
     for (size_t i = 0u; i < len; i++) {
-        if (cid[i] == '/') {
-            continue;
-        }
-        if (!is_lower_alnum_dash_under((unsigned char)cid[i])) {
+        if (!is_lower_alnum_dash_under((unsigned char)id[i])) {
             return false;
         }
     }
@@ -217,8 +203,12 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
         lim->max_queued_parameter_bytes == 0u ||
         lim->max_id_bytes == 0u ||
         lim->max_string_bytes == 0u ||
+        lim->max_raw_bytes == 0u ||
         lim->max_error_message_bytes == 0u ||
         lim->max_value_version_bytes == 0u ||
+        lim->max_struct_fields == 0u ||
+        lim->max_array_items == 0u ||
+        lim->max_value_arena_bytes == 0u ||
         lim->max_schema_page_items == 0u ||
         lim->max_multi_path_items == 0u ||
         lim->max_queued_requests == 0u ||
@@ -256,8 +246,12 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
         (uint64_t)lim->max_queued_parameter_bytes > i32_max ||
         (uint64_t)lim->max_id_bytes > i32_max ||
         (uint64_t)lim->max_string_bytes > i32_max ||
+        (uint64_t)lim->max_raw_bytes > i32_max ||
         (uint64_t)lim->max_error_message_bytes > i32_max ||
         (uint64_t)lim->max_value_version_bytes > i32_max ||
+        (uint64_t)lim->max_struct_fields > i32_max ||
+        (uint64_t)lim->max_array_items > i32_max ||
+        (uint64_t)lim->max_value_arena_bytes > i32_max ||
         (uint64_t)lim->max_schema_page_items > i32_max ||
         (uint64_t)lim->max_multi_path_items > i32_max ||
         (uint64_t)lim->max_queued_requests > i32_max ||
@@ -297,6 +291,9 @@ static bool limits_valid(const esp_cockpit_limits_config_t *lim)
         lim->max_pending_notification_bytes_per_instance) {
         return false;
     }
+    if ((((uint64_t)lim->max_raw_bytes + 2u) / 3u) * 4u > (uint64_t)lim->max_string_bytes) {
+        return false;
+    }
 
 #if CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT || CONFIG_ESP_COCKPIT_ENABLE_IDENTITY_RECOVERY_AP
     if (lim->max_string_bytes < 4096u || lim->max_request_bytes < 8192u) {
@@ -331,78 +328,27 @@ static bool tls_initial_identity_valid(const esp_cockpit_tls_config_t *tls)
            is_pem_pair_valid(tls->initial_key_pem, tls->initial_key_pem_len, true);
 }
 
-bool cockpit_validate_value_for_desc(
-    const esp_cockpit_parameter_descriptor_t *desc,
-    const esp_cockpit_value_t *val,
-    size_t max_string_bytes)
-{
-    if (desc == NULL || val == NULL) {
-        return false;
-    }
-    if (val->type == ESP_COCKPIT_VALUE_NULL) {
-        return desc->nullable;
-    }
-    if (val->type != desc->type) {
-        return false;
-    }
-
-    switch (desc->type) {
-    case ESP_COCKPIT_VALUE_BOOL:
-        return true;
-    case ESP_COCKPIT_VALUE_INT32:
-        if (desc->has_minimum && val->as.int32 < desc->int32_min) {
-            return false;
-        }
-        if (desc->has_maximum && val->as.int32 > desc->int32_max) {
-            return false;
-        }
-        return true;
-    case ESP_COCKPIT_VALUE_DOUBLE:
-        if (!isfinite(val->as.number)) {
-            return false;
-        }
-        if (desc->has_minimum && val->as.number < desc->number_min) {
-            return false;
-        }
-        if (desc->has_maximum && val->as.number > desc->number_max) {
-            return false;
-        }
-        return true;
-    case ESP_COCKPIT_VALUE_STRING: {
-        const char *s = val->as.string.data;
-        const size_t slen = val->as.string.length;
-        if (s == NULL && slen > 0u) {
-            return false;
-        }
-        const size_t eff_max = (desc->max_bytes > 0u) ? desc->max_bytes : max_string_bytes;
-        if (slen > eff_max) {
-            return false;
-        }
-        if (desc->enum_values != NULL && desc->enum_value_count > 0u) {
-            for (size_t i = 0u; i < desc->enum_value_count; i++) {
-                const char *ev = desc->enum_values[i];
-                if (strlen(ev) == slen && (slen == 0u || memcmp(ev, s, slen) == 0)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-        return true;
-    }
-    default:
-        return false;
-    }
-}
-
 typedef enum {
     DESC_KIND_ATTR = 0,
     DESC_KIND_ARG = 1,
     DESC_KIND_RESULT = 2,
+    DESC_KIND_FIELD = 3,
+    DESC_KIND_ELEMENT = 4,
 } desc_kind_t;
+
+static bool is_valid_optional_label(const char *lbl, size_t max_string_bytes)
+{
+    if (lbl == NULL) {
+        return true;
+    }
+    const size_t len = strlen(lbl);
+    return (len > 0u && len <= max_string_bytes);
+}
 
 static bool param_desc_valid(
     const esp_cockpit_parameter_descriptor_t *d,
     desc_kind_t kind,
+    uint32_t depth,
     const esp_cockpit_limits_config_t *lim)
 {
     if (d == NULL) {
@@ -420,11 +366,15 @@ static bool param_desc_valid(
         if (!d->required || d->type == ESP_COCKPIT_VALUE_NULL) {
             return false;
         }
-    } else if (kind == DESC_KIND_ARG) {
+    } else if (kind == DESC_KIND_ARG || kind == DESC_KIND_FIELD) {
         if (!is_local_id_valid(d->id, lim->max_id_bytes)) {
             return false;
         }
         if (d->access != 0u || d->type == ESP_COCKPIT_VALUE_NULL) {
+            return false;
+        }
+    } else if (kind == DESC_KIND_ELEMENT) {
+        if (d->id != NULL || d->access != 0u || !d->required || d->type == ESP_COCKPIT_VALUE_NULL) {
             return false;
         }
     } else {
@@ -433,8 +383,14 @@ static bool param_desc_valid(
         }
         if (d->type == ESP_COCKPIT_VALUE_NULL) {
             if (!d->nullable || d->has_default || d->has_minimum || d->has_maximum ||
+                d->int32_step != 0 || d->number_step != 0.0 || d->has_precision ||
+                d->int64_step != 0 || d->uint64_step != 0u ||
                 d->max_bytes != 0u || d->enum_values != NULL || d->enum_value_count != 0u ||
-                d->enum_labels != NULL || d->enum_label_count != 0u) {
+                d->enum_labels != NULL || d->enum_label_count != 0u ||
+                d->bitmap_width != 0u || d->bitmap_valid_mask != 0u ||
+                d->bitmap_bits != NULL || d->bitmap_bit_count != 0u ||
+                d->fields != NULL || d->field_count != 0u ||
+                d->element != NULL || d->min_items != 0u || d->max_items != 0u) {
                 return false;
             }
             return true;
@@ -444,10 +400,43 @@ static bool param_desc_valid(
     if (d->type != ESP_COCKPIT_VALUE_BOOL &&
         d->type != ESP_COCKPIT_VALUE_INT32 &&
         d->type != ESP_COCKPIT_VALUE_DOUBLE &&
-        d->type != ESP_COCKPIT_VALUE_STRING) {
+        d->type != ESP_COCKPIT_VALUE_STRING &&
+        d->type != ESP_COCKPIT_VALUE_INT64 &&
+        d->type != ESP_COCKPIT_VALUE_UINT64 &&
+        d->type != ESP_COCKPIT_VALUE_BITMAP &&
+        d->type != ESP_COCKPIT_VALUE_RAW &&
+        d->type != ESP_COCKPIT_VALUE_STRUCT &&
+        d->type != ESP_COCKPIT_VALUE_ARRAY) {
         return false;
     }
 
+    /* Check unused type-specific fields are zeroed. */
+    if (d->type != ESP_COCKPIT_VALUE_INT32 && d->int32_step != 0) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_DOUBLE && (d->number_step != 0.0 || d->has_precision || d->number_precision != 0u)) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_INT64 && d->int64_step != 0) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_UINT64 && d->uint64_step != 0u) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_BITMAP &&
+        (d->bitmap_width != 0u || d->bitmap_valid_mask != 0u ||
+         d->bitmap_bits != NULL || d->bitmap_bit_count != 0u)) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_STRUCT && (d->fields != NULL || d->field_count != 0u)) {
+        return false;
+    }
+    if (d->type != ESP_COCKPIT_VALUE_ARRAY &&
+        (d->element != NULL || d->min_items != 0u || d->max_items != 0u)) {
+        return false;
+    }
+
+    /* Numeric range, step, and precision checks. */
     if (d->has_minimum || d->has_maximum) {
         if (d->type == ESP_COCKPIT_VALUE_INT32) {
             if (d->has_minimum && d->has_maximum && d->int32_min > d->int32_max) {
@@ -463,8 +452,52 @@ static bool param_desc_valid(
             if (d->has_minimum && d->has_maximum && d->number_min > d->number_max) {
                 return false;
             }
+        } else if (d->type == ESP_COCKPIT_VALUE_INT64) {
+            if (d->has_minimum && d->has_maximum && d->int64_min > d->int64_max) {
+                return false;
+            }
+        } else if (d->type == ESP_COCKPIT_VALUE_UINT64) {
+            if (d->has_minimum && d->has_maximum && d->uint64_min > d->uint64_max) {
+                return false;
+            }
         } else {
             return false;
+        }
+    }
+
+    if (d->type == ESP_COCKPIT_VALUE_INT32) {
+        if (d->int32_step < 0) {
+            return false;
+        }
+        if (d->int32_step > 0 && d->has_minimum && d->has_maximum) {
+            const int64_t span = (int64_t)d->int32_max - (int64_t)d->int32_min;
+            if ((span % (int64_t)d->int32_step) != 0) {
+                return false;
+            }
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_DOUBLE) {
+        if (!isfinite(d->number_step) || d->number_step < 0.0) {
+            return false;
+        }
+        if (d->has_precision && d->number_precision > 6u) {
+            return false;
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_INT64) {
+        if (d->int64_step < 0) {
+            return false;
+        }
+        if (d->int64_step > 0 && d->has_minimum && d->has_maximum) {
+            const uint64_t span = (uint64_t)d->int64_max - (uint64_t)d->int64_min;
+            if ((span % (uint64_t)d->int64_step) != 0u) {
+                return false;
+            }
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_UINT64) {
+        if (d->uint64_step > 0u && d->has_minimum && d->has_maximum) {
+            const uint64_t span = d->uint64_max - d->uint64_min;
+            if ((span % d->uint64_step) != 0u) {
+                return false;
+            }
         }
     }
 
@@ -502,13 +535,92 @@ static bool param_desc_valid(
             }
         }
     } else if (d->max_bytes != 0u) {
-        if (d->type != ESP_COCKPIT_VALUE_STRING || d->max_bytes > lim->max_string_bytes) {
+        if (d->type == ESP_COCKPIT_VALUE_STRING) {
+            if (d->max_bytes > lim->max_string_bytes) {
+                return false;
+            }
+        } else if (d->type == ESP_COCKPIT_VALUE_RAW) {
+            if (d->max_bytes > lim->max_raw_bytes) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+    }
+
+    if (d->type == ESP_COCKPIT_VALUE_BITMAP) {
+        if (d->bitmap_width == 0u || d->bitmap_width > 64u || d->bitmap_valid_mask == 0u) {
+            return false;
+        }
+        if (d->bitmap_width < 64u && (d->bitmap_valid_mask >> d->bitmap_width) != 0u) {
+            return false;
+        }
+        if (d->bitmap_bits == NULL || d->bitmap_bit_count == 0u) {
+            return false;
+        }
+        uint64_t declared_mask = 0u;
+        for (size_t i = 0u; i < d->bitmap_bit_count; i++) {
+            const esp_cockpit_bitmap_bit_descriptor_t *bd = &d->bitmap_bits[i];
+            if (bd->bit >= d->bitmap_width) {
+                return false;
+            }
+            if (i > 0u && bd->bit <= d->bitmap_bits[i - 1u].bit) {
+                return false;
+            }
+            if (!is_local_id_valid(bd->id, lim->max_id_bytes)) {
+                return false;
+            }
+            if (!is_valid_optional_label(bd->label, lim->max_string_bytes)) {
+                return false;
+            }
+            for (size_t j = 0u; j < i; j++) {
+                if (strcmp(bd->id, d->bitmap_bits[j].id) == 0) {
+                    return false;
+                }
+            }
+            declared_mask |= (1ULL << bd->bit);
+        }
+        if (declared_mask != d->bitmap_valid_mask) {
+            return false;
+        }
+    }
+
+    if (d->type == ESP_COCKPIT_VALUE_STRUCT) {
+        if (depth >= 2u || d->has_default) {
+            return false;
+        }
+        if (d->fields == NULL || d->field_count == 0u || d->field_count > lim->max_struct_fields) {
+            return false;
+        }
+        for (size_t i = 0u; i < d->field_count; i++) {
+            if (!param_desc_valid(&d->fields[i], DESC_KIND_FIELD, depth + 1u, lim)) {
+                return false;
+            }
+            for (size_t j = 0u; j < i; j++) {
+                if (strcmp(d->fields[i].id, d->fields[j].id) == 0) {
+                    return false;
+                }
+            }
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_ARRAY) {
+        if (depth >= 2u || d->has_default) {
+            return false;
+        }
+        if (d->element == NULL || d->element->type == ESP_COCKPIT_VALUE_ARRAY) {
+            return false;
+        }
+        if (d->max_items == 0u || d->max_items > lim->max_array_items ||
+            d->min_items > d->max_items) {
+            return false;
+        }
+        if (!param_desc_valid(d->element, DESC_KIND_ELEMENT, depth + 1u, lim)) {
             return false;
         }
     }
 
     if (d->has_default) {
-        if (!cockpit_validate_value_for_desc(d, &d->default_value, lim->max_string_bytes)) {
+        if (!cockpit_validate_value_for_desc(
+                d, &d->default_value, lim->max_string_bytes, lim->max_raw_bytes)) {
             return false;
         }
     }
@@ -518,16 +630,36 @@ static bool param_desc_valid(
 
 const esp_cockpit_cluster_descriptor_t *cockpit_find_cluster(
     const esp_cockpit_app_descriptor_t *app,
-    const char *id,
-    size_t len)
+    const char *endpoint_id,
+    size_t endpoint_id_len,
+    const char *cluster_id,
+    size_t cluster_id_len)
 {
-    if (app == NULL || id == NULL) {
+    if (app == NULL || endpoint_id == NULL || cluster_id == NULL) {
         return NULL;
     }
     for (size_t i = 0u; i < app->cluster_count; i++) {
-        const char *cid = app->clusters[i].id;
-        if (strlen(cid) == len && memcmp(cid, id, len) == 0) {
+        const char *eid = app->clusters[i].endpoint_id;
+        const char *cid = app->clusters[i].cluster_id;
+        if (strlen(eid) == endpoint_id_len && memcmp(eid, endpoint_id, endpoint_id_len) == 0 &&
+            strlen(cid) == cluster_id_len && memcmp(cid, cluster_id, cluster_id_len) == 0) {
             return &app->clusters[i];
+        }
+    }
+    return NULL;
+}
+
+const char *cockpit_get_effective_endpoint_label(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *endpoint_id)
+{
+    if (app == NULL || endpoint_id == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0u; i < app->cluster_count; i++) {
+        if (strcmp(app->clusters[i].endpoint_id, endpoint_id) == 0 &&
+            app->clusters[i].endpoint_label != NULL) {
+            return app->clusters[i].endpoint_label;
         }
     }
     return NULL;
@@ -593,7 +725,7 @@ static bool args_array_valid(
         return false;
     }
     for (size_t i = 0u; i < arg_count; i++) {
-        if (!param_desc_valid(&args[i], DESC_KIND_ARG, lim)) {
+        if (!param_desc_valid(&args[i], DESC_KIND_ARG, 0u, lim)) {
             return false;
         }
         for (size_t j = 0u; j < i; j++) {
@@ -629,15 +761,27 @@ static bool app_descriptor_valid(
 
     for (size_t i = 0u; i < app->cluster_count; i++) {
         const esp_cockpit_cluster_descriptor_t *cl = &app->clusters[i];
-        if (!is_cluster_id_valid(cl->id, lim->max_id_bytes)) {
+        if (!is_segment_id_valid(cl->endpoint_id, lim->max_id_bytes) ||
+            !is_segment_id_valid(cl->cluster_id, lim->max_id_bytes)) {
+            return false;
+        }
+        if (!is_valid_optional_label(cl->endpoint_label, lim->max_string_bytes) ||
+            !is_valid_optional_label(cl->cluster_label, lim->max_string_bytes)) {
             return false;
         }
         if ((uint64_t)cl->schema_version > (uint64_t)INT32_MAX) {
             return false;
         }
         for (size_t j = 0u; j < i; j++) {
-            if (strcmp(cl->id, app->clusters[j].id) == 0) {
-                return false;
+            const esp_cockpit_cluster_descriptor_t *prev = &app->clusters[j];
+            if (strcmp(cl->endpoint_id, prev->endpoint_id) == 0) {
+                if (strcmp(cl->cluster_id, prev->cluster_id) == 0) {
+                    return false;
+                }
+                if (cl->endpoint_label != NULL && prev->endpoint_label != NULL &&
+                    strcmp(cl->endpoint_label, prev->endpoint_label) != 0) {
+                    return false;
+                }
             }
         }
         if ((cl->attributes == NULL && cl->attribute_count > 0u) ||
@@ -655,7 +799,7 @@ static bool app_descriptor_valid(
         bool any_writable = false;
         for (size_t a = 0u; a < cl->attribute_count; a++) {
             const esp_cockpit_attribute_descriptor_t *ad = &cl->attributes[a];
-            if (!param_desc_valid(ad, DESC_KIND_ATTR, lim)) {
+            if (!param_desc_valid(ad, DESC_KIND_ATTR, 0u, lim)) {
                 return false;
             }
             for (size_t b = 0u; b < a; b++) {
@@ -684,7 +828,7 @@ static bool app_descriptor_valid(
             if (!args_array_valid(cmd->arguments, cmd->argument_count, lim)) {
                 return false;
             }
-            if (!param_desc_valid(&cmd->result, DESC_KIND_RESULT, lim)) {
+            if (!param_desc_valid(&cmd->result, DESC_KIND_RESULT, 0u, lim)) {
                 return false;
             }
         }
@@ -693,10 +837,13 @@ static bool app_descriptor_valid(
     for (size_t i = 0u; i < app->method_count; i++) {
         const esp_cockpit_method_descriptor_t *m = &app->methods[i];
         if (!is_method_name_valid(m->method, app->namespace_id, lim->max_id_bytes) ||
-            m->invoke == NULL || m->cluster_id == NULL) {
+            m->invoke == NULL || m->endpoint_id == NULL || m->cluster_id == NULL) {
             return false;
         }
-        if (cockpit_find_cluster(app, m->cluster_id, strlen(m->cluster_id)) == NULL) {
+        if (cockpit_find_cluster(
+                app,
+                m->endpoint_id, strlen(m->endpoint_id),
+                m->cluster_id, strlen(m->cluster_id)) == NULL) {
             return false;
         }
         for (size_t j = 0u; j < i; j++) {
@@ -707,7 +854,7 @@ static bool app_descriptor_valid(
         if (!args_array_valid(m->arguments, m->argument_count, lim)) {
             return false;
         }
-        if (!param_desc_valid(&m->result, DESC_KIND_RESULT, lim)) {
+        if (!param_desc_valid(&m->result, DESC_KIND_RESULT, 0u, lim)) {
             return false;
         }
     }
@@ -790,8 +937,10 @@ static void destroy_instance(esp_cockpit_handle_t inst)
 
     cockpit_free(inst->json_scan);
     cockpit_free(inst->read_str_buf);
+    cockpit_free(inst->read_raw_buf);
     cockpit_free(inst->ver_buf);
     cockpit_free(inst->err_buf);
+    cockpit_arena_deinit(&inst->value_arena);
 
     if (inst->owned_initial_key != NULL) {
         cockpit_zeroize(inst->owned_initial_key, inst->cfg.tls.initial_key_pem_len);
@@ -966,10 +1115,15 @@ esp_err_t esp_cockpit_new(
     inst->json_scan = (cockpit_json_scan_ctx_t *)cockpit_calloc_psram_preferred(
         1u, sizeof(cockpit_json_scan_ctx_t));
     inst->read_str_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_string_bytes + 1u, 1u);
+    inst->read_raw_buf = (uint8_t *)cockpit_calloc_psram_preferred(config->limits.max_raw_bytes, 1u);
     inst->ver_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_value_version_bytes + 1u, 1u);
     inst->err_buf = (char *)cockpit_calloc_psram_preferred(config->limits.max_error_message_bytes + 1u, 1u);
     if (inst->ops == NULL || inst->json_scan == NULL ||
-        inst->read_str_buf == NULL || inst->ver_buf == NULL || inst->err_buf == NULL) {
+        inst->read_str_buf == NULL || inst->read_raw_buf == NULL ||
+        inst->ver_buf == NULL || inst->err_buf == NULL) {
+        goto oom;
+    }
+    if (cockpit_arena_init(&inst->value_arena, config->limits.max_value_arena_bytes) != ESP_OK) {
         goto oom;
     }
 

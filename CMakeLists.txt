@@ -1,6 +1,7 @@
 set(ESP_COCKPIT_SRCS
     "src/core/esp_cockpit_core.c"
     "src/core/esp_cockpit_osal.c"
+    "src/core/esp_cockpit_value.c"
     "src/transport/esp_cockpit_transport_logic.c"
     "src/transport/esp_cockpit_transport.c"
     "src/rpc/esp_cockpit_json_scan.c"

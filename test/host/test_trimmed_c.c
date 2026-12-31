@@ -11,6 +11,7 @@ static void test_trimmed_allows_smaller_cert_limits(void)
     /* When CONFIG_ESP_COCKPIT_ENABLE_CERT_MGMT=0, these smaller values must be accepted
      * and proceed to the skeleton stub returning ESP_ERR_NOT_SUPPORTED. */
     cfg.limits.max_string_bytes = 512u;
+    cfg.limits.max_raw_bytes = 256u;
     cfg.limits.max_request_bytes = 2048u;
     cfg.tls.device_hostname = "esp-trimmed.local";
     cfg.tls.storage_namespace = "cockpit";

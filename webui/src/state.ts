@@ -1,46 +1,38 @@
 import type {
   AttributeSchema,
-  JsonPrimitive,
+  JsonValue,
   SubscribeAckItem,
 } from './types';
 
 export interface AttrConflictState {
   isWriteOnly: boolean;
-  remoteValue?: JsonPrimitive;
+  remoteValue?: JsonValue;
   remoteVersion: string;
 }
 
 export interface AttrRuntimeState {
-  deviceValue: JsonPrimitive;
+  deviceValue: JsonValue;
   deviceVersion: string;
   hasDeviceValue: boolean;
   lastSeq: string | null;
-  draft: string | boolean | null;
+  draft: JsonValue;
   isDirty: boolean;
-  bgHint: JsonPrimitive | undefined;
-  latestRemoteValue?: JsonPrimitive;
+  bgHint: JsonValue | undefined;
+  latestRemoteValue?: JsonValue;
   latestRemoteVersion?: string;
   fieldError: string | null;
   conflict: AttrConflictState | null;
 }
 
-/**
- * Subscribe snapshot items omit `status` per ECWP/EC-RPC wire contract;
- * only skip an item when `status` is explicitly present and not `'ok'`.
- */
 export function isSubscribeAckItemOk(item: SubscribeAckItem): boolean {
   return !item.status || item.status === 'ok';
 }
 
-/**
- * Apply an initial or reconnected subscribe snapshot item, resetting `lastSeq`
- * because every new subscription starts a fresh sequence stream at `"0"`.
- */
 export function applySubscribeSnapshotItem(
   cur: AttrRuntimeState,
   item: SubscribeAckItem,
   attr: AttributeSchema,
-  toDraft: (v: JsonPrimitive, a: AttributeSchema) => string | boolean | null,
+  toDraft: (v: JsonValue, a: AttributeSchema) => JsonValue,
 ): AttrRuntimeState {
   if (!isSubscribeAckItemOk(item)) {
     return cur;
@@ -50,7 +42,6 @@ export function applySubscribeSnapshotItem(
   const ver = item.version ?? cur.deviceVersion;
   return {
     ...cur,
-    // Preserve draft baseline version/value so background updates never bypass -32003 checks.
     deviceValue: cur.isDirty ? cur.deviceValue : val,
     deviceVersion: cur.isDirty ? cur.deviceVersion : ver,
     hasDeviceValue: true,
@@ -65,8 +56,8 @@ export function applySubscribeSnapshotItem(
 export function applyAcceptDeviceValue(
   cur: AttrRuntimeState,
   attr: AttributeSchema,
-  toDraft: (v: JsonPrimitive, a: AttributeSchema) => string | boolean | null,
-  initialDraft: (a: AttributeSchema) => string | boolean | null,
+  toDraft: (v: JsonValue, a: AttributeSchema) => JsonValue,
+  initialDraft: (a: AttributeSchema) => JsonValue,
 ): AttrRuntimeState {
   if (!cur.conflict) {
     return cur;

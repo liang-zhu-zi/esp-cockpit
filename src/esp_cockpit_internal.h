@@ -122,15 +122,18 @@ typedef struct {
     uint32_t completed;
     uint32_t total;
     const esp_cockpit_parameter_descriptor_t *expected_result_desc;
-    esp_cockpit_value_type_t result_type;
-    bool result_bool;
-    int32_t result_i32;
-    double result_double;
-    char *result_str;
-    size_t result_len;
+    char *result_json;
+    size_t result_json_len;
     int32_t error_code;
     char *error_msg;
 } cockpit_op_slot_t;
+
+struct esp_cockpit_value_arena {
+    uint8_t *base;
+    size_t capacity;
+    size_t offset;
+    bool active;
+};
 
 typedef struct {
     esp_cockpit_event_handler_t handler;
@@ -212,8 +215,10 @@ struct esp_cockpit {
     /* Preallocated PSRAM-preferred scratch buffers for Context A/C. */
     cockpit_json_scan_ctx_t *json_scan;
     char *read_str_buf;
+    uint8_t *read_raw_buf;
     char *ver_buf;
     char *err_buf;
+    struct esp_cockpit_value_arena value_arena;
 
     /* Submodules. */
     cockpit_session_mgr_t session_mgr;
@@ -238,11 +243,17 @@ esp_err_t cockpit_maint_transfer_internal(
 bool cockpit_validate_value_for_desc(
     const esp_cockpit_parameter_descriptor_t *desc,
     const esp_cockpit_value_t *val,
-    size_t max_string_bytes);
+    size_t max_string_bytes,
+    size_t max_raw_bytes);
 const esp_cockpit_cluster_descriptor_t *cockpit_find_cluster(
     const esp_cockpit_app_descriptor_t *app,
-    const char *id,
-    size_t len);
+    const char *endpoint_id,
+    size_t endpoint_id_len,
+    const char *cluster_id,
+    size_t cluster_id_len);
+const char *cockpit_get_effective_endpoint_label(
+    const esp_cockpit_app_descriptor_t *app,
+    const char *endpoint_id);
 const esp_cockpit_attribute_descriptor_t *cockpit_find_attribute(
     const esp_cockpit_cluster_descriptor_t *cluster,
     const char *id,
@@ -255,6 +266,42 @@ const esp_cockpit_method_descriptor_t *cockpit_find_method(
     const esp_cockpit_app_descriptor_t *app,
     const char *name,
     size_t len);
+
+/* Value arena, strict codecs, and JSON conversion helpers (src/core/esp_cockpit_value.c). */
+esp_err_t cockpit_arena_init(esp_cockpit_value_arena_t *arena, size_t capacity);
+void cockpit_arena_deinit(esp_cockpit_value_arena_t *arena);
+void cockpit_arena_reset(esp_cockpit_value_arena_t *arena);
+bool cockpit_is_valid_utf8_no_nul(const char *data, size_t len);
+bool cockpit_parse_int64_str(const char *s, size_t len, int64_t *out);
+void cockpit_format_int64_str(int64_t v, char *buf, size_t cap);
+bool cockpit_parse_uint64_str(const char *s, size_t len, uint64_t *out);
+void cockpit_format_uint64_str(uint64_t v, char *buf, size_t cap);
+bool cockpit_parse_bitmap_hex(const char *s, size_t len, uint64_t *out);
+void cockpit_format_bitmap_hex(uint64_t v, char *buf, size_t cap);
+bool cockpit_base64_decode_strict(
+    const char *src,
+    size_t src_len,
+    uint8_t *dst,
+    size_t dst_cap,
+    size_t *out_len);
+size_t cockpit_base64_encoded_len(size_t raw_len);
+bool cockpit_b64_encode(
+    const uint8_t *src,
+    size_t src_len,
+    char *dst,
+    size_t dst_cap,
+    size_t *out_len);
+bool cockpit_json_to_value(
+    const cockpit_json_scan_ctx_t *scan,
+    const cJSON *node,
+    const esp_cockpit_parameter_descriptor_t *desc,
+    size_t max_string_bytes,
+    size_t max_raw_bytes,
+    esp_cockpit_value_arena_t *arena,
+    esp_cockpit_value_t *out_val);
+cJSON *cockpit_value_to_cjson(
+    const esp_cockpit_value_t *val,
+    const esp_cockpit_parameter_descriptor_t *desc);
 
 /* Internal operation pool lifecycle helpers (src/rpc/esp_cockpit_rpc.c). */
 void cockpit_op_reap_and_check_timeouts(esp_cockpit_handle_t inst, int64_t now_us);

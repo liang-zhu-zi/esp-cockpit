@@ -15,4 +15,5 @@ idf_component_register(
         esp_system
         lwip
         driver
+        mdns
 )

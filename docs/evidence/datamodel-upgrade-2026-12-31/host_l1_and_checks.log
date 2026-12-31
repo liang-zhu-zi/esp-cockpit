@@ -1,0 +1,73 @@
+=== HOST CHECK ===
+[  1%] Generating ECWP v1 host test C array
+[  3%] Built target unity
+[  5%] Built target cockpit_mock_store
+[  6%] Built target cjson
+[ 30%] Built target esp_cockpit_stub
+gen_weak_passwords: OK entries=10000 bytes=80016 collisions=0
+[ 41%] Built target esp_cockpit_stub_fi
+[ 58%] Built target esp_cockpit_stub_trimmed
+[ 75%] Built target esp_cockpit_stub_gnu23
+[ 76%] Building CXX object CMakeFiles/test_api_cpp_gnu26.dir/test_api_cpp.cpp.o
+[ 76%] Generating ECWP v1 host test C array
+[ 78%] Built target test_api_c
+[ 79%] Building CXX object CMakeFiles/test_api_cpp.dir/test_api_cpp.cpp.o
+[ 80%] Built target test_trimmed_c
+[ 81%] Built target test_api_c_gnu23
+gen_weak_passwords: OK entries=10000 bytes=80016 collisions=0
+[ 82%] Built target esp_cockpit_ecwp_host
+[ 85%] Built target test_webui_unit
+[ 86%] Built target test_unit_unity
+[ 88%] Built target test_sub_unit
+[ 89%] Linking CXX executable test_api_cpp_gnu26
+[ 91%] Built target test_transport_unit
+[ 93%] Built target test_pki_kdf_unit
+[ 94%] Built target test_datamodel_unit
+[ 96%] Built target test_rpc_unit
+[ 97%] Built target test_security_unit
+[ 98%] Linking CXX executable test_api_cpp
+[100%] Built target test_core_unit
+[100%] Built target test_api_cpp
+[100%] Built target test_api_cpp_gnu26
+Test project <REPO>/build-host
+      Start  1: api_c_gnu17
+ 1/17 Test  #1: api_c_gnu17 ......................   Passed    0.19 sec
+      Start  2: api_c_gnu23
+ 2/17 Test  #2: api_c_gnu23 ......................   Passed    0.10 sec
+      Start  3: api_cpp_gnu20
+ 3/17 Test  #3: api_cpp_gnu20 ....................   Passed    0.11 sec
+      Start  4: api_cpp_gnu26
+ 4/17 Test  #4: api_cpp_gnu26 ....................   Passed    0.06 sec
+      Start  5: test_unit_unity
+ 5/17 Test  #5: test_unit_unity ..................   Passed    0.07 sec
+      Start  6: test_core_unit
+ 6/17 Test  #6: test_core_unit ...................   Passed    0.06 sec
+      Start  7: test_rpc_unit
+ 7/17 Test  #7: test_rpc_unit ....................   Passed    0.12 sec
+      Start  8: test_datamodel_unit
+ 8/17 Test  #8: test_datamodel_unit ..............   Passed    0.06 sec
+      Start  9: test_webui_unit
+ 9/17 Test  #9: test_webui_unit ..................   Passed    0.13 sec
+      Start 10: test_security_unit
+10/17 Test #10: test_security_unit ...............   Passed    0.08 sec
+      Start 11: test_sub_unit
+11/17 Test #11: test_sub_unit ....................   Passed    0.07 sec
+      Start 12: test_pki_kdf_unit
+12/17 Test #12: test_pki_kdf_unit ................   Passed    0.21 sec
+      Start 13: test_transport_unit
+13/17 Test #13: test_transport_unit ..............   Passed    0.10 sec
+      Start 14: trimmed_config_unity
+14/17 Test #14: trimmed_config_unity .............   Passed    0.09 sec
+      Start 15: webui_embed_cmake
+15/17 Test #15: webui_embed_cmake ................   Passed    0.47 sec
+      Start 16: pack_webui_py
+16/17 Test #16: pack_webui_py ....................   Passed    0.25 sec
+      Start 17: gen_weak_passwords_py
+17/17 Test #17: gen_weak_passwords_py ............   Passed    1.22 sec
+
+100% tests passed, 0 tests failed out of 17
+
+Total Test time (real) =   3.46 sec
+=== PY & TS CHECK ===
+PY_COMPILE_OK
+PLAYWRIGHT_TSC_OK

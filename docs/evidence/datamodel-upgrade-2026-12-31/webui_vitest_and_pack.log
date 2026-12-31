@@ -1,0 +1,63 @@
+> esp-cockpit-webui@1.0.2 typecheck
+> tsc --noEmit
+
+> esp-cockpit-webui@1.0.2 test
+> vitest run
+
+ RUN  v3.2.7 <REPO>/webui
+
+ ❯ src/__tests__/webui.test.ts [queued]
+
+ Test Files 0 passed (1)
+      Tests 0 passed (0)
+   Start at 03:52:22
+   Duration 208ms
+
+ ❯ src/__tests__/webui.test.ts 0/18
+
+ Test Files 0 passed (1)
+      Tests 0 passed (18)
+   Start at 03:52:22
+   Duration 677ms
+ ✓ src/__tests__/webui.test.ts (18 tests) 18ms
+   ✓ validation helpers > computes UTF-8 byte lengths accurately without truncation 1ms
+   ✓ validation helpers > enforces strict int32 integer syntax and bounds 3ms
+   ✓ validation helpers > validates finite numbers and enum membership 0ms
+   ✓ validation helpers > validates cluster schemas and allows void command result null type 0ms
+   ✓ validation helpers > chunks multi-path writes and compares BigInt subscription sequences 0ms
+   ✓ i18n fallback rules > resolves locale tags with zh-CN -> zh and fallback to en 0ms
+   ✓ i18n fallback rules > follows 5-level label, enum, bit, field, endpoint, and cluster fallback priority 1ms
+   ✓ rpc client contracts > enforces minimum auth timeouts for hardware PBKDF2 0ms
+   ✓ rpc client contracts > clears csrfToken and invokes onUnauthorized on HTTP 401 4ms
+   ✓ rpc client contracts > validates password policy boundaries and maintains en/zh dictionary parity 1ms
+   ✓ rpc client contracts > surfaces HTTP 429 status and attaches X-CSRF-Token header 1ms
+   ✓ rpc client contracts > resets hasConnectedOnce on disconnect and skips reconnect on 4401 2ms
+   ✓ subscription snapshot & conflict state helpers > applies subscribe snapshot items without status and resets seq on reconnect 0ms
+   ✓ subscription snapshot & conflict state helpers > clears stale remote values and bgHint on accept and overwrite conflict actions 0ms
+   ✓ 11-type codecs, validation, and slider eligibility > enforces strict RFC 4648 Base64 and Hex round-trips 1ms
+   ✓ 11-type codecs, validation, and slider eligibility > parses int64, uint64, and bitmap using BigInt without 53-bit loss 0ms
+   ✓ 11-type codecs, validation, and slider eligibility > validates all 11 schema types and isolates array<array> and depth > 2 1ms
+   ✓ 11-type codecs, validation, and slider eligibility > checks slider eligibility with step divisibility and BigInt step count 0ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  03:52:22
+   Duration  756ms (transform 383ms, setup 0ms, collect 411ms, tests 18ms, environment 0ms, prepare 96ms)
+
+> esp-cockpit-webui@1.0.2 pack
+> npm run build && python3 ../tools/pack_webui.py --input dist/index.html --output ../assets/webui_default.gz --protocol-major 1 --bundle-version 1
+
+> esp-cockpit-webui@1.0.2 build
+> tsc --noEmit && vite build
+
+vite v6.4.6 building for production...
+transforming (1) src/main.tsxtransforming (16) src/state.ts✓ 18 modules transformed.
+rendering chunks (1)...[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-BpuP63Ue.js
+[plugin vite:singlefile] Inlining: style-DUdEek0C.css
+computing gzip size (0)...computing gzip size (1)...dist/index.html  101.24 kB │ gzip: 32.10 kB
+✓ built in 441ms
+Packed ../assets/webui_default.gz (101235 B raw -> 31858 B gz)
+script-src 'sha256-LWlOONTkLeuHKvVd5ljqTHLnfhCxMj/ij1Td6s0juxY='
+style-src  'sha256-dB9mRuwkMSalvNlNBQWFLrhUNlMkVd5gbXghU2M+EW0='

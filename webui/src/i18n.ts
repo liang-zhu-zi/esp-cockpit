@@ -79,6 +79,22 @@ export const DICTS: Record<Locale, Record<string, string>> = {
     'cluster.omitted': 'Omitted from request',
     'cluster.result': 'Result',
     'cluster.voidResult': 'Completed (no return value)',
+    'value.bytes': 'bytes',
+    'value.hexMode': 'Hex',
+    'value.base64Mode': 'Base64',
+    'value.loadFile': 'Load file',
+    'value.expandAll': 'Show all',
+    'value.collapse': 'Collapse',
+    'value.addItem': 'Add item',
+    'value.removeItem': 'Remove',
+    'value.moveUp': 'Move up',
+    'value.moveDown': 'Move down',
+    'value.emptyList': 'Empty list',
+    'value.noneMask': 'None (0x0)',
+    'value.decrement': 'Decrease',
+    'value.increment': 'Increase',
+    'value.invalidHex': 'Invalid hexadecimal bytes.',
+    'value.invalidBase64': 'Invalid Base64 string.',
     'ops.title': 'Active Operations',
     'ops.queued': 'Queued',
     'ops.running': 'Running',
@@ -195,6 +211,22 @@ export const DICTS: Record<Locale, Record<string, string>> = {
     'cluster.omitted': '请求中省略',
     'cluster.result': '返回结果',
     'cluster.voidResult': '执行完成（无返回值）',
+    'value.bytes': '字节',
+    'value.hexMode': '十六进制',
+    'value.base64Mode': 'Base64',
+    'value.loadFile': '载入文件',
+    'value.expandAll': '展开全部',
+    'value.collapse': '收起',
+    'value.addItem': '新增一项',
+    'value.removeItem': '删除',
+    'value.moveUp': '上移',
+    'value.moveDown': '下移',
+    'value.emptyList': '空列表',
+    'value.noneMask': '无 (0x0)',
+    'value.decrement': '减少',
+    'value.increment': '增加',
+    'value.invalidHex': '无效的十六进制字节序列。',
+    'value.invalidBase64': '无效的 Base64 字符串。',
     'ops.title': '异步任务',
     'ops.queued': '排队中',
     'ops.running': '执行中',
@@ -253,45 +285,122 @@ export function translate(locale: Locale, key: string): string {
   return DICTS[locale][key] ?? DICTS.en[key] ?? key;
 }
 
-/**
- * Resolve schema label using the 4-level fallback priority defined in docs/04-spec-webui.md 6.1:
- * (1) schema.<clusterId>.<id>.label -> (2) raw label as dictionary key -> (3) raw label -> (4) id.
- */
-export function resolveSchemaLabel(
+function lookup5(
   locale: Locale,
-  clusterId: string,
-  id: string,
-  rawLabel?: string,
+  epKey: string,
+  clKey: string,
+  rawLabel: string | undefined,
+  fallback: string,
 ): string {
   const dict = DICTS[locale];
   const enDict = DICTS.en;
-  const stdKey = `schema.${clusterId}.${id}.label`;
-  if (dict[stdKey]) return dict[stdKey];
-  if (enDict[stdKey]) return enDict[stdKey];
+  if (dict[epKey]) return dict[epKey];
+  if (enDict[epKey]) return enDict[epKey];
+  if (dict[clKey]) return dict[clKey];
+  if (enDict[clKey]) return enDict[clKey];
   if (rawLabel) {
     if (dict[rawLabel]) return dict[rawLabel];
     if (enDict[rawLabel]) return enDict[rawLabel];
     return rawLabel;
   }
-  return id;
+  return fallback;
+}
+
+/**
+ * Resolve schema label using the 5-level fallback priority defined in docs/04-spec-webui.md 6.1:
+ * (1) schema.<ep>.<cl>.<id>.label -> (2) schema.<cl>.<id>.label -> (3) rawLabel dict key -> (4) rawLabel -> (5) id.
+ */
+export function resolveSchemaLabel(
+  locale: Locale,
+  endpointId: string,
+  clusterId: string,
+  id: string,
+  rawLabel?: string,
+): string {
+  return lookup5(
+    locale,
+    `schema.${endpointId}.${clusterId}.${id}.label`,
+    `schema.${clusterId}.${id}.label`,
+    rawLabel,
+    id,
+  );
 }
 
 export function resolveEnumLabel(
   locale: Locale,
+  endpointId: string,
   clusterId: string,
   id: string,
   enumValue: string,
   rawEnumLabel?: string,
 ): string {
+  return lookup5(
+    locale,
+    `schema.${endpointId}.${clusterId}.${id}.enum.${enumValue}`,
+    `schema.${clusterId}.${id}.enum.${enumValue}`,
+    rawEnumLabel,
+    enumValue,
+  );
+}
+
+export function resolveBitLabel(
+  locale: Locale,
+  endpointId: string,
+  clusterId: string,
+  id: string,
+  bitId: string,
+  rawBitLabel?: string,
+): string {
+  return lookup5(
+    locale,
+    `schema.${endpointId}.${clusterId}.${id}.bit.${bitId}`,
+    `schema.${clusterId}.${id}.bit.${bitId}`,
+    rawBitLabel,
+    bitId,
+  );
+}
+
+export function resolveFieldLabel(
+  locale: Locale,
+  endpointId: string,
+  clusterId: string,
+  id: string,
+  fieldId: string,
+  rawFieldLabel?: string,
+): string {
+  return lookup5(
+    locale,
+    `schema.${endpointId}.${clusterId}.${id}.field.${fieldId}`,
+    `schema.${clusterId}.${id}.field.${fieldId}`,
+    rawFieldLabel,
+    fieldId,
+  );
+}
+
+export function resolveEndpointLabel(
+  locale: Locale,
+  endpointId: string,
+  rawLabel?: string,
+): string {
   const dict = DICTS[locale];
   const enDict = DICTS.en;
-  const stdKey = `schema.${clusterId}.${id}.enum.${enumValue}`;
-  if (dict[stdKey]) return dict[stdKey];
-  if (enDict[stdKey]) return enDict[stdKey];
-  if (rawEnumLabel) {
-    if (dict[rawEnumLabel]) return dict[rawEnumLabel];
-    if (enDict[rawEnumLabel]) return enDict[rawEnumLabel];
-    return rawEnumLabel;
-  }
-  return enumValue;
+  const key = `endpoint.${endpointId}.label`;
+  if (dict[key]) return dict[key];
+  if (enDict[key]) return enDict[key];
+  return rawLabel || endpointId;
+}
+
+export function resolveClusterLabel(
+  locale: Locale,
+  endpointId: string,
+  clusterId: string,
+  rawLabel?: string,
+): string {
+  return lookup5(
+    locale,
+    `cluster.${endpointId}.${clusterId}.label`,
+    `cluster.${clusterId}.label`,
+    rawLabel,
+    clusterId,
+  );
 }

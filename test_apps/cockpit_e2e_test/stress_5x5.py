@@ -34,10 +34,10 @@ FATAL_PATTERNS = [
 
 READ_4_ATTRS_PARAMS = {
     "items": [
-        {"path": {"clusterId": "0/demo", "attributeId": "enabled"}},
-        {"path": {"clusterId": "0/demo", "attributeId": "setpoint"}},
-        {"path": {"clusterId": "0/demo", "attributeId": "temp_c"}},
-        {"path": {"clusterId": "0/demo", "attributeId": "mode"}},
+        {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "enabled"}},
+        {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}},
+        {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "temp_c"}},
+        {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "mode"}},
     ]
 }
 
@@ -374,8 +374,8 @@ class StressWsClient:
             "method": "esp_cockpit.subscribe",
             "params": {
                 "items": [
-                    {"path": {"clusterId": "0/demo", "attributeId": "setpoint"}},
-                    {"path": {"clusterId": "0/demo", "attributeId": "temp_c"}},
+                    {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "setpoint"}},
+                    {"path": {"endpointId": "0", "clusterId": "demo", "attributeId": "temp_c"}},
                 ]
             },
         }))
@@ -559,7 +559,7 @@ def run_test_c_sustained(
                         if len(ws_frame_sizes) < 200:
                             ws_frame_sizes.append(len(data))
                     for u in msg.get("params", {}).get("updates", []):
-                        key = f"{u['path']['clusterId']}/{u['path']['attributeId']}"
+                        key = f"{u['path']['endpointId']}/{u['path']['clusterId']}/{u['path']['attributeId']}"
                         seq = int(u["sequence"])
                         prev = last_seq.get(key)
                         if prev is not None and seq <= prev:

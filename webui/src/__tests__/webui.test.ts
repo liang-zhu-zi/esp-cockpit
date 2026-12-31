@@ -1,5 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { detectLocale, DICTS, resolveEnumLabel, resolveSchemaLabel } from '../i18n';
+import {
+  base64ToBytes,
+  bytesToBase64,
+  bytesToHex,
+  formatBitmapHex,
+  formatNumberWithPrecision,
+  hexToBytes,
+  parseBitmapHex,
+  parseInt64Decimal,
+  parseUint64Decimal,
+} from '../codec';
+import {
+  canUseBigIntSlider,
+  canUseIntSlider,
+  canUseNumberSlider,
+} from '../components/ValueControl';
+import {
+  detectLocale,
+  DICTS,
+  resolveBitLabel,
+  resolveClusterLabel,
+  resolveEndpointLabel,
+  resolveEnumLabel,
+  resolveFieldLabel,
+  resolveSchemaLabel,
+} from '../i18n';
 import {
   AUTH_LOGIN_TIMEOUT_MS,
   AUTH_PW_CHANGE_TIMEOUT_MS,
@@ -8,7 +33,7 @@ import {
   RpcClientError,
   WsClient,
 } from '../rpc';
-import type { AttributeSchema, SchemaItem } from '../types';
+import type { AttributeSchema, JsonValue, SchemaItem } from '../types';
 import {
   applyAcceptDeviceValue,
   applyPrepareOverwrite,
@@ -95,11 +120,15 @@ describe('i18n fallback rules', () => {
     expect(detectLocale(['fr-FR'])).toBe('en');
   });
 
-  it('follows label and enum fallback priority', () => {
-    expect(resolveSchemaLabel('en', '0/demo', 'setpoint', 'Setpoint')).toBe('Setpoint');
-    expect(resolveSchemaLabel('en', '0/demo', 'setpoint')).toBe('setpoint');
-    expect(resolveEnumLabel('en', '0/demo', 'mode', 'auto', 'Automatic')).toBe('Automatic');
-    expect(resolveEnumLabel('en', '0/demo', 'mode', 'auto')).toBe('auto');
+  it('follows 5-level label, enum, bit, field, endpoint, and cluster fallback priority', () => {
+    expect(resolveSchemaLabel('en', 'zone1', 'demo', 'setpoint', 'Setpoint')).toBe('Setpoint');
+    expect(resolveSchemaLabel('en', 'zone1', 'demo', 'setpoint')).toBe('setpoint');
+    expect(resolveEnumLabel('en', 'zone1', 'demo', 'mode', 'auto', 'Automatic')).toBe('Automatic');
+    expect(resolveEnumLabel('en', 'zone1', 'demo', 'mode', 'auto')).toBe('auto');
+    expect(resolveBitLabel('en', 'zone1', 'demo', 'faults', 'ovt', 'Over Temp')).toBe('Over Temp');
+    expect(resolveFieldLabel('en', 'zone1', 'demo', 'pid', 'kp', 'Kp')).toBe('Kp');
+    expect(resolveEndpointLabel('en', 'zone1', 'Zone 1')).toBe('Zone 1');
+    expect(resolveClusterLabel('en', 'zone1', 'demo', 'Demo')).toBe('Demo');
   });
 });
 
@@ -223,7 +252,7 @@ describe('subscription snapshot & conflict state helpers', () => {
     nullable: false,
     access: ['read', 'write'],
   };
-  const toDraft = (v: string | number | boolean | null) => (v === null ? null : String(v));
+  const toDraft = (v: JsonValue) => (v === null ? null : String(v));
   const initialDraft = () => '';
 
   it('applies subscribe snapshot items without status and resets seq on reconnect', () => {
@@ -241,7 +270,7 @@ describe('subscription snapshot & conflict state helpers', () => {
     const next = applySubscribeSnapshotItem(
       prev,
       {
-        path: { clusterId: '0/env', attributeId: 'temp' },
+        path: { endpointId: '0', clusterId: 'env', attributeId: 'temp' },
         value: 24,
         version: 'v2',
         sequence: '0',
@@ -256,7 +285,7 @@ describe('subscription snapshot & conflict state helpers', () => {
 
     const skipped = applySubscribeSnapshotItem(
       next,
-      { path: { clusterId: '0/env', attributeId: 'temp' }, status: 'error', value: 99 },
+      { path: { endpointId: '0', clusterId: 'env', attributeId: 'temp' }, status: 'error', value: 99 },
       attr,
       toDraft,
     );
@@ -293,5 +322,117 @@ describe('subscription snapshot & conflict state helpers', () => {
     expect(overwritten.latestRemoteValue).toBeUndefined();
     expect(overwritten.latestRemoteVersion).toBeUndefined();
     expect(overwritten.conflict).toBeNull();
+  });
+});
+
+describe('11-type codecs, validation, and slider eligibility', () => {
+  it('enforces strict RFC 4648 Base64 and Hex round-trips', () => {
+    const bytes = new Uint8Array([0x01, 0x02, 0x03, 0xfe, 0xff]);
+    expect(bytesToBase64(bytes)).toBe('AQID/v8=');
+    expect(base64ToBytes('AQID/v8=')).toEqual(bytes);
+    expect(base64ToBytes('AB==')).toBeNull();
+    expect(base64ToBytes('AQI D')).toBeNull();
+    expect(bytesToHex(bytes)).toBe('01 02 03 FE FF');
+    expect(hexToBytes('01 02:03-fe ff')).toEqual(bytes);
+    expect(hexToBytes('01A')).toBeNull();
+  });
+
+  it('parses int64, uint64, and bitmap using BigInt without 53-bit loss', () => {
+    expect(parseInt64Decimal('-9223372036854775808')).toBe(-9223372036854775808n);
+    expect(parseInt64Decimal('-0')).toBeNull();
+    expect(parseUint64Decimal('18446744073709551615')).toBe(18446744073709551615n);
+    expect(parseUint64Decimal('18446744073709551616')).toBeNull();
+    expect(parseBitmapHex('0x0A')).toBe(10n);
+    expect(formatBitmapHex(10n)).toBe('0xa');
+    expect(formatNumberWithPrecision(1.005, 2)).toBe('1.01');
+  });
+
+  it('validates all 11 schema types and isolates array<array> and depth > 2', () => {
+    const valid: SchemaItem[] = [
+      { kind: 'attribute', id: 'pwm', type: 'integer', nullable: false, access: ['read', 'write'], minimum: 0, maximum: 10000, step: 100 },
+      { kind: 'attribute', id: 'temp', type: 'number', nullable: false, access: ['read', 'write'], minimum: -40, maximum: 85, step: 0.5, precision: 1 },
+      { kind: 'attribute', id: 'e64', type: 'int64', nullable: false, access: ['read'], minimum: '-1000', maximum: '1000', step: '10' },
+      { kind: 'attribute', id: 'u64', type: 'uint64', nullable: false, access: ['read'], minimum: '0', maximum: '18446744073709551600', step: '10' },
+      {
+        kind: 'attribute',
+        id: 'faults',
+        type: 'bitmap',
+        nullable: false,
+        access: ['read', 'write'],
+        bitWidth: 8,
+        validMask: '0x5',
+        bits: [
+          { bit: 0, id: 'a' },
+          { bit: 2, id: 'b' },
+        ],
+      },
+      { kind: 'attribute', id: 'raw', type: 'raw', nullable: false, access: ['read', 'write'], maxBytes: 32 },
+      {
+        kind: 'attribute',
+        id: 'pid',
+        type: 'struct',
+        nullable: false,
+        access: ['read', 'write'],
+        fields: [
+          { id: 'kp', required: true, type: 'integer', nullable: false, minimum: 0, maximum: 100 },
+        ],
+      },
+      {
+        kind: 'attribute',
+        id: 'rules',
+        type: 'array',
+        nullable: false,
+        access: ['read', 'write'],
+        minItems: 0,
+        maxItems: 4,
+        element: {
+          type: 'struct',
+          nullable: false,
+          fields: [{ id: 'en', required: true, type: 'boolean', nullable: false }],
+        },
+      },
+    ];
+    expect(isClusterSchemaValid(valid)).toBe(true);
+
+    const arrOfArr: SchemaItem[] = [
+      {
+        kind: 'attribute',
+        id: 'bad',
+        type: 'array',
+        nullable: false,
+        access: ['read'],
+        maxItems: 2,
+        element: { type: 'array', nullable: false, maxItems: 2, element: { type: 'boolean', nullable: false } },
+      },
+    ];
+    expect(isClusterSchemaValid(arrOfArr)).toBe(false);
+
+    expect(
+      validateRawInput(valid[4] as AttributeSchema, '0x2', 64, 32).ok,
+    ).toBe(false);
+    expect(
+      validateRawInput(valid[4] as AttributeSchema, '0x5', 64, 32),
+    ).toEqual({ ok: true, value: '0x5' });
+    expect(
+      validateRawInput(valid[6] as AttributeSchema, { kp: 50 }, 64, 32),
+    ).toEqual({ ok: true, value: { kp: 50 } });
+    expect(
+      validateRawInput(valid[7] as AttributeSchema, [{ en: true }], 64, 32),
+    ).toEqual({ ok: true, value: [{ en: true }] });
+  });
+
+  it('checks slider eligibility with step divisibility and BigInt step count', () => {
+    expect(canUseIntSlider({ type: 'integer', nullable: false, minimum: 0, maximum: 10000, step: 100 })).toBe(true);
+    expect(canUseIntSlider({ type: 'integer', nullable: false, minimum: 0, maximum: 100, step: 30 })).toBe(false);
+    expect(canUseNumberSlider({ type: 'number', nullable: false, minimum: 16, maximum: 30, step: 0.5 })).toBe(true);
+    expect(
+      canUseBigIntSlider({
+        type: 'uint64',
+        nullable: false,
+        minimum: '900719925474099300',
+        maximum: '900719925474100300',
+        step: '10',
+      }),
+    ).toBe(true);
   });
 });

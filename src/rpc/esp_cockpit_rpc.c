@@ -12,15 +12,11 @@ static bool op_handle_valid(esp_cockpit_operation_handle_t op)
 
 static void op_clear_payload(cockpit_op_slot_t *slot)
 {
-    cockpit_free(slot->result_str);
-    slot->result_str = NULL;
-    slot->result_len = 0u;
+    cockpit_free(slot->result_json);
+    slot->result_json = NULL;
+    slot->result_json_len = 0u;
     cockpit_free(slot->error_msg);
     slot->error_msg = NULL;
-    slot->result_type = ESP_COCKPIT_VALUE_NULL;
-    slot->result_bool = false;
-    slot->result_i32 = 0;
-    slot->result_double = 0.0;
     slot->error_code = 0;
     slot->has_progress = false;
     slot->completed = 0u;
@@ -285,39 +281,45 @@ esp_err_t esp_cockpit_operation_complete(
         !cockpit_validate_value_for_desc(
             slot->expected_result_desc,
             val,
-            operation.instance->cfg.limits.max_string_bytes)) {
+            operation.instance->cfg.limits.max_string_bytes,
+            operation.instance->cfg.limits.max_raw_bytes)) {
         cockpit_mutex_unlock(&operation.instance->op_lock);
         return ESP_ERR_INVALID_ARG;
     }
 
-    char *str_copy = NULL;
-    if (val->type == ESP_COCKPIT_VALUE_STRING) {
-        const size_t slen = val->as.string.length;
-        str_copy = (char *)cockpit_alloc_psram_preferred(slen + 1u);
-        if (str_copy == NULL) {
-            cockpit_mutex_unlock(&operation.instance->op_lock);
-            return ESP_ERR_NO_MEM;
-        }
-        if (slen > 0u) {
-            memcpy(str_copy, val->as.string.data, slen);
-        }
-        str_copy[slen] = '\0';
+    cJSON *cj = cockpit_value_to_cjson(val, slot->expected_result_desc);
+    if (cj == NULL) {
+        cockpit_mutex_unlock(&operation.instance->op_lock);
+        return ESP_ERR_NO_MEM;
     }
+    const size_t max_resp = operation.instance->cfg.limits.max_response_bytes;
+    char *tmp = (char *)cockpit_alloc_psram_preferred(max_resp + 1u);
+    if (tmp == NULL) {
+        cJSON_Delete(cj);
+        cockpit_mutex_unlock(&operation.instance->op_lock);
+        return ESP_ERR_NO_MEM;
+    }
+    const bool printed = cJSON_PrintPreallocated(cj, tmp, (int)(max_resp + 1u), 0);
+    cJSON_Delete(cj);
+    if (!printed) {
+        cockpit_free(tmp);
+        cockpit_mutex_unlock(&operation.instance->op_lock);
+        return ESP_ERR_NO_MEM;
+    }
+    const size_t jlen = strlen(tmp);
+    char *json_copy = (char *)cockpit_alloc_psram_preferred(jlen + 1u);
+    if (json_copy == NULL) {
+        cockpit_free(tmp);
+        cockpit_mutex_unlock(&operation.instance->op_lock);
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(json_copy, tmp, jlen + 1u);
+    cockpit_free(tmp);
 
     slot->state = COCKPIT_OP_SUCCEEDED;
     slot->updated_us = cockpit_time_us();
-    slot->result_type = val->type;
-    switch (val->type) {
-    case ESP_COCKPIT_VALUE_BOOL:   slot->result_bool = val->as.boolean; break;
-    case ESP_COCKPIT_VALUE_INT32:  slot->result_i32 = val->as.int32; break;
-    case ESP_COCKPIT_VALUE_DOUBLE: slot->result_double = val->as.number; break;
-    case ESP_COCKPIT_VALUE_STRING:
-        slot->result_str = str_copy;
-        slot->result_len = val->as.string.length;
-        break;
-    default:
-        break;
-    }
+    slot->result_json = json_copy;
+    slot->result_json_len = jlen;
     cockpit_mutex_unlock(&operation.instance->op_lock);
     return ESP_OK;
 }

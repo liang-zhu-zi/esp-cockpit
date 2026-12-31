@@ -1,46 +1,54 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
-  resolveEnumLabel,
+  resolveClusterLabel,
   resolveSchemaLabel,
   translate,
   type Locale,
 } from '../i18n';
 import { RpcClient, RpcClientError, WsClient } from '../rpc';
-import type {
-  AttributeSchema,
-  ClusterSummary,
-  CommandSchema,
-  InvokeResult,
-  JsonPrimitive,
-  LimitsConfig,
-  ParamConstraints,
-  ReadResult,
-  SchemaItem,
-  SchemaPageResult,
-  SubscribeResult,
-  SubscriptionReportParams,
-  WriteItemRequest,
-  WriteResult,
-} from '../types';
-import {
-  chunkItems,
-  isClusterSchemaValid,
-  isNewerSequence,
-  utf8ByteLength,
-  validateRawInput,
-} from '../validation';
 import {
   applyAcceptDeviceValue,
   applyPrepareOverwrite,
   applySubscribeSnapshotItem,
   type AttrRuntimeState as AttrState,
 } from '../state';
+import {
+  clusterKey,
+  type AttributeSchema,
+  type ClusterSummary,
+  type CommandSchema,
+  type InvokeResult,
+  type JsonValue,
+  type LimitsConfig,
+  type ParamConstraints,
+  type ReadResult,
+  type SchemaItem,
+  type SchemaPageResult,
+  type SubscribeResult,
+  type SubscriptionReportParams,
+  type WriteItemRequest,
+  type WriteResult,
+} from '../types';
+import {
+  chunkItems,
+  isClusterSchemaValid,
+  isNewerSequence,
+  validateRawInput,
+} from '../validation';
 import type { TrackedOperation } from './OperationBar';
+import {
+  EditableValueControl,
+  formatReadOnlyValue,
+  initialValueForSchema,
+  ReadOnlyValueView,
+  usesGroupLabel,
+} from './ValueControl';
 
 interface CommandDraftState {
   included: Record<string, boolean>;
-  values: Record<string, string | boolean | null>;
+  values: Record<string, JsonValue>;
   busy: boolean;
+  operationId: string | null;
   resultText: string | null;
   errorText: string | null;
   canRetry: boolean;
@@ -54,6 +62,7 @@ interface ClusterViewProps {
   wsReconnectTick: number;
   cluster: ClusterSummary;
   limits: LimitsConfig;
+  operations: TrackedOperation[];
   readOnlyDiag: boolean;
   onCapabilitiesRefresh: () => Promise<void>;
   onOperationAccepted: (op: TrackedOperation) => void;
@@ -65,32 +74,11 @@ interface ClusterViewProps {
 
 const PERSISTENCE_STATES = new Set(['Applied', 'Pending', 'Persisted', 'Failed']);
 
-function primitiveToDraft(val: JsonPrimitive, schema: ParamConstraints): string | boolean | null {
+function toDraft(val: JsonValue, schema: ParamConstraints): JsonValue {
   if (val === null) return null;
   if (schema.type === 'boolean') return Boolean(val);
-  return String(val);
-}
-
-function initialDraftForAttr(a: AttributeSchema): string | boolean | null {
-  if (a.type === 'boolean') return false;
-  if (a.type === 'enum' && a.enumValues && a.enumValues.length > 0) return a.enumValues[0];
-  return '';
-}
-
-function canUseSlider(c: ParamConstraints): boolean {
-  return (
-    c.type === 'integer' &&
-    c.minimum !== undefined &&
-    c.maximum !== undefined &&
-    c.maximum >= c.minimum &&
-    c.maximum - c.minimum <= 1000
-  );
-}
-
-function formatVal(val: JsonPrimitive | undefined): string {
-  if (val === undefined) return '';
-  if (val === null) return 'null';
-  return String(val);
+  if (schema.type === 'integer' || schema.type === 'number') return String(val);
+  return val;
 }
 
 export function ClusterView({
@@ -101,12 +89,14 @@ export function ClusterView({
   wsReconnectTick,
   cluster,
   limits,
+  operations,
   readOnlyDiag,
   onCapabilitiesRefresh,
   onOperationAccepted,
   onBindWsEvents,
 }: ClusterViewProps) {
   const t = (k: string) => translate(locale, k);
+  const fullKey = clusterKey(cluster.endpointId, cluster.clusterId);
   const [loading, setLoading] = useState(true);
   const [isolated, setIsolated] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -151,7 +141,11 @@ export function ClusterView({
       if (loadGenRef.current !== expectedGen || !ws.isOpen()) return;
       const res = await ws.call<SubscribeResult>('esp_cockpit.subscribe', {
         items: batch.map((a) => ({
-          path: { clusterId: cluster.id, attributeId: a.id },
+          path: {
+            endpointId: cluster.endpointId,
+            clusterId: cluster.clusterId,
+            attributeId: a.id,
+          },
         })),
       });
       if (loadGenRef.current !== expectedGen) {
@@ -170,7 +164,7 @@ export function ClusterView({
           const cur = next[aid];
           const ad = batch.find((a) => a.id === aid);
           if (!cur || !ad) continue;
-          next[aid] = applySubscribeSnapshotItem(cur, it, ad, primitiveToDraft);
+          next[aid] = applySubscribeSnapshotItem(cur, it, ad, toDraft);
         }
         return next;
       });
@@ -206,7 +200,8 @@ export function ClusterView({
         let cursor: string | null = null;
         do {
           const params: Record<string, unknown> = {
-            clusterId: cluster.id,
+            endpointId: cluster.endpointId,
+            clusterId: cluster.clusterId,
             limit: Math.max(1, limits.maxSchemaPageItems),
           };
           if (cursor !== null) {
@@ -258,7 +253,7 @@ export function ClusterView({
         deviceVersion: '',
         hasDeviceValue: false,
         lastSeq: null,
-        draft: initialDraftForAttr(a),
+        draft: initialValueForSchema(a),
         isDirty: false,
         bgHint: undefined,
         latestRemoteValue: undefined,
@@ -268,13 +263,16 @@ export function ClusterView({
       };
     }
 
-    // Fetch baseline values (readable) and version tokens (write-only) once on cluster load.
     const batches = chunkItems(aSchemas, limits.maxMultiPathItems);
     for (const batch of batches) {
       try {
         const rd = await rpc.call<ReadResult>('esp_cockpit.read', {
           items: batch.map((a) => ({
-            path: { clusterId: cluster.id, attributeId: a.id },
+            path: {
+              endpointId: cluster.endpointId,
+              clusterId: cluster.clusterId,
+              attributeId: a.id,
+            },
           })),
         });
         if (loadGenRef.current !== myGen) return;
@@ -288,12 +286,11 @@ export function ClusterView({
           if (readable && it.value !== undefined) {
             initAttrs[aid].deviceValue = it.value;
             initAttrs[aid].hasDeviceValue = true;
-            initAttrs[aid].draft = primitiveToDraft(it.value, ad);
+            initAttrs[aid].draft = toDraft(it.value, ad);
           }
         }
       } catch {
         if (loadGenRef.current !== myGen) return;
-        // Leave baseline blank if initial read fails; save/refresh surfaces errors.
       }
     }
     setAttrs(initAttrs);
@@ -301,21 +298,17 @@ export function ClusterView({
     const initCmds: Record<string, CommandDraftState> = {};
     for (const cmd of cSchemas) {
       const included: Record<string, boolean> = {};
-      const values: Record<string, string | boolean | null> = {};
+      const values: Record<string, JsonValue> = {};
       for (const arg of cmd.arguments) {
         const aid = arg.id ?? '';
         included[aid] = Boolean(arg.required);
-        values[aid] =
-          arg.type === 'boolean'
-            ? false
-            : arg.type === 'enum' && arg.enumValues && arg.enumValues.length > 0
-              ? arg.enumValues[0]
-              : '';
+        values[aid] = initialValueForSchema(arg);
       }
       initCmds[cmd.id] = {
         included,
         values,
         busy: false,
+        operationId: null,
         resultText: null,
         errorText: null,
         canRetry: false,
@@ -331,9 +324,8 @@ export function ClusterView({
       loadGenRef.current++;
       void unsubscribeCurrent();
     };
-  }, [cluster.id]);
+  }, [fullKey]);
 
-  // Single subscription owner: subscribe once after load completes and re-subscribe only on new reconnect ticks.
   useEffect(() => {
     const needsReconnect = wsReconnectTick !== lastHandledReconnectTickRef.current;
     if (
@@ -358,7 +350,9 @@ export function ClusterView({
         let changed = false;
         const next = { ...prev };
         for (const u of params.updates) {
-          if (u.path.clusterId !== cluster.id) continue;
+          if (u.path.endpointId !== cluster.endpointId || u.path.clusterId !== cluster.clusterId) {
+            continue;
+          }
           const aid = u.path.attributeId;
           const cur = next[aid];
           const ad = schemaRef.current.find((a) => a.id === aid);
@@ -367,12 +361,11 @@ export function ClusterView({
           changed = true;
           next[aid] = {
             ...cur,
-            // Preserve draft baseline version/value so background updates never bypass -32003 checks.
             deviceValue: cur.isDirty ? cur.deviceValue : u.value,
             deviceVersion: cur.isDirty ? cur.deviceVersion : u.version,
             hasDeviceValue: true,
             lastSeq: u.sequence,
-            draft: cur.isDirty ? cur.draft : primitiveToDraft(u.value, ad),
+            draft: cur.isDirty ? cur.draft : toDraft(u.value, ad),
             bgHint: cur.isDirty ? u.value : undefined,
             latestRemoteValue: cur.isDirty ? u.value : undefined,
             latestRemoteVersion: cur.isDirty ? u.version : undefined,
@@ -388,9 +381,9 @@ export function ClusterView({
     };
     onBindWsEvents(onReport, onTerminated);
     return () => onBindWsEvents(null, null);
-  }, [cluster.id, onBindWsEvents]);
+  }, [cluster.endpointId, cluster.clusterId, onBindWsEvents]);
 
-  const updateDraft = (attrId: string, draft: string | boolean | null) => {
+  const updateDraft = (attrId: string, draft: JsonValue) => {
     setAttrs((prev) => {
       const cur = prev[attrId];
       if (!cur) return prev;
@@ -412,19 +405,19 @@ export function ClusterView({
     if (dirtyAttrs.length === 0 || readOnlyDiag) return;
     setSaveNotice(null);
 
-    const validated: { attr: AttributeSchema; value: JsonPrimitive; version: string }[] = [];
+    const validated: { attr: AttributeSchema; value: JsonValue; version: string }[] = [];
     let hasLocalErr = false;
     const errPatch: Record<string, string | null> = {};
 
     for (const a of dirtyAttrs) {
       const st = attrs[a.id];
-      const out = validateRawInput(a, st.draft, limits.maxStringBytes);
+      const out = validateRawInput(a, st.draft, limits.maxStringBytes, limits.maxRawBytes);
       if (!out.ok) {
         hasLocalErr = true;
         errPatch[a.id] = out.error ?? 'Invalid value';
       } else {
         errPatch[a.id] = null;
-        validated.push({ attr: a, value: out.value as JsonPrimitive, version: st.deviceVersion });
+        validated.push({ attr: a, value: out.value as JsonValue, version: st.deviceVersion });
       }
     }
 
@@ -448,13 +441,17 @@ export function ClusterView({
     const batches = chunkItems(validated, limits.maxMultiPathItems);
     for (const batch of batches) {
       const reqItems: WriteItemRequest[] = batch.map((b) => ({
-        path: { clusterId: cluster.id, attributeId: b.attr.id },
+        path: {
+          endpointId: cluster.endpointId,
+          clusterId: cluster.clusterId,
+          attributeId: b.attr.id,
+        },
         value: b.value,
         expectedVersion: b.version,
       }));
       try {
         const res = await rpc.call<WriteResult>('esp_cockpit.write', { items: reqItems });
-        const okUpdates: { entry: { attr: AttributeSchema; value: JsonPrimitive }; version?: string }[] = [];
+        const okUpdates: { entry: { attr: AttributeSchema; value: JsonValue }; version?: string }[] = [];
         const errUpdates: { aid: string; message: string }[] = [];
         for (const it of res.items) {
           const aid = it.path.attributeId;
@@ -488,7 +485,7 @@ export function ClusterView({
               latestRemoteVersion: undefined,
               fieldError: null,
               conflict: null,
-              draft: upd.entry.attr.access.includes('read') ? cur.draft : initialDraftForAttr(upd.entry.attr),
+              draft: upd.entry.attr.access.includes('read') ? cur.draft : initialValueForSchema(upd.entry.attr),
             };
           }
           for (const eu of errUpdates) {
@@ -518,14 +515,17 @@ export function ClusterView({
       }
     }
 
-    // Fetch latest versions/values for any -32003 conflicts in bounded batches.
     if (conflictIds.length > 0) {
       const readBatches = chunkItems(conflictIds, limits.maxMultiPathItems);
       for (const rBatch of readBatches) {
         try {
           const rd = await rpc.call<ReadResult>('esp_cockpit.read', {
             items: rBatch.map((a) => ({
-              path: { clusterId: cluster.id, attributeId: a.id },
+              path: {
+                endpointId: cluster.endpointId,
+                clusterId: cluster.clusterId,
+                attributeId: a.id,
+              },
             })),
           });
           setAttrs((prev) => {
@@ -581,7 +581,7 @@ export function ClusterView({
           ...cur,
           deviceValue: a.access.includes('read') ? nextVal : cur.deviceValue,
           deviceVersion: nextVer,
-          draft: a.access.includes('read') ? primitiveToDraft(nextVal, a) : initialDraftForAttr(a),
+          draft: a.access.includes('read') ? toDraft(nextVal, a) : initialValueForSchema(a),
           isDirty: false,
           bgHint: undefined,
           latestRemoteValue: undefined,
@@ -600,7 +600,7 @@ export function ClusterView({
       if (!cur || !cur.conflict) return prev;
       return {
         ...prev,
-        [a.id]: applyAcceptDeviceValue(cur, a, primitiveToDraft, initialDraftForAttr),
+        [a.id]: applyAcceptDeviceValue(cur, a, toDraft, initialValueForSchema),
       };
     });
   };
@@ -612,7 +612,15 @@ export function ClusterView({
     if (cur.conflict.isWriteOnly) {
       try {
         const rd = await rpc.call<ReadResult>('esp_cockpit.read', {
-          items: [{ path: { clusterId: cluster.id, attributeId: a.id } }],
+          items: [
+            {
+              path: {
+                endpointId: cluster.endpointId,
+                clusterId: cluster.clusterId,
+                attributeId: a.id,
+              },
+            },
+          ],
         });
         const it = rd.items[0];
         if (it?.status === 'ok' && it.version) {
@@ -641,10 +649,9 @@ export function ClusterView({
     for (const arg of cmd.arguments) {
       const aid = arg.id ?? '';
       if (!arg.required && !st.included[aid]) {
-        // Omit disabled optional parameter rather than sending null.
         continue;
       }
-      const out = validateRawInput(arg, st.values[aid], limits.maxStringBytes);
+      const out = validateRawInput(arg, st.values[aid], limits.maxStringBytes, limits.maxRawBytes);
       if (!out.ok) {
         setCmdDrafts((prev) => ({
           ...prev,
@@ -657,14 +664,22 @@ export function ClusterView({
 
     setCmdDrafts((prev) => ({
       ...prev,
-      [cmd.id]: { ...prev[cmd.id], busy: true, resultText: null, errorText: null, canRetry: false },
+      [cmd.id]: {
+        ...prev[cmd.id],
+        busy: true,
+        operationId: null,
+        resultText: null,
+        errorText: null,
+        canRetry: false,
+      },
     }));
 
     try {
       const res =
         cmd.kind === 'command'
           ? await rpc.call<InvokeResult>('esp_cockpit.invoke', {
-              clusterId: cluster.id,
+              endpointId: cluster.endpointId,
+              clusterId: cluster.clusterId,
               commandId: cmd.id,
               arguments: argsObj,
             })
@@ -673,13 +688,18 @@ export function ClusterView({
       if (res.status === 'accepted') {
         onOperationAccepted({
           operationId: res.operationId,
-          label: resolveSchemaLabel(locale, cluster.id, cmd.id),
+          label: resolveSchemaLabel(locale, cluster.endpointId, cluster.clusterId, cmd.id),
           state: 'queued',
           progress: null,
         });
         setCmdDrafts((prev) => ({
           ...prev,
-          [cmd.id]: { ...prev[cmd.id], busy: false, resultText: `#${res.operationId}` },
+          [cmd.id]: {
+            ...prev[cmd.id],
+            busy: false,
+            operationId: res.operationId,
+            resultText: null,
+          },
         }));
       } else {
         setCmdDrafts((prev) => ({
@@ -687,7 +707,10 @@ export function ClusterView({
           [cmd.id]: {
             ...prev[cmd.id],
             busy: false,
-            resultText: res.result === null ? t('cluster.voidResult') : String(res.result),
+            resultText:
+              res.result === null
+                ? t('cluster.voidResult')
+                : formatReadOnlyValue(locale, cluster.endpointId, cluster.clusterId, cmd.id, cmd.result, res.result),
           },
         }));
       }
@@ -719,7 +742,7 @@ export function ClusterView({
     return (
       <section class="card">
         <div class="alert alert-warn" role="alert">
-          <strong>{cluster.id}:</strong> {t('cluster.isolated')}
+          <strong>{fullKey}:</strong> {t('cluster.isolated')}
         </div>
       </section>
     );
@@ -745,14 +768,17 @@ export function ClusterView({
       PERSISTENCE_STATES.has(String(attrs[a.id]?.deviceValue)),
   );
   const persistVal = persistAttr ? String(attrs[persistAttr.id].deviceValue) : null;
+  const clusterDisplay = resolveClusterLabel(locale, cluster.endpointId, cluster.clusterId, cluster.clusterLabel);
 
   return (
     <div class="stack-lg">
       <section class="card">
         <div class="section-head">
           <div>
-            <h2 class="mono">{cluster.id}</h2>
-            <span class="muted">schema v{cluster.schemaVersion}</span>
+            <h2>{clusterDisplay}</h2>
+            <span class="mono muted small">
+              {fullKey} · schema v{cluster.schemaVersion}
+            </span>
           </div>
           <div class="status-group">
             {persistVal && (
@@ -789,20 +815,6 @@ export function ClusterView({
         {subFault && (
           <div class="alert alert-warn" role="status">{t('cluster.staticMode')}</div>
         )}
-        {saveNotice && (
-          <div
-            class={`alert ${
-              saveNotice.kind === 'ok'
-                ? 'alert-ok'
-                : saveNotice.kind === 'warn'
-                  ? 'alert-warn'
-                  : 'alert-error'
-            }`}
-            role="status"
-          >
-            {saveNotice.text}
-          </div>
-        )}
 
         <h3>{t('cluster.attributes')}</h3>
         <div class="stack">
@@ -811,13 +823,12 @@ export function ClusterView({
             if (!st) return null;
             const readable = a.access.includes('read');
             const writable = a.access.includes('write') && !readOnlyDiag;
-            const label = resolveSchemaLabel(locale, cluster.id, a.id, a.label);
-            const inputId = `attr-${cluster.id}-${a.id}`;
+            const label = resolveSchemaLabel(locale, cluster.endpointId, cluster.clusterId, a.id, a.label);
+            const inputId = `attr-${cluster.endpointId}-${cluster.clusterId}-${a.id}`;
             const labelId = `${inputId}-lbl`;
             const errId = `${inputId}-err`;
             const isNullDraft = st.draft === null;
-            const isRadioGroup = a.type === 'enum' && Boolean(a.enumValues && a.enumValues.length <= 5);
-            const hasLabelTarget = writable && !isNullDraft && !isRadioGroup;
+            const hasLabelTarget = writable && !isNullDraft && !usesGroupLabel(a);
 
             return (
               <div key={a.id} class={`attr-row ${st.isDirty ? 'attr-dirty' : ''}`}>
@@ -842,160 +853,35 @@ export function ClusterView({
 
                 {!writable ? (
                   <div class="ro-value">
-                    {st.deviceValue === null ? (
-                      <span class="mono muted">null</span>
-                    ) : a.type === 'boolean' ? (
-                      <span class={`badge ${st.deviceValue ? 'badge-live' : 'badge-muted'}`}>
-                        {st.deviceValue ? 'On' : 'Off'}
-                      </span>
-                    ) : a.type === 'enum' && a.enumValues ? (
-                      <span>
-                        {resolveEnumLabel(
-                          locale,
-                          cluster.id,
-                          a.id,
-                          String(st.deviceValue),
-                          a.enumLabels?.[a.enumValues.indexOf(String(st.deviceValue))],
-                        )}
-                      </span>
-                    ) : (
-                      <span class="mono">
-                        {formatVal(st.deviceValue)}
-                        {a.unit ? ` ${a.unit}` : ''}
-                      </span>
-                    )}
+                    <ReadOnlyValueView
+                      locale={locale}
+                      endpointId={cluster.endpointId}
+                      clusterId={cluster.clusterId}
+                      itemId={a.id}
+                      schema={a}
+                      value={st.deviceValue}
+                    />
                   </div>
                 ) : (
                   <div class="control-wrap">
-                    {!isNullDraft && a.type === 'boolean' && (
-                      <input
-                        id={inputId}
-                        type="checkbox"
-                        role="switch"
-                        checked={Boolean(st.draft)}
-                        aria-invalid={st.fieldError ? 'true' : undefined}
-                        aria-describedby={st.fieldError ? errId : undefined}
-                        onChange={(e) => updateDraft(a.id, (e.target as HTMLInputElement).checked)}
+                    {!isNullDraft && (
+                      <EditableValueControl
+                        locale={locale}
+                        endpointId={cluster.endpointId}
+                        clusterId={cluster.clusterId}
+                        itemId={a.id}
+                        label={label}
+                        inputId={inputId}
+                        labelId={labelId}
+                        errId={errId}
+                        hasError={Boolean(st.fieldError)}
+                        schema={a}
+                        value={st.draft}
+                        maxStringBytes={limits.maxStringBytes}
+                        maxRawBytes={limits.maxRawBytes}
+                        onChange={(nv) => updateDraft(a.id, nv)}
                       />
                     )}
-                    {!isNullDraft && a.type === 'integer' && canUseSlider(a) && (
-                      <div class="range-pair">
-                        <input
-                          type="range"
-                          min={a.minimum}
-                          max={a.maximum}
-                          step={1}
-                          aria-label={label}
-                          value={String(st.draft ?? a.minimum ?? 0)}
-                          onInput={(e) => updateDraft(a.id, (e.target as HTMLInputElement).value)}
-                        />
-                        <input
-                          id={inputId}
-                          type="number"
-                          step={1}
-                          min={a.minimum}
-                          max={a.maximum}
-                          value={String(st.draft ?? '')}
-                          aria-invalid={st.fieldError ? 'true' : undefined}
-                          aria-describedby={st.fieldError ? errId : undefined}
-                          onInput={(e) => updateDraft(a.id, (e.target as HTMLInputElement).value)}
-                        />
-                      </div>
-                    )}
-                    {!isNullDraft && a.type === 'integer' && !canUseSlider(a) && (
-                      <input
-                        id={inputId}
-                        type="number"
-                        step={1}
-                        min={a.minimum}
-                        max={a.maximum}
-                        value={String(st.draft ?? '')}
-                        aria-invalid={st.fieldError ? 'true' : undefined}
-                        aria-describedby={st.fieldError ? errId : undefined}
-                        onInput={(e) => updateDraft(a.id, (e.target as HTMLInputElement).value)}
-                      />
-                    )}
-                    {!isNullDraft && a.type === 'number' && (
-                      <input
-                        id={inputId}
-                        type="number"
-                        step="any"
-                        min={a.minimum}
-                        max={a.maximum}
-                        value={String(st.draft ?? '')}
-                        aria-invalid={st.fieldError ? 'true' : undefined}
-                        aria-describedby={st.fieldError ? errId : undefined}
-                        onInput={(e) => updateDraft(a.id, (e.target as HTMLInputElement).value)}
-                      />
-                    )}
-                    {!isNullDraft && a.type === 'enum' && a.enumValues && (
-                      a.enumValues.length <= 5 ? (
-                        <div
-                          role="radiogroup"
-                          aria-labelledby={labelId}
-                          aria-invalid={st.fieldError ? 'true' : undefined}
-                          aria-describedby={st.fieldError ? errId : undefined}
-                          class="radio-group"
-                        >
-                          {a.enumValues.map((ev, idx) => (
-                            <label key={ev} class="radio-opt">
-                              <input
-                                type="radio"
-                                name={inputId}
-                                value={ev}
-                                checked={st.draft === ev}
-                                onChange={() => updateDraft(a.id, ev)}
-                              />
-                              <span>
-                                {resolveEnumLabel(locale, cluster.id, a.id, ev, a.enumLabels?.[idx])}
-                              </span>
-                            </label>
-                          ))}
-                        </div>
-                      ) : (
-                        <select
-                          id={inputId}
-                          value={String(st.draft ?? '')}
-                          aria-invalid={st.fieldError ? 'true' : undefined}
-                          aria-describedby={st.fieldError ? errId : undefined}
-                          onChange={(e) => updateDraft(a.id, (e.target as HTMLSelectElement).value)}
-                        >
-                          {a.enumValues.map((ev, idx) => (
-                            <option key={ev} value={ev}>
-                              {resolveEnumLabel(locale, cluster.id, a.id, ev, a.enumLabels?.[idx])}
-                            </option>
-                          ))}
-                        </select>
-                      )
-                    )}
-                    {!isNullDraft && a.type === 'string' && (
-                      <div class="stack-xs">
-                        {(a.maxBytes ?? limits.maxStringBytes) > 128 ? (
-                          <textarea
-                            id={inputId}
-                            rows={3}
-                            value={String(st.draft ?? '')}
-                            aria-invalid={st.fieldError ? 'true' : undefined}
-                            aria-describedby={st.fieldError ? errId : undefined}
-                            onInput={(e) => updateDraft(a.id, (e.target as HTMLTextAreaElement).value)}
-                          />
-                        ) : (
-                          <input
-                            id={inputId}
-                            type="text"
-                            value={String(st.draft ?? '')}
-                            aria-invalid={st.fieldError ? 'true' : undefined}
-                            aria-describedby={st.fieldError ? errId : undefined}
-                            onInput={(e) => updateDraft(a.id, (e.target as HTMLInputElement).value)}
-                          />
-                        )}
-                        <span class="small muted">
-                          {utf8ByteLength(String(st.draft ?? ''))} / {a.maxBytes ?? limits.maxStringBytes}{' '}
-                          {t('cluster.utf8Bytes')}
-                        </span>
-                      </div>
-                    )}
-
                     <div class="control-extras">
                       {a.nullable && (
                         <label class="inline-check">
@@ -1004,7 +890,7 @@ export function ClusterView({
                             checked={isNullDraft}
                             onChange={(e) => {
                               const checked = (e.target as HTMLInputElement).checked;
-                              updateDraft(a.id, checked ? null : initialDraftForAttr(a));
+                              updateDraft(a.id, checked ? null : initialValueForSchema(a));
                             }}
                           />
                           <span>{t('cluster.setNull')}</span>
@@ -1014,7 +900,7 @@ export function ClusterView({
                         <button
                           type="button"
                           class="btn btn-sm"
-                          onClick={() => updateDraft(a.id, primitiveToDraft(a.default ?? null, a))}
+                          onClick={() => updateDraft(a.id, toDraft(a.default ?? null, a))}
                         >
                           {t('cluster.fillDefault')}
                         </button>
@@ -1025,7 +911,10 @@ export function ClusterView({
 
                 {st.bgHint !== undefined && (
                   <p class="small alert-inline" role="status">
-                    {t('cluster.bgUpdate')} <span class="mono">{formatVal(st.bgHint)}</span>
+                    {t('cluster.bgUpdate')}{' '}
+                    <span class="mono">
+                      {formatReadOnlyValue(locale, cluster.endpointId, cluster.clusterId, a.id, a, st.bgHint)}
+                    </span>
                   </p>
                 )}
 
@@ -1047,11 +936,21 @@ export function ClusterView({
                       <div class="conflict-cols">
                         <div>
                           <div class="small muted">{t('cluster.deviceValue')}</div>
-                          <div class="mono">{formatVal(st.conflict.remoteValue ?? null)}</div>
+                          <div class="mono small">
+                            {formatReadOnlyValue(
+                              locale, cluster.endpointId, cluster.clusterId, a.id, a,
+                              st.conflict.remoteValue ?? null,
+                            )}
+                          </div>
                         </div>
                         <div>
                           <div class="small muted">{t('cluster.yourDraft')}</div>
-                          <div class="mono">{formatVal(st.draft as JsonPrimitive)}</div>
+                          <div class="mono small">
+                            {formatReadOnlyValue(
+                              locale, cluster.endpointId, cluster.clusterId, a.id, a,
+                              st.draft,
+                            )}
+                          </div>
                         </div>
                       </div>
                     )}
@@ -1105,6 +1004,20 @@ export function ClusterView({
             </div>
           </div>
         )}
+        {saveNotice && (
+          <div
+            class={`alert save-notice ${
+              saveNotice.kind === 'ok'
+                ? 'alert-ok'
+                : saveNotice.kind === 'warn'
+                  ? 'alert-warn'
+                  : 'alert-error'
+            }`}
+            role="status"
+          >
+            {saveNotice.text}
+          </div>
+        )}
       </section>
 
       {cmdSchemas.length > 0 && (
@@ -1113,10 +1026,14 @@ export function ClusterView({
           {cmdSchemas.map((cmd) => {
             const cst = cmdDrafts[cmd.id];
             if (!cst) return null;
+            const cmdLabel = resolveSchemaLabel(locale, cluster.endpointId, cluster.clusterId, cmd.id);
+            const trackedOp = cst.operationId
+              ? operations.find((o) => o.operationId === cst.operationId) ?? null
+              : null;
             return (
               <div key={cmd.id} class="cmd-card stack">
                 <div class="attr-head">
-                  <strong>{resolveSchemaLabel(locale, cluster.id, cmd.id)}</strong>
+                  <strong>{cmdLabel}</strong>
                   <span class="mono muted small">
                     {cmd.kind}: {cmd.id}
                   </span>
@@ -1125,19 +1042,21 @@ export function ClusterView({
                   const aid = arg.id ?? '';
                   const inc = Boolean(arg.required || cst.included[aid]);
                   const val = cst.values[aid];
-                  const ctrlId = `cmd-${cmd.id}-${aid}`;
-                  const hasCtrlTarget = inc && val !== null;
+                  const ctrlId = `cmd-${cluster.endpointId}-${cluster.clusterId}-${cmd.id}-${aid}`;
+                  const ctrlLblId = `${ctrlId}-lbl`;
+                  const hasCtrlTarget = inc && val !== null && !usesGroupLabel(arg);
+                  const argLabel = resolveSchemaLabel(locale, cluster.endpointId, cluster.clusterId, aid, arg.label);
                   return (
                     <div key={aid} class="field">
                       <div class="attr-head">
                         {hasCtrlTarget ? (
                           <label for={ctrlId}>
-                            {resolveSchemaLabel(locale, cluster.id, aid, arg.label)}
+                            {argLabel}
                             {arg.unit && <span class="muted"> ({arg.unit})</span>}
                           </label>
                         ) : (
-                          <span class="attr-label">
-                            {resolveSchemaLabel(locale, cluster.id, aid, arg.label)}
+                          <span id={ctrlLblId} class="attr-label">
+                            {argLabel}
                             {arg.unit && <span class="muted"> ({arg.unit})</span>}
                           </span>
                         )}
@@ -1165,88 +1084,32 @@ export function ClusterView({
                         <span class="small muted">{t('cluster.omitted')}</span>
                       ) : (
                         <div class="control-wrap">
-                          {val !== null && arg.type === 'boolean' && (
-                            <input
-                              id={ctrlId}
-                              type="checkbox"
-                              role="switch"
-                              checked={Boolean(val)}
-                              onChange={(e) =>
+                          {val !== null && (
+                            <EditableValueControl
+                              locale={locale}
+                              endpointId={cluster.endpointId}
+                              clusterId={cluster.clusterId}
+                              itemId={aid}
+                              label={argLabel}
+                              inputId={ctrlId}
+                              labelId={ctrlLblId}
+                              schema={arg}
+                              value={val}
+                              maxStringBytes={limits.maxStringBytes}
+                              maxRawBytes={limits.maxRawBytes}
+                              onChange={(nv) =>
                                 setCmdDrafts((prev) => ({
                                   ...prev,
                                   [cmd.id]: {
                                     ...prev[cmd.id],
                                     values: {
                                       ...prev[cmd.id].values,
-                                      [aid]: (e.target as HTMLInputElement).checked,
+                                      [aid]: nv,
                                     },
                                   },
                                 }))
                               }
                             />
-                          )}
-                          {val !== null && (arg.type === 'integer' || arg.type === 'number') && (
-                            <input
-                              id={ctrlId}
-                              type="number"
-                              step={arg.type === 'integer' ? 1 : 'any'}
-                              value={String(val ?? '')}
-                              onInput={(e) =>
-                                setCmdDrafts((prev) => ({
-                                  ...prev,
-                                  [cmd.id]: {
-                                    ...prev[cmd.id],
-                                    values: {
-                                      ...prev[cmd.id].values,
-                                      [aid]: (e.target as HTMLInputElement).value,
-                                    },
-                                  },
-                                }))
-                              }
-                            />
-                          )}
-                          {val !== null && arg.type === 'string' && (
-                            <input
-                              id={ctrlId}
-                              type="text"
-                              value={String(val ?? '')}
-                              onInput={(e) =>
-                                setCmdDrafts((prev) => ({
-                                  ...prev,
-                                  [cmd.id]: {
-                                    ...prev[cmd.id],
-                                    values: {
-                                      ...prev[cmd.id].values,
-                                      [aid]: (e.target as HTMLInputElement).value,
-                                    },
-                                  },
-                                }))
-                              }
-                            />
-                          )}
-                          {val !== null && arg.type === 'enum' && arg.enumValues && (
-                            <select
-                              id={ctrlId}
-                              value={String(val ?? '')}
-                              onChange={(e) =>
-                                setCmdDrafts((prev) => ({
-                                  ...prev,
-                                  [cmd.id]: {
-                                    ...prev[cmd.id],
-                                    values: {
-                                      ...prev[cmd.id].values,
-                                      [aid]: (e.target as HTMLSelectElement).value,
-                                    },
-                                  },
-                                }))
-                              }
-                            >
-                              {arg.enumValues.map((ev, idx) => (
-                                <option key={ev} value={ev}>
-                                  {resolveEnumLabel(locale, cluster.id, aid, ev, arg.enumLabels?.[idx])}
-                                </option>
-                              ))}
-                            </select>
                           )}
                           {arg.nullable && (
                             <label class="inline-check">
@@ -1261,13 +1124,7 @@ export function ClusterView({
                                       ...prev[cmd.id],
                                       values: {
                                         ...prev[cmd.id].values,
-                                        [aid]: checked
-                                          ? null
-                                          : arg.type === 'boolean'
-                                            ? false
-                                            : arg.type === 'enum'
-                                              ? (arg.enumValues?.[0] ?? '')
-                                              : '',
+                                        [aid]: checked ? null : initialValueForSchema(arg),
                                       },
                                     },
                                   }));
@@ -1300,7 +1157,41 @@ export function ClusterView({
                     </button>
                   )}
                 </div>
-                {cst.resultText && (
+                {trackedOp && (
+                  <div class="cmd-op-status" role="status">
+                    <div class="ops-meta">
+                      <span class="mono muted small">#{trackedOp.operationId}</span>
+                      <span class={`badge badge-${trackedOp.state}`}>
+                        {trackedOp.state === 'lost' ? t('ops.failed') : t(`ops.${trackedOp.state}`)}
+                      </span>
+                    </div>
+                    {(trackedOp.state === 'queued' || trackedOp.state === 'running') && (
+                      trackedOp.progress && trackedOp.progress.total > 0 ? (
+                        <div class="ops-meta">
+                          <progress
+                            value={trackedOp.progress.completed}
+                            max={trackedOp.progress.total}
+                            aria-label={`${cmdLabel} #${trackedOp.operationId}`}
+                          />
+                          <span class="mono muted small">
+                            {trackedOp.progress.completed}/{trackedOp.progress.total}
+                          </span>
+                        </div>
+                      ) : (
+                        <span class="spinner" aria-hidden="true" />
+                      )
+                    )}
+                    {trackedOp.resultText && (
+                      <span class="small alert-ok-inline mono">
+                        {t('cluster.result')}: {trackedOp.resultText}
+                      </span>
+                    )}
+                    {trackedOp.errorText && (
+                      <span class="small text-error">{trackedOp.errorText}</span>
+                    )}
+                  </div>
+                )}
+                {!trackedOp && cst.resultText && (
                   <p class="small alert-ok-inline" role="status">
                     {t('cluster.result')}: <span class="mono">{cst.resultText}</span>
                   </p>

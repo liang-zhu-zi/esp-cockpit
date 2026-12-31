@@ -3,13 +3,21 @@ import { InitFormView, InitWaitingView, LoginView } from './components/AuthViews
 import { ClusterView } from './components/ClusterView';
 import { OperationBar, type TrackedOperation } from './components/OperationBar';
 import { SecurityPanel } from './components/SecurityPanel';
-import { detectLocale, translate, type Locale } from './i18n';
+import {
+  detectLocale,
+  resolveClusterLabel,
+  resolveEndpointLabel,
+  translate,
+  type Locale,
+} from './i18n';
 import { RpcClient, WsClient } from './rpc';
-import type {
-  AuthSessionResult,
-  AuthStatusResult,
-  CapabilitiesResult,
-  SubscriptionReportParams,
+import {
+  clusterKey,
+  type AuthSessionResult,
+  type AuthStatusResult,
+  type CapabilitiesResult,
+  type ClusterSummary,
+  type SubscriptionReportParams,
 } from './types';
 
 type ViewMode = 'loading' | 'init_wait' | 'init_form' | 'login' | 'ready';
@@ -22,6 +30,7 @@ export function App() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [caps, setCaps] = useState<CapabilitiesResult | null>(null);
   const [selectedView, setSelectedView] = useState<string>('');
+  const [collapsedEndpoints, setCollapsedEndpoints] = useState<Record<string, boolean>>({});
   const [wsConnected, setWsConnected] = useState(false);
   const [wsReconnectTick, setWsReconnectTick] = useState(0);
   const [operations, setOperations] = useState<TrackedOperation[]>([]);
@@ -76,8 +85,10 @@ export function App() {
     setCaps(res);
     setSelectedView((prev) => {
       if (prev === '__security__') return prev;
-      if (prev && res.clusters.some((c) => c.id === prev)) return prev;
-      return res.clusters[0]?.id ?? '__security__';
+      if (prev && res.clusters.some((c) => clusterKey(c.endpointId, c.clusterId) === prev)) return prev;
+      return res.clusters[0]
+        ? clusterKey(res.clusters[0].endpointId, res.clusters[0].clusterId)
+        : '__security__';
     });
   }, [rpc]);
 
@@ -163,7 +174,25 @@ export function App() {
     capSet.has('esp_cockpit.security_audit');
   const readOnlyDiag =
     caps !== null && caps.protocolVersion.major !== SUPPORTED_PROTOCOL_MAJOR;
-  const activeCluster = caps?.clusters.find((c) => c.id === selectedView) ?? null;
+  const activeCluster =
+    caps?.clusters.find((c) => clusterKey(c.endpointId, c.clusterId) === selectedView) ?? null;
+
+  const endpointGroups = useMemo(() => {
+    const groups: { endpointId: string; endpointLabel?: string; clusters: ClusterSummary[] }[] = [];
+    const byId = new Map<string, { endpointId: string; endpointLabel?: string; clusters: ClusterSummary[] }>();
+    for (const c of caps?.clusters ?? []) {
+      let g = byId.get(c.endpointId);
+      if (!g) {
+        g = { endpointId: c.endpointId, endpointLabel: c.endpointLabel, clusters: [] };
+        byId.set(c.endpointId, g);
+        groups.push(g);
+      } else if (!g.endpointLabel && c.endpointLabel) {
+        g.endpointLabel = c.endpointLabel;
+      }
+      g.clusters.push(c);
+    }
+    return groups;
+  }, [caps]);
 
   const bindWsEvents = useCallback(
     (
@@ -265,34 +294,61 @@ export function App() {
               </div>
             )}
 
-            <OperationBar
-              locale={locale}
-              rpc={rpc}
-              operations={operations}
-              onUpdate={handleOpUpdate}
-              onDismiss={handleOpDismiss}
-            />
-
             <div class="layout">
               <nav class="sidebar card" aria-label={t('nav.clusters')}>
                 <h2 class="nav-heading">{t('nav.clusters')}</h2>
-                {caps.clusters.length === 0 ? (
+                {endpointGroups.length === 0 ? (
                   <p class="small muted">{t('nav.noClusters')}</p>
                 ) : (
-                  <ul class="nav-list">
-                    {caps.clusters.map((c) => (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          class={`nav-item ${selectedView === c.id ? 'active' : ''}`}
-                          aria-current={selectedView === c.id ? 'page' : undefined}
-                          onClick={() => setSelectedView(c.id)}
-                        >
-                          <span class="mono">{c.id}</span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
+                  <div class="stack-xs">
+                    {endpointGroups.map((g) => {
+                      const isCollapsed = Boolean(collapsedEndpoints[g.endpointId]);
+                      const epTitle = resolveEndpointLabel(locale, g.endpointId, g.endpointLabel);
+                      return (
+                        <div key={g.endpointId} class="nav-group">
+                          <button
+                            type="button"
+                            class="nav-group-toggle"
+                            aria-expanded={!isCollapsed}
+                            onClick={() =>
+                              setCollapsedEndpoints((prev) => ({
+                                ...prev,
+                                [g.endpointId]: !prev[g.endpointId],
+                              }))
+                            }
+                          >
+                            <span>{isCollapsed ? '▸' : '▾'} {epTitle}</span>
+                            {epTitle !== g.endpointId && (
+                              <span class="mono muted small">{g.endpointId}</span>
+                            )}
+                          </button>
+                          {!isCollapsed && (
+                            <ul class="nav-list nav-sublist">
+                              {g.clusters.map((c) => {
+                                const key = clusterKey(c.endpointId, c.clusterId);
+                                const clTitle = resolveClusterLabel(locale, c.endpointId, c.clusterId, c.clusterLabel);
+                                return (
+                                  <li key={key}>
+                                    <button
+                                      type="button"
+                                      class={`nav-item ${selectedView === key ? 'active' : ''}`}
+                                      aria-current={selectedView === key ? 'page' : undefined}
+                                      onClick={() => setSelectedView(key)}
+                                    >
+                                      <span>{clTitle}</span>
+                                      {clTitle !== c.clusterId && (
+                                        <span class="mono muted small nav-id">{c.clusterId}</span>
+                                      )}
+                                    </button>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
                 {hasSecurityView && (
                   <>
@@ -333,6 +389,7 @@ export function App() {
                     wsReconnectTick={wsReconnectTick}
                     cluster={activeCluster}
                     limits={caps.limits}
+                    operations={operations}
                     readOnlyDiag={readOnlyDiag}
                     onCapabilitiesRefresh={refreshCapabilities}
                     onOperationAccepted={handleOpAccepted}
@@ -341,6 +398,14 @@ export function App() {
                 ) : null}
               </div>
             </div>
+
+            <OperationBar
+              locale={locale}
+              rpc={rpc}
+              operations={operations}
+              onUpdate={handleOpUpdate}
+              onDismiss={handleOpDismiss}
+            />
           </>
         )}
       </main>

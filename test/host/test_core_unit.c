@@ -162,7 +162,9 @@ static void test_new_validates_descriptors_and_ranges(void)
     esp_cockpit_attribute_descriptor_t bad_attr =
         ESP_COCKPIT_ATTR_BOOL("a1", ESP_COCKPIT_ACCESS_READ | (1u << 5), "A1");
     esp_cockpit_cluster_descriptor_t cl = {
-        .id = "0/test", .schema_version = 1u,
+        .endpoint_id = "0", .cluster_id = "test",
+        .endpoint_label = NULL, .cluster_label = NULL,
+        .schema_version = 1u,
         .attributes = &bad_attr, .attribute_count = 1u,
         .commands = NULL, .command_count = 0u,
         .read = stub_read, .write = NULL, .user_ctx = NULL,
@@ -212,7 +214,8 @@ static void test_new_validates_descriptors_and_ranges(void)
 
     const esp_cockpit_method_descriptor_t bad_ref_method = {
         .method = "com.acme.device.ping",
-        .cluster_id = "0/missing",
+        .endpoint_id = "0",
+        .cluster_id = "missing",
         .arguments = NULL, .argument_count = 0u,
         .result = ESP_COCKPIT_RESULT_VOID(),
         .retry_safe = true, .invoke = stub_invoke, .user_ctx = NULL,
@@ -223,7 +226,8 @@ static void test_new_validates_descriptors_and_ranges(void)
 
     const esp_cockpit_method_descriptor_t good_method = {
         .method = "com.acme.device.ping",
-        .cluster_id = "0/test",
+        .endpoint_id = "0",
+        .cluster_id = "test",
         .arguments = NULL, .argument_count = 0u,
         .result = ESP_COCKPIT_RESULT_VOID(),
         .retry_safe = true, .invoke = stub_invoke, .user_ctx = NULL,

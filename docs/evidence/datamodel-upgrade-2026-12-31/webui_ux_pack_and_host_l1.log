@@ -1,0 +1,107 @@
+=== WebUI typecheck / test / pack ===
+
+> esp-cockpit-webui@1.0.2 typecheck
+> tsc --noEmit
+
+
+> esp-cockpit-webui@1.0.2 test
+> vitest run
+
+
+ RUN  v3.2.7 /home/<USER>/secret/git/esp-cockpit/webui
+
+ ✓ src/__tests__/webui.test.ts (18 tests) 25ms
+
+ Test Files  1 passed (1)
+      Tests  18 passed (18)
+   Start at  08:07:33
+   Duration  1.39s (transform 566ms, setup 0ms, collect 748ms, tests 25ms, environment 0ms, prepare 177ms)
+
+
+> esp-cockpit-webui@1.0.2 pack
+> npm run build && python3 ../tools/pack_webui.py --input dist/index.html --output ../assets/webui_default.gz --protocol-major 1 --bundle-version 1
+
+
+> esp-cockpit-webui@1.0.2 build
+> tsc --noEmit && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 18 modules transformed.
+rendering chunks...
+[plugin vite:singlefile] 
+
+[plugin vite:singlefile] Inlining: index-DYAYMa5X.js
+[plugin vite:singlefile] Inlining: style-C-oXaY9W.css
+computing gzip size...
+dist/index.html  102.97 kB │ gzip: 32.60 kB
+✓ built in 970ms
+Packed ../assets/webui_default.gz (102967 B raw -> 32338 B gz)
+script-src 'sha256-EBqMbDhEUpcqrsWWL0egmL2vP/0ur/T7qGCt7kijzOc='
+style-src  'sha256-Ux/2/QqlNUNBSg+w+xBJT3e/Kl+1jTwLMyO+D9kSWbI='
+=== Host L1 ctest ===
+[  1%] Generating ECWP v1 host test C array
+[  4%] Built target cockpit_mock_store
+[  4%] Built target cjson
+[  6%] Built target unity
+gen_weak_passwords: OK entries=10000 bytes=80016 collisions=0
+[ 23%] Built target esp_cockpit_stub
+[ 40%] Built target esp_cockpit_stub_gnu23
+[ 58%] Built target esp_cockpit_stub_fi
+[ 75%] Built target esp_cockpit_stub_trimmed
+[ 75%] Generating ECWP v1 host test C array
+[ 78%] Built target test_api_cpp
+[ 79%] Built target test_api_c
+[ 81%] Built target test_api_cpp_gnu26
+[ 82%] Built target test_trimmed_c
+[ 83%] Built target test_api_c_gnu23
+gen_weak_passwords: OK entries=10000 bytes=80016 collisions=0
+[ 84%] Built target esp_cockpit_ecwp_host
+[ 86%] Built target test_unit_unity
+[ 89%] Built target test_rpc_unit
+[ 91%] Built target test_core_unit
+[ 92%] Built target test_transport_unit
+[ 95%] Built target test_webui_unit
+[ 97%] Built target test_pki_kdf_unit
+[100%] Built target test_sub_unit
+[100%] Built target test_security_unit
+[100%] Built target test_datamodel_unit
+Test project /home/<USER>/secret/git/esp-cockpit/build-host
+      Start  1: api_c_gnu17
+ 1/17 Test  #1: api_c_gnu17 ......................   Passed    0.07 sec
+      Start  2: api_c_gnu23
+ 2/17 Test  #2: api_c_gnu23 ......................   Passed    0.06 sec
+      Start  3: api_cpp_gnu20
+ 3/17 Test  #3: api_cpp_gnu20 ....................   Passed    0.05 sec
+      Start  4: api_cpp_gnu26
+ 4/17 Test  #4: api_cpp_gnu26 ....................   Passed    0.05 sec
+      Start  5: test_unit_unity
+ 5/17 Test  #5: test_unit_unity ..................   Passed    0.12 sec
+      Start  6: test_core_unit
+ 6/17 Test  #6: test_core_unit ...................   Passed    0.06 sec
+      Start  7: test_rpc_unit
+ 7/17 Test  #7: test_rpc_unit ....................   Passed    0.11 sec
+      Start  8: test_datamodel_unit
+ 8/17 Test  #8: test_datamodel_unit ..............   Passed    0.06 sec
+      Start  9: test_webui_unit
+ 9/17 Test  #9: test_webui_unit ..................   Passed    0.10 sec
+      Start 10: test_security_unit
+10/17 Test #10: test_security_unit ...............   Passed    0.09 sec
+      Start 11: test_sub_unit
+11/17 Test #11: test_sub_unit ....................   Passed    0.09 sec
+      Start 12: test_pki_kdf_unit
+12/17 Test #12: test_pki_kdf_unit ................   Passed    0.20 sec
+      Start 13: test_transport_unit
+13/17 Test #13: test_transport_unit ..............   Passed    0.09 sec
+      Start 14: trimmed_config_unity
+14/17 Test #14: trimmed_config_unity .............   Passed    0.05 sec
+      Start 15: webui_embed_cmake
+15/17 Test #15: webui_embed_cmake ................   Passed    0.24 sec
+      Start 16: pack_webui_py
+16/17 Test #16: pack_webui_py ....................   Passed    0.15 sec
+      Start 17: gen_weak_passwords_py
+17/17 Test #17: gen_weak_passwords_py ............   Passed    0.65 sec
+
+100% tests passed, 0 tests failed out of 17
+
+Total Test time (real) =   2.26 sec

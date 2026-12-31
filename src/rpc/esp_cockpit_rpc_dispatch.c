@@ -229,86 +229,6 @@ static bool parse_strict_i32_node(
     return true;
 }
 
-static bool json_to_cockpit_value(
-    const cockpit_json_scan_ctx_t *scan,
-    const esp_cockpit_parameter_descriptor_t *desc,
-    const cJSON *node,
-    size_t max_string_bytes,
-    esp_cockpit_value_t *out_val)
-{
-    memset(out_val, 0, sizeof(*out_val));
-    if (cJSON_IsNull(node)) {
-        out_val->type = ESP_COCKPIT_VALUE_NULL;
-        return desc->nullable;
-    }
-
-    switch (desc->type) {
-    case ESP_COCKPIT_VALUE_BOOL:
-        if (!cJSON_IsBool(node)) {
-            return false;
-        }
-        out_val->type = ESP_COCKPIT_VALUE_BOOL;
-        out_val->as.boolean = cJSON_IsTrue(node);
-        return true;
-    case ESP_COCKPIT_VALUE_INT32: {
-        int32_t v = 0;
-        if (!parse_strict_i32_node(scan, node, &v)) {
-            return false;
-        }
-        out_val->type = ESP_COCKPIT_VALUE_INT32;
-        out_val->as.int32 = v;
-        return cockpit_validate_value_for_desc(desc, out_val, max_string_bytes);
-    }
-    case ESP_COCKPIT_VALUE_DOUBLE:
-        if (!cJSON_IsNumber(node) || !isfinite(node->valuedouble)) {
-            return false;
-        }
-        out_val->type = ESP_COCKPIT_VALUE_DOUBLE;
-        out_val->as.number = node->valuedouble;
-        return cockpit_validate_value_for_desc(desc, out_val, max_string_bytes);
-    case ESP_COCKPIT_VALUE_STRING:
-        if (!cJSON_IsString(node) || node->valuestring == NULL) {
-            return false;
-        }
-        out_val->type = ESP_COCKPIT_VALUE_STRING;
-        out_val->as.string.data = node->valuestring;
-        out_val->as.string.length = strlen(node->valuestring);
-        return cockpit_validate_value_for_desc(desc, out_val, max_string_bytes);
-    default:
-        return false;
-    }
-}
-
-static cJSON *cockpit_value_to_json(const esp_cockpit_value_t *val)
-{
-    switch (val->type) {
-    case ESP_COCKPIT_VALUE_NULL:
-        return cJSON_CreateNull();
-    case ESP_COCKPIT_VALUE_BOOL:
-        return cJSON_CreateBool(val->as.boolean);
-    case ESP_COCKPIT_VALUE_INT32:
-        return cJSON_CreateNumber((double)val->as.int32);
-    case ESP_COCKPIT_VALUE_DOUBLE:
-        return isfinite(val->as.number) ? cJSON_CreateNumber(val->as.number) : NULL;
-    case ESP_COCKPIT_VALUE_STRING: {
-        if (val->as.string.length == 0u) {
-            return cJSON_CreateString("");
-        }
-        char *tmp = (char *)cockpit_alloc_psram_preferred(val->as.string.length + 1u);
-        if (tmp == NULL) {
-            return NULL;
-        }
-        memcpy(tmp, val->as.string.data, val->as.string.length);
-        tmp[val->as.string.length] = '\0';
-        cJSON *s = cJSON_CreateString(tmp);
-        cockpit_free(tmp);
-        return s;
-    }
-    default:
-        return NULL;
-    }
-}
-
 static int cmp_str_ptr(const void *a, const void *b)
 {
     const char *sa = *(const char *const *)a;
@@ -320,7 +240,11 @@ static int cmp_cluster_ptr(const void *a, const void *b)
 {
     const esp_cockpit_cluster_descriptor_t *ca = *(const esp_cockpit_cluster_descriptor_t *const *)a;
     const esp_cockpit_cluster_descriptor_t *cb = *(const esp_cockpit_cluster_descriptor_t *const *)b;
-    return strcmp(ca->id, cb->id);
+    const int ep_cmp = strcmp(ca->endpoint_id, cb->endpoint_id);
+    if (ep_cmp != 0) {
+        return ep_cmp;
+    }
+    return strcmp(ca->cluster_id, cb->cluster_id);
 }
 
 void cockpit_rpc_resp_clear_secrets(cockpit_rpc_resp_t *resp)
@@ -468,7 +392,15 @@ static void handle_capabilities_get(
         qsort(cls, inst->app->cluster_count, sizeof(void *), cmp_cluster_ptr);
         for (size_t i = 0u; i < inst->app->cluster_count; i++) {
             cJSON *co = cJSON_CreateObject();
-            cJSON_AddStringToObject(co, "id", cls[i]->id);
+            cJSON_AddStringToObject(co, "endpointId", cls[i]->endpoint_id);
+            cJSON_AddStringToObject(co, "clusterId", cls[i]->cluster_id);
+            const char *ep_lbl = cockpit_get_effective_endpoint_label(inst->app, cls[i]->endpoint_id);
+            if (ep_lbl != NULL) {
+                cJSON_AddStringToObject(co, "endpointLabel", ep_lbl);
+            }
+            if (cls[i]->cluster_label != NULL) {
+                cJSON_AddStringToObject(co, "clusterLabel", cls[i]->cluster_label);
+            }
             cJSON_AddNumberToObject(co, "schemaVersion", (double)cls[i]->schema_version);
             cJSON_AddItemToArray(cl_arr, co);
         }
@@ -484,8 +416,12 @@ static void handle_capabilities_get(
     cJSON_AddNumberToObject(lim, "maxQueuedParameterBytes", (double)l->max_queued_parameter_bytes);
     cJSON_AddNumberToObject(lim, "maxIdBytes", (double)l->max_id_bytes);
     cJSON_AddNumberToObject(lim, "maxStringBytes", (double)l->max_string_bytes);
+    cJSON_AddNumberToObject(lim, "maxRawBytes", (double)l->max_raw_bytes);
     cJSON_AddNumberToObject(lim, "maxErrorMessageBytes", (double)l->max_error_message_bytes);
     cJSON_AddNumberToObject(lim, "maxValueVersionBytes", (double)l->max_value_version_bytes);
+    cJSON_AddNumberToObject(lim, "maxStructFields", (double)l->max_struct_fields);
+    cJSON_AddNumberToObject(lim, "maxArrayItems", (double)l->max_array_items);
+    cJSON_AddNumberToObject(lim, "maxValueArenaBytes", (double)l->max_value_arena_bytes);
     cJSON_AddNumberToObject(lim, "maxSchemaPageItems", (double)l->max_schema_page_items);
     cJSON_AddNumberToObject(lim, "maxMultiPathItems", (double)l->max_multi_path_items);
     cJSON_AddNumberToObject(lim, "maxQueuedRequests", (double)l->max_queued_requests);
@@ -526,6 +462,12 @@ static const char *wire_type_name(const esp_cockpit_parameter_descriptor_t *d)
     case ESP_COCKPIT_VALUE_INT32:  return "integer";
     case ESP_COCKPIT_VALUE_DOUBLE: return "number";
     case ESP_COCKPIT_VALUE_STRING: return "string";
+    case ESP_COCKPIT_VALUE_INT64:  return "int64";
+    case ESP_COCKPIT_VALUE_UINT64: return "uint64";
+    case ESP_COCKPIT_VALUE_BITMAP: return "bitmap";
+    case ESP_COCKPIT_VALUE_RAW:    return "raw";
+    case ESP_COCKPIT_VALUE_STRUCT: return "struct";
+    case ESP_COCKPIT_VALUE_ARRAY:  return "array";
     default:                       return "unknown";
     }
 }
@@ -533,7 +475,8 @@ static const char *wire_type_name(const esp_cockpit_parameter_descriptor_t *d)
 static void add_param_constraints(
     cJSON *obj,
     const esp_cockpit_parameter_descriptor_t *d,
-    size_t max_string_bytes)
+    size_t max_string_bytes,
+    size_t max_raw_bytes)
 {
     cJSON_AddStringToObject(obj, "type", wire_type_name(d));
     cJSON_AddBoolToObject(obj, "nullable", d->nullable);
@@ -544,12 +487,49 @@ static void add_param_constraints(
         if (d->has_maximum) {
             cJSON_AddNumberToObject(obj, "maximum", (double)d->int32_max);
         }
+        if (d->int32_step > 0) {
+            cJSON_AddNumberToObject(obj, "step", (double)d->int32_step);
+        }
     } else if (d->type == ESP_COCKPIT_VALUE_DOUBLE) {
         if (d->has_minimum) {
             cJSON_AddNumberToObject(obj, "minimum", d->number_min);
         }
         if (d->has_maximum) {
             cJSON_AddNumberToObject(obj, "maximum", d->number_max);
+        }
+        if (d->number_step > 0.0) {
+            cJSON_AddNumberToObject(obj, "step", d->number_step);
+        }
+        if (d->has_precision) {
+            cJSON_AddNumberToObject(obj, "precision", (double)d->number_precision);
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_INT64) {
+        char buf[24];
+        if (d->has_minimum) {
+            cockpit_format_int64_str(d->int64_min, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "minimum", buf);
+        }
+        if (d->has_maximum) {
+            cockpit_format_int64_str(d->int64_max, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "maximum", buf);
+        }
+        if (d->int64_step > 0) {
+            cockpit_format_int64_str(d->int64_step, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "step", buf);
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_UINT64) {
+        char buf[24];
+        if (d->has_minimum) {
+            cockpit_format_uint64_str(d->uint64_min, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "minimum", buf);
+        }
+        if (d->has_maximum) {
+            cockpit_format_uint64_str(d->uint64_max, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "maximum", buf);
+        }
+        if (d->uint64_step > 0u) {
+            cockpit_format_uint64_str(d->uint64_step, buf, sizeof(buf));
+            cJSON_AddStringToObject(obj, "step", buf);
         }
     } else if (d->type == ESP_COCKPIT_VALUE_STRING) {
         if (d->enum_values != NULL && d->enum_value_count > 0u) {
@@ -567,6 +547,41 @@ static void add_param_constraints(
             const size_t mb = (d->max_bytes > 0u) ? d->max_bytes : max_string_bytes;
             cJSON_AddNumberToObject(obj, "maxBytes", (double)mb);
         }
+    } else if (d->type == ESP_COCKPIT_VALUE_BITMAP) {
+        char buf[24];
+        cJSON_AddNumberToObject(obj, "bitWidth", (double)d->bitmap_width);
+        cockpit_format_bitmap_hex(d->bitmap_valid_mask, buf, sizeof(buf));
+        cJSON_AddStringToObject(obj, "validMask", buf);
+        cJSON *bits = cJSON_AddArrayToObject(obj, "bits");
+        for (size_t i = 0u; i < d->bitmap_bit_count; i++) {
+            const esp_cockpit_bitmap_bit_descriptor_t *bd = &d->bitmap_bits[i];
+            cJSON *bo = cJSON_CreateObject();
+            cJSON_AddNumberToObject(bo, "bit", (double)bd->bit);
+            cJSON_AddStringToObject(bo, "id", bd->id);
+            if (bd->label != NULL) {
+                cJSON_AddStringToObject(bo, "label", bd->label);
+            }
+            cJSON_AddItemToArray(bits, bo);
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_RAW) {
+        const size_t mb = (d->max_bytes > 0u) ? d->max_bytes : max_raw_bytes;
+        cJSON_AddNumberToObject(obj, "maxBytes", (double)mb);
+    } else if (d->type == ESP_COCKPIT_VALUE_STRUCT) {
+        cJSON *fields = cJSON_AddArrayToObject(obj, "fields");
+        for (size_t i = 0u; i < d->field_count; i++) {
+            cJSON *fo = cJSON_CreateObject();
+            cJSON_AddStringToObject(fo, "id", d->fields[i].id);
+            cJSON_AddBoolToObject(fo, "required", d->fields[i].required);
+            add_param_constraints(fo, &d->fields[i], max_string_bytes, max_raw_bytes);
+            cJSON_AddItemToArray(fields, fo);
+        }
+    } else if (d->type == ESP_COCKPIT_VALUE_ARRAY) {
+        cJSON *eo = cJSON_AddObjectToObject(obj, "element");
+        add_param_constraints(eo, d->element, max_string_bytes, max_raw_bytes);
+        if (d->min_items > 0u) {
+            cJSON_AddNumberToObject(obj, "minItems", (double)d->min_items);
+        }
+        cJSON_AddNumberToObject(obj, "maxItems", (double)d->max_items);
     }
     if (d->label != NULL) {
         cJSON_AddStringToObject(obj, "label", d->label);
@@ -575,7 +590,7 @@ static void add_param_constraints(
         cJSON_AddStringToObject(obj, "unit", d->unit);
     }
     if (d->has_default) {
-        cJSON *def = cockpit_value_to_json(&d->default_value);
+        cJSON *def = cockpit_value_to_cjson(&d->default_value, d);
         if (def != NULL) {
             cJSON_AddItemToObject(obj, "default", def);
         }
@@ -622,16 +637,18 @@ static void handle_schema_list(
     const cJSON *params,
     cockpit_rpc_resp_t *resp)
 {
-    static const char *const k_allowed[] = { "clusterId", "limit", "cursor" };
-    if (!cJSON_IsObject(params) || !has_only_allowed_keys(params, k_allowed, 3u)) {
+    static const char *const k_allowed[] = { "endpointId", "clusterId", "limit", "cursor" };
+    if (!cJSON_IsObject(params) || !has_only_allowed_keys(params, k_allowed, 4u)) {
         emit_error(inst, id, -32602, "invalid_params", resp);
         return;
     }
+    const cJSON *eid_n = cJSON_GetObjectItemCaseSensitive(params, "endpointId");
     const cJSON *cid_n = cJSON_GetObjectItemCaseSensitive(params, "clusterId");
     const cJSON *lim_n = cJSON_GetObjectItemCaseSensitive(params, "limit");
     const cJSON *cur_n = cJSON_GetObjectItemCaseSensitive(params, "cursor");
     int32_t limit = 0;
-    if (!cJSON_IsString(cid_n) || cid_n->valuestring == NULL ||
+    if (!cJSON_IsString(eid_n) || eid_n->valuestring == NULL ||
+        !cJSON_IsString(cid_n) || cid_n->valuestring == NULL ||
         !parse_strict_i32_node(inst->json_scan, lim_n, &limit) || limit <= 0) {
         emit_error(inst, id, -32602, "invalid_params", resp);
         return;
@@ -640,8 +657,10 @@ static void handle_schema_list(
         emit_error(inst, id, -32005, "resource_limit", resp);
         return;
     }
-    const esp_cockpit_cluster_descriptor_t *cl =
-        cockpit_find_cluster(inst->app, cid_n->valuestring, strlen(cid_n->valuestring));
+    const esp_cockpit_cluster_descriptor_t *cl = cockpit_find_cluster(
+        inst->app,
+        eid_n->valuestring, strlen(eid_n->valuestring),
+        cid_n->valuestring, strlen(cid_n->valuestring));
     if (cl == NULL) {
         emit_error(inst, id, -32004, "not_found", resp);
         return;
@@ -666,7 +685,8 @@ static void handle_schema_list(
 
     size_t method_count = 0u;
     for (size_t i = 0u; i < inst->app->method_count; i++) {
-        if (strcmp(inst->app->methods[i].cluster_id, cl->id) == 0) {
+        if (strcmp(inst->app->methods[i].endpoint_id, cl->endpoint_id) == 0 &&
+            strcmp(inst->app->methods[i].cluster_id, cl->cluster_id) == 0) {
             method_count++;
         }
     }
@@ -677,7 +697,8 @@ static void handle_schema_list(
     }
 
     cJSON *res = cJSON_CreateObject();
-    cJSON_AddStringToObject(res, "clusterId", cl->id);
+    cJSON_AddStringToObject(res, "endpointId", cl->endpoint_id);
+    cJSON_AddStringToObject(res, "clusterId", cl->cluster_id);
     cJSON_AddNumberToObject(res, "schemaVersion", (double)cl->schema_version);
     cJSON *items = cJSON_AddArrayToObject(res, "items");
 
@@ -689,7 +710,8 @@ static void handle_schema_list(
             const esp_cockpit_attribute_descriptor_t *a = &cl->attributes[cursor_idx];
             cJSON_AddStringToObject(it, "kind", "attribute");
             cJSON_AddStringToObject(it, "id", a->id);
-            add_param_constraints(it, a, inst->cfg.limits.max_string_bytes);
+            add_param_constraints(
+                it, a, inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes);
             cJSON *acc = cJSON_AddArrayToObject(it, "access");
             if ((a->access & ESP_COCKPIT_ACCESS_READ) != 0u) {
                 cJSON_AddItemToArray(acc, cJSON_CreateString("read"));
@@ -707,18 +729,22 @@ static void handle_schema_list(
                 cJSON *ao = cJSON_CreateObject();
                 cJSON_AddStringToObject(ao, "id", cmd->arguments[j].id);
                 cJSON_AddBoolToObject(ao, "required", cmd->arguments[j].required);
-                add_param_constraints(ao, &cmd->arguments[j], inst->cfg.limits.max_string_bytes);
+                add_param_constraints(
+                    ao, &cmd->arguments[j],
+                    inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes);
                 cJSON_AddItemToArray(args, ao);
             }
             cJSON *ro = cJSON_AddObjectToObject(it, "result");
-            add_param_constraints(ro, &cmd->result, inst->cfg.limits.max_string_bytes);
+            add_param_constraints(
+                ro, &cmd->result, inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes);
             cJSON_AddBoolToObject(it, "retrySafe", cmd->retry_safe);
         } else {
             const size_t target_m = cursor_idx - cl->attribute_count - cl->command_count;
             size_t seen_m = 0u;
             const esp_cockpit_method_descriptor_t *md = NULL;
             for (size_t i = 0u; i < inst->app->method_count; i++) {
-                if (strcmp(inst->app->methods[i].cluster_id, cl->id) == 0) {
+                if (strcmp(inst->app->methods[i].endpoint_id, cl->endpoint_id) == 0 &&
+                    strcmp(inst->app->methods[i].cluster_id, cl->cluster_id) == 0) {
                     if (seen_m == target_m) {
                         md = &inst->app->methods[i];
                         break;
@@ -734,11 +760,15 @@ static void handle_schema_list(
                     cJSON *ao = cJSON_CreateObject();
                     cJSON_AddStringToObject(ao, "id", md->arguments[j].id);
                     cJSON_AddBoolToObject(ao, "required", md->arguments[j].required);
-                    add_param_constraints(ao, &md->arguments[j], inst->cfg.limits.max_string_bytes);
+                    add_param_constraints(
+                        ao, &md->arguments[j],
+                        inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes);
                     cJSON_AddItemToArray(args, ao);
                 }
                 cJSON *ro = cJSON_AddObjectToObject(it, "result");
-                add_param_constraints(ro, &md->result, inst->cfg.limits.max_string_bytes);
+                add_param_constraints(
+                    ro, &md->result,
+                    inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes);
                 cJSON_AddBoolToObject(it, "retrySafe", md->retry_safe);
             }
         }
@@ -761,25 +791,30 @@ static void handle_schema_list(
 static bool extract_path(
     const esp_cockpit_handle_t inst,
     const cJSON *path_obj,
+    const char **out_eid,
     const char **out_cid,
     const char **out_aid)
 {
-    static const char *const k_path_keys[] = { "clusterId", "attributeId" };
-    if (!cJSON_IsObject(path_obj) || !has_only_allowed_keys(path_obj, k_path_keys, 2u)) {
+    static const char *const k_path_keys[] = { "endpointId", "clusterId", "attributeId" };
+    if (!cJSON_IsObject(path_obj) || !has_only_allowed_keys(path_obj, k_path_keys, 3u)) {
         return false;
     }
+    const cJSON *eid = cJSON_GetObjectItemCaseSensitive(path_obj, "endpointId");
     const cJSON *cid = cJSON_GetObjectItemCaseSensitive(path_obj, "clusterId");
     const cJSON *aid = cJSON_GetObjectItemCaseSensitive(path_obj, "attributeId");
-    if (!cJSON_IsString(cid) || !cJSON_IsString(aid) ||
-        cid->valuestring == NULL || aid->valuestring == NULL) {
+    if (!cJSON_IsString(eid) || !cJSON_IsString(cid) || !cJSON_IsString(aid) ||
+        eid->valuestring == NULL || cid->valuestring == NULL || aid->valuestring == NULL) {
         return false;
     }
+    const size_t elen = strlen(eid->valuestring);
     const size_t clen = strlen(cid->valuestring);
     const size_t alen = strlen(aid->valuestring);
-    if (clen == 0u || clen > inst->cfg.limits.max_id_bytes ||
+    if (elen == 0u || elen > inst->cfg.limits.max_id_bytes ||
+        clen == 0u || clen > inst->cfg.limits.max_id_bytes ||
         alen == 0u || alen > inst->cfg.limits.max_id_bytes) {
         return false;
     }
+    *out_eid = eid->valuestring;
     *out_cid = cid->valuestring;
     *out_aid = aid->valuestring;
     return true;
@@ -843,9 +878,11 @@ static void handle_read(
         return;
     }
 
+    const char **eids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **cids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **aids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
-    if (cids == NULL || aids == NULL) {
+    if (eids == NULL || cids == NULL || aids == NULL) {
+        cockpit_free(eids);
         cockpit_free(cids);
         cockpit_free(aids);
         emit_error(inst, id, -32000, "internal_error", resp);
@@ -854,14 +891,19 @@ static void handle_read(
     for (int i = 0; i < n_items; i++) {
         const cJSON *it = cJSON_GetArrayItem(items, i);
         if (!cJSON_IsObject(it) || !has_only_allowed_keys(it, k_item_keys, 1u) ||
-            !extract_path(inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &cids[i], &aids[i])) {
+            !extract_path(
+                inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &eids[i], &cids[i], &aids[i])) {
+            cockpit_free(eids);
             cockpit_free(cids);
             cockpit_free(aids);
             emit_error(inst, id, -32602, "invalid_params", resp);
             return;
         }
         for (int j = 0; j < i; j++) {
-            if (strcmp(cids[i], cids[j]) == 0 && strcmp(aids[i], aids[j]) == 0) {
+            if (strcmp(eids[i], eids[j]) == 0 &&
+                strcmp(cids[i], cids[j]) == 0 &&
+                strcmp(aids[i], aids[j]) == 0) {
+                cockpit_free(eids);
                 cockpit_free(cids);
                 cockpit_free(aids);
                 emit_error(inst, id, -32602, "invalid_params", resp);
@@ -876,11 +918,12 @@ static void handle_read(
     for (int i = 0; i < n_items; i++) {
         cJSON *io = cJSON_CreateObject();
         cJSON *po = cJSON_AddObjectToObject(io, "path");
+        cJSON_AddStringToObject(po, "endpointId", eids[i]);
         cJSON_AddStringToObject(po, "clusterId", cids[i]);
         cJSON_AddStringToObject(po, "attributeId", aids[i]);
 
-        const esp_cockpit_cluster_descriptor_t *cl =
-            cockpit_find_cluster(inst->app, cids[i], strlen(cids[i]));
+        const esp_cockpit_cluster_descriptor_t *cl = cockpit_find_cluster(
+            inst->app, eids[i], strlen(eids[i]), cids[i], strlen(cids[i]));
         const esp_cockpit_attribute_descriptor_t *ad =
             cockpit_find_attribute(cl, aids[i], strlen(aids[i]));
         if (cl == NULL || ad == NULL) {
@@ -893,6 +936,9 @@ static void handle_read(
         inst->read_str_buf[0] = '\0';
         inst->ver_buf[0] = '\0';
         inst->err_buf[0] = '\0';
+        cockpit_arena_reset(&inst->value_arena);
+        inst->value_arena.active = true;
+
         esp_cockpit_read_result_t rres = {
             .has_value = false,
             .value = { .type = ESP_COCKPIT_VALUE_NULL, .as = { .boolean = false } },
@@ -900,6 +946,11 @@ static void handle_read(
             .string_capacity = (ad->type == ESP_COCKPIT_VALUE_STRING && !version_only)
                 ? (inst->cfg.limits.max_string_bytes + 1u)
                 : 0u,
+            .raw_buffer = (ad->type == ESP_COCKPIT_VALUE_RAW && !version_only) ? inst->read_raw_buf : NULL,
+            .raw_capacity = (ad->type == ESP_COCKPIT_VALUE_RAW && !version_only)
+                ? inst->cfg.limits.max_raw_bytes
+                : 0u,
+            .arena = (!version_only) ? &inst->value_arena : NULL,
             .version_buffer = inst->ver_buf,
             .version_capacity = inst->cfg.limits.max_value_version_bytes + 1u,
             .version = { NULL, 0u },
@@ -929,15 +980,18 @@ static void handle_read(
             add_item_error(io, -32000, "internal_error");
         } else if (!version_only &&
                    (!rres.has_value ||
-                    !cockpit_validate_value_for_desc(ad, &rres.value, inst->cfg.limits.max_string_bytes))) {
+                    !cockpit_validate_value_for_desc(
+                        ad, &rres.value,
+                        inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes))) {
             add_item_error(io, -32000, "internal_error");
         } else {
             cJSON_AddStringToObject(io, "status", "ok");
             if (!version_only) {
-                cJSON *jv = cockpit_value_to_json(&rres.value);
+                cJSON *jv = cockpit_value_to_cjson(&rres.value, ad);
                 if (jv == NULL) {
                     cJSON_DeleteItemFromObjectCaseSensitive(io, "status");
                     add_item_error(io, -32000, "internal_error");
+                    cockpit_arena_reset(&inst->value_arena);
                     cJSON_AddItemToArray(out_items, io);
                     continue;
                 }
@@ -948,6 +1002,7 @@ static void handle_read(
                 cJSON_DeleteItemFromObjectCaseSensitive(io, "status");
                 cJSON_DeleteItemFromObjectCaseSensitive(io, "value");
                 add_item_error(io, -32000, "internal_error");
+                cockpit_arena_reset(&inst->value_arena);
                 cJSON_AddItemToArray(out_items, io);
                 continue;
             }
@@ -956,9 +1011,11 @@ static void handle_read(
             cJSON_AddStringToObject(io, "version", vstr);
             cockpit_free(vstr);
         }
+        cockpit_arena_reset(&inst->value_arena);
         cJSON_AddItemToArray(out_items, io);
     }
 
+    cockpit_free(eids);
     cockpit_free(cids);
     cockpit_free(aids);
     emit_result(inst, id, res, resp);
@@ -991,9 +1048,11 @@ static void handle_write(
         return;
     }
 
+    const char **eids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **cids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **aids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
-    if (cids == NULL || aids == NULL) {
+    if (eids == NULL || cids == NULL || aids == NULL) {
+        cockpit_free(eids);
         cockpit_free(cids);
         cockpit_free(aids);
         emit_error(inst, id, -32000, "internal_error", resp);
@@ -1002,7 +1061,9 @@ static void handle_write(
     for (int i = 0; i < n_items; i++) {
         const cJSON *it = cJSON_GetArrayItem(items, i);
         if (!cJSON_IsObject(it) || !has_only_allowed_keys(it, k_item_keys, 3u) ||
-            !extract_path(inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &cids[i], &aids[i])) {
+            !extract_path(
+                inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &eids[i], &cids[i], &aids[i])) {
+            cockpit_free(eids);
             cockpit_free(cids);
             cockpit_free(aids);
             emit_error(inst, id, -32602, "invalid_params", resp);
@@ -1013,13 +1074,17 @@ static void handle_write(
             !cJSON_IsString(ev_n) || ev_n->valuestring == NULL ||
             ev_n->valuestring[0] == '\0' ||
             strlen(ev_n->valuestring) > inst->cfg.limits.max_value_version_bytes) {
+            cockpit_free(eids);
             cockpit_free(cids);
             cockpit_free(aids);
             emit_error(inst, id, -32602, "invalid_params", resp);
             return;
         }
         for (int j = 0; j < i; j++) {
-            if (strcmp(cids[i], cids[j]) == 0 && strcmp(aids[i], aids[j]) == 0) {
+            if (strcmp(eids[i], eids[j]) == 0 &&
+                strcmp(cids[i], cids[j]) == 0 &&
+                strcmp(aids[i], aids[j]) == 0) {
+                cockpit_free(eids);
                 cockpit_free(cids);
                 cockpit_free(aids);
                 emit_error(inst, id, -32602, "invalid_params", resp);
@@ -1038,11 +1103,12 @@ static void handle_write(
 
         cJSON *io = cJSON_CreateObject();
         cJSON *po = cJSON_AddObjectToObject(io, "path");
+        cJSON_AddStringToObject(po, "endpointId", eids[i]);
         cJSON_AddStringToObject(po, "clusterId", cids[i]);
         cJSON_AddStringToObject(po, "attributeId", aids[i]);
 
-        const esp_cockpit_cluster_descriptor_t *cl =
-            cockpit_find_cluster(inst->app, cids[i], strlen(cids[i]));
+        const esp_cockpit_cluster_descriptor_t *cl = cockpit_find_cluster(
+            inst->app, eids[i], strlen(eids[i]), cids[i], strlen(cids[i]));
         const esp_cockpit_attribute_descriptor_t *ad =
             cockpit_find_attribute(cl, aids[i], strlen(aids[i]));
         if (cl == NULL || ad == NULL) {
@@ -1056,8 +1122,14 @@ static void handle_write(
             continue;
         }
 
+        cockpit_arena_reset(&inst->value_arena);
+        inst->value_arena.active = true;
         esp_cockpit_value_t val;
-        if (!json_to_cockpit_value(inst->json_scan, ad, vnode, inst->cfg.limits.max_string_bytes, &val)) {
+        if (!cockpit_json_to_value(
+                inst->json_scan, vnode, ad,
+                inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes,
+                &inst->value_arena, &val)) {
+            cockpit_arena_reset(&inst->value_arena);
             add_item_error(io, -32602, "invalid_params");
             cJSON_AddItemToArray(out_items, io);
             continue;
@@ -1082,6 +1154,7 @@ static void handle_write(
         };
 
         const esp_cockpit_callback_status_t st = cl->write(ad->id, &val, ev, &wres, &cerr, cl->user_ctx);
+        cockpit_arena_reset(&inst->value_arena);
         if (st == ESP_COCKPIT_CALLBACK_CONFLICT) {
             add_item_error(io, -32003, "version_conflict");
         } else if (st == ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT) {
@@ -1109,6 +1182,7 @@ static void handle_write(
         cJSON_AddItemToArray(out_items, io);
     }
 
+    cockpit_free(eids);
     cockpit_free(cids);
     cockpit_free(aids);
     emit_result(inst, id, res, resp);
@@ -1149,11 +1223,16 @@ static void execute_invoke(
         }
     }
 
+    /* Reset arena ONCE before inbound decoding so inbound args and outbound result coexist safely. */
+    cockpit_arena_reset(&inst->value_arena);
+    inst->value_arena.active = true;
+
     esp_cockpit_argument_t *call_args = NULL;
     if (arg_count > 0u) {
         call_args = (esp_cockpit_argument_t *)cockpit_calloc_psram_preferred(
             arg_count, sizeof(esp_cockpit_argument_t));
         if (call_args == NULL) {
+            cockpit_arena_reset(&inst->value_arena);
             emit_error(inst, id, -32000, "internal_error", resp);
             return;
         }
@@ -1165,6 +1244,7 @@ static void execute_invoke(
             if (an == NULL) {
                 if (arg_descs[i].required) {
                     cockpit_free(call_args);
+                    cockpit_arena_reset(&inst->value_arena);
                     emit_error(inst, id, -32602, "invalid_params", resp);
                     return;
                 }
@@ -1172,13 +1252,16 @@ static void execute_invoke(
                 call_args[i].value.type = ESP_COCKPIT_VALUE_NULL;
             } else {
                 call_args[i].present = true;
-                if (!json_to_cockpit_value(
+                if (!cockpit_json_to_value(
                         inst->json_scan,
-                        &arg_descs[i],
                         an,
+                        &arg_descs[i],
                         inst->cfg.limits.max_string_bytes,
+                        inst->cfg.limits.max_raw_bytes,
+                        &inst->value_arena,
                         &call_args[i].value)) {
                     cockpit_free(call_args);
+                    cockpit_arena_reset(&inst->value_arena);
                     emit_error(inst, id, -32602, "invalid_params", resp);
                     return;
                 }
@@ -1194,6 +1277,11 @@ static void execute_invoke(
         .string_capacity = (res_desc->type == ESP_COCKPIT_VALUE_STRING)
             ? (inst->cfg.limits.max_string_bytes + 1u)
             : 0u,
+        .raw_buffer = (res_desc->type == ESP_COCKPIT_VALUE_RAW) ? inst->read_raw_buf : NULL,
+        .raw_capacity = (res_desc->type == ESP_COCKPIT_VALUE_RAW)
+            ? inst->cfg.limits.max_raw_bytes
+            : 0u,
+        .arena = &inst->value_arena,
     };
     esp_cockpit_operation_handle_t op = ESP_COCKPIT_OPERATION_HANDLE_INVALID;
     esp_cockpit_callback_error_t cerr = {
@@ -1219,13 +1307,17 @@ static void execute_invoke(
 
     if (st == ESP_COCKPIT_CALLBACK_OK) {
         if (op.instance != NULL || op.generation != 0u ||
-            !cockpit_validate_value_for_desc(res_desc, &ires.value, inst->cfg.limits.max_string_bytes)) {
+            !cockpit_validate_value_for_desc(
+                res_desc, &ires.value,
+                inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes)) {
+            cockpit_arena_reset(&inst->value_arena);
             emit_error(inst, id, -32000, "internal_error", resp);
             return;
         }
         cJSON *res = cJSON_CreateObject();
         cJSON_AddStringToObject(res, "status", "completed");
-        cJSON *jv = cockpit_value_to_json(&ires.value);
+        cJSON *jv = cockpit_value_to_cjson(&ires.value, res_desc);
+        cockpit_arena_reset(&inst->value_arena);
         if (jv == NULL) {
             cJSON_Delete(res);
             emit_error(inst, id, -32000, "internal_error", resp);
@@ -1234,6 +1326,7 @@ static void execute_invoke(
         cJSON_AddItemToObject(res, "result", jv);
         emit_result(inst, id, res, resp);
     } else if (st == ESP_COCKPIT_CALLBACK_ACCEPTED) {
+        cockpit_arena_reset(&inst->value_arena);
         if (op.instance != inst || op.generation == 0u) {
             emit_error(inst, id, -32000, "internal_error", resp);
             return;
@@ -1245,12 +1338,15 @@ static void execute_invoke(
         cJSON_AddStringToObject(res, "operationId", op_id);
         emit_result(inst, id, res, resp);
     } else if (st == ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT) {
+        cockpit_arena_reset(&inst->value_arena);
         emit_error(inst, id, -32005, "resource_limit", resp);
     } else if (st == ESP_COCKPIT_CALLBACK_ERROR) {
+        cockpit_arena_reset(&inst->value_arena);
         emit_error(inst, id, map_app_error_code(inst->app, cerr.code),
                    bounded_callback_error_msg(inst, cerr.message),
                    resp);
     } else {
+        cockpit_arena_reset(&inst->value_arena);
         emit_error(inst, id, -32000, "internal_error", resp);
     }
 }
@@ -1303,18 +1399,8 @@ static void handle_operation_get(
     }
 
     if (s->state == COCKPIT_OP_SUCCEEDED) {
-        esp_cockpit_value_t val = { .type = s->result_type, .as = { .boolean = false } };
-        switch (s->result_type) {
-        case ESP_COCKPIT_VALUE_BOOL:   val.as.boolean = s->result_bool; break;
-        case ESP_COCKPIT_VALUE_INT32:  val.as.int32 = s->result_i32; break;
-        case ESP_COCKPIT_VALUE_DOUBLE: val.as.number = s->result_double; break;
-        case ESP_COCKPIT_VALUE_STRING:
-            val.as.string.data = s->result_str;
-            val.as.string.length = s->result_len;
-            break;
-        default: break;
-        }
-        cJSON_AddItemToObject(res, "result", cockpit_value_to_json(&val));
+        cJSON *raw = (s->result_json != NULL) ? cJSON_CreateRaw(s->result_json) : cJSON_CreateNull();
+        cJSON_AddItemToObject(res, "result", (raw != NULL) ? raw : cJSON_CreateNull());
         cJSON_AddNullToObject(res, "error");
     } else if (s->state == COCKPIT_OP_FAILED) {
         cJSON_AddNullToObject(res, "result");
@@ -1491,9 +1577,11 @@ static void handle_subscribe(
         return;
     }
 
+    const char **eids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **cids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
     const char **aids = (const char **)cockpit_alloc_psram_preferred((size_t)n_items * sizeof(char *));
-    if (cids == NULL || aids == NULL) {
+    if (eids == NULL || cids == NULL || aids == NULL) {
+        cockpit_free(eids);
         cockpit_free(cids);
         cockpit_free(aids);
         emit_error(inst, id, -32000, "internal_error", resp);
@@ -1502,7 +1590,9 @@ static void handle_subscribe(
     for (int i = 0; i < n_items; i++) {
         const cJSON *it = cJSON_GetArrayItem(items, i);
         if (!cJSON_IsObject(it) || !has_only_allowed_keys(it, k_item_keys, 1u) ||
-            !extract_path(inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &cids[i], &aids[i])) {
+            !extract_path(
+                inst, cJSON_GetObjectItemCaseSensitive(it, "path"), &eids[i], &cids[i], &aids[i])) {
+            cockpit_free(eids);
             cockpit_free(cids);
             cockpit_free(aids);
             emit_error(inst, id, -32602, "invalid_params", resp);
@@ -1515,8 +1605,9 @@ static void handle_subscribe(
     char *followup_json = NULL;
     size_t followup_len = 0u;
     const esp_err_t err = cockpit_sub_handle_subscribe(
-        inst, req->conn_slot, req->conn_gen, id, cids, aids, (size_t)n_items,
+        inst, req->conn_slot, req->conn_gen, id, eids, cids, aids, (size_t)n_items,
         &snap_json, &snap_len, &followup_json, &followup_len, NULL, NULL);
+    cockpit_free(eids);
     cockpit_free(cids);
     cockpit_free(aids);
 
@@ -1910,18 +2001,22 @@ esp_err_t cockpit_rpc_process_request(
     } else if (strcmp(method, "esp_cockpit.write") == 0) {
         handle_write(inst, id, params_n, resp);
     } else if (strcmp(method, "esp_cockpit.invoke") == 0) {
-        static const char *const k_inv[] = { "clusterId", "commandId", "arguments" };
-        if (!cJSON_IsObject(params_n) || !has_only_allowed_keys(params_n, k_inv, 3u)) {
+        static const char *const k_inv[] = { "endpointId", "clusterId", "commandId", "arguments" };
+        if (!cJSON_IsObject(params_n) || !has_only_allowed_keys(params_n, k_inv, 4u)) {
             emit_error(inst, id, -32602, "invalid_params", resp);
         } else {
+            const cJSON *eid_n = cJSON_GetObjectItemCaseSensitive(params_n, "endpointId");
             const cJSON *cid_n = cJSON_GetObjectItemCaseSensitive(params_n, "clusterId");
             const cJSON *cmd_n = cJSON_GetObjectItemCaseSensitive(params_n, "commandId");
             const cJSON *args_n = cJSON_GetObjectItemCaseSensitive(params_n, "arguments");
-            if (!cJSON_IsString(cid_n) || !cJSON_IsString(cmd_n) || !cJSON_IsObject(args_n)) {
+            if (!cJSON_IsString(eid_n) || !cJSON_IsString(cid_n) ||
+                !cJSON_IsString(cmd_n) || !cJSON_IsObject(args_n)) {
                 emit_error(inst, id, -32602, "invalid_params", resp);
             } else {
-                const esp_cockpit_cluster_descriptor_t *cl =
-                    cockpit_find_cluster(inst->app, cid_n->valuestring, strlen(cid_n->valuestring));
+                const esp_cockpit_cluster_descriptor_t *cl = cockpit_find_cluster(
+                    inst->app,
+                    eid_n->valuestring, strlen(eid_n->valuestring),
+                    cid_n->valuestring, strlen(cid_n->valuestring));
                 const esp_cockpit_command_descriptor_t *cmd =
                     cockpit_find_command(cl, cmd_n->valuestring, strlen(cmd_n->valuestring));
                 if (cl == NULL || cmd == NULL) {

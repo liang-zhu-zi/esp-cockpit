@@ -34,15 +34,19 @@ static uint64_t next_nonzero_sub_gen(cockpit_sub_ctx_t *sc)
 
 static int find_flat_attr(
     const cockpit_sub_ctx_t *sc,
+    const char *eid,
+    size_t eid_len,
     const char *cid,
     size_t cid_len,
     const char *aid,
     size_t aid_len)
 {
     for (size_t i = 0u; i < sc->attr_count; i++) {
-        const char *c = sc->attrs[i].cluster->id;
+        const char *e = sc->attrs[i].cluster->endpoint_id;
+        const char *c = sc->attrs[i].cluster->cluster_id;
         const char *a = sc->attrs[i].attr->id;
-        if (strlen(c) == cid_len && memcmp(c, cid, cid_len) == 0 &&
+        if (strlen(e) == eid_len && memcmp(e, eid, eid_len) == 0 &&
+            strlen(c) == cid_len && memcmp(c, cid, cid_len) == 0 &&
             strlen(a) == aid_len && memcmp(a, aid, aid_len) == 0) {
             return (int)i;
         }
@@ -80,36 +84,6 @@ static void deactivate_sub_locked(cockpit_sub_ctx_t *sc, uint32_t slot_idx)
     }
     if (sc->active_sub_count > 0u) {
         sc->active_sub_count--;
-    }
-}
-
-static cJSON *value_to_json(const esp_cockpit_value_t *val)
-{
-    switch (val->type) {
-    case ESP_COCKPIT_VALUE_NULL:
-        return cJSON_CreateNull();
-    case ESP_COCKPIT_VALUE_BOOL:
-        return cJSON_CreateBool(val->as.boolean);
-    case ESP_COCKPIT_VALUE_INT32:
-        return cJSON_CreateNumber((double)val->as.int32);
-    case ESP_COCKPIT_VALUE_DOUBLE:
-        return isfinite(val->as.number) ? cJSON_CreateNumber(val->as.number) : NULL;
-    case ESP_COCKPIT_VALUE_STRING: {
-        if (val->as.string.length == 0u) {
-            return cJSON_CreateString("");
-        }
-        char *tmp = (char *)cockpit_alloc_psram_preferred(val->as.string.length + 1u);
-        if (tmp == NULL) {
-            return NULL;
-        }
-        memcpy(tmp, val->as.string.data, val->as.string.length);
-        tmp[val->as.string.length] = '\0';
-        cJSON *s = cJSON_CreateString(tmp);
-        cockpit_free(tmp);
-        return s;
-    }
-    default:
-        return NULL;
     }
 }
 
@@ -210,6 +184,8 @@ static bool read_flat_attr_json(
     inst->read_str_buf[0] = '\0';
     inst->ver_buf[0] = '\0';
     inst->err_buf[0] = '\0';
+    cockpit_arena_reset(&inst->value_arena);
+    inst->value_arena.active = true;
 
     esp_cockpit_read_result_t rres = {
         .has_value = false,
@@ -218,6 +194,11 @@ static bool read_flat_attr_json(
         .string_capacity = (sa->attr->type == ESP_COCKPIT_VALUE_STRING)
             ? (inst->cfg.limits.max_string_bytes + 1u)
             : 0u,
+        .raw_buffer = (sa->attr->type == ESP_COCKPIT_VALUE_RAW) ? inst->read_raw_buf : NULL,
+        .raw_capacity = (sa->attr->type == ESP_COCKPIT_VALUE_RAW)
+            ? inst->cfg.limits.max_raw_bytes
+            : 0u,
+        .arena = &inst->value_arena,
         .version_buffer = inst->ver_buf,
         .version_capacity = inst->cfg.limits.max_value_version_bytes + 1u,
         .version = { NULL, 0u },
@@ -234,11 +215,15 @@ static bool read_flat_attr_json(
     if (st != ESP_COCKPIT_CALLBACK_OK || !rres.has_value ||
         rres.version.data == NULL || rres.version.length == 0u ||
         rres.version.length > inst->cfg.limits.max_value_version_bytes ||
-        !cockpit_validate_value_for_desc(sa->attr, &rres.value, inst->cfg.limits.max_string_bytes)) {
+        !cockpit_validate_value_for_desc(
+            sa->attr, &rres.value,
+            inst->cfg.limits.max_string_bytes, inst->cfg.limits.max_raw_bytes)) {
+        cockpit_arena_reset(&inst->value_arena);
         return false;
     }
 
-    cJSON *jv = value_to_json(&rres.value);
+    cJSON *jv = cockpit_value_to_cjson(&rres.value, sa->attr);
+    cockpit_arena_reset(&inst->value_arena);
     if (jv == NULL) {
         return false;
     }
@@ -424,12 +409,15 @@ void cockpit_sub_disconnect_conn(esp_cockpit_handle_t inst, uint32_t conn_slot, 
 
 esp_err_t esp_cockpit_attribute_changed(
     esp_cockpit_handle_t handle,
+    const char *endpoint_id,
+    size_t endpoint_id_len,
     const char *cluster_id,
     size_t cluster_id_len,
     const char *attribute_id,
     size_t attribute_id_len)
 {
-    if (handle == NULL || cluster_id == NULL || cluster_id_len == 0u ||
+    if (handle == NULL || endpoint_id == NULL || endpoint_id_len == 0u ||
+        cluster_id == NULL || cluster_id_len == 0u ||
         attribute_id == NULL || attribute_id_len == 0u) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -442,7 +430,10 @@ esp_err_t esp_cockpit_attribute_changed(
     }
 
     cockpit_sub_ctx_t *sc = &handle->sub_ctx;
-    const int flat_idx = find_flat_attr(sc, cluster_id, cluster_id_len, attribute_id, attribute_id_len);
+    const int flat_idx = find_flat_attr(
+        sc, endpoint_id, endpoint_id_len,
+        cluster_id, cluster_id_len,
+        attribute_id, attribute_id_len);
     if (flat_idx < 0) {
         return ESP_ERR_NOT_FOUND;
     }
@@ -490,6 +481,7 @@ esp_err_t cockpit_sub_handle_subscribe(
     uint32_t conn_slot,
     uint64_t conn_gen,
     const char *req_id,
+    const char *const *endpoint_ids,
     const char *const *cluster_ids,
     const char *const *attr_ids,
     size_t path_count,
@@ -500,8 +492,8 @@ esp_err_t cockpit_sub_handle_subscribe(
     uint32_t *out_sub_slot,
     uint64_t *out_sub_gen)
 {
-    if (inst == NULL || req_id == NULL || cluster_ids == NULL || attr_ids == NULL ||
-        out_resp_json == NULL || out_resp_len == NULL) {
+    if (inst == NULL || req_id == NULL || endpoint_ids == NULL || cluster_ids == NULL ||
+        attr_ids == NULL || out_resp_json == NULL || out_resp_len == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     *out_resp_json = NULL;
@@ -530,13 +522,14 @@ esp_err_t cockpit_sub_handle_subscribe(
     }
 
     for (size_t i = 0u; i < path_count; i++) {
-        if (cluster_ids[i] == NULL || attr_ids[i] == NULL) {
+        if (endpoint_ids[i] == NULL || cluster_ids[i] == NULL || attr_ids[i] == NULL) {
             cockpit_free(flat_idxs);
             cockpit_free(snap_seqs);
             return ESP_ERR_INVALID_ARG;
         }
         const int fi = find_flat_attr(
             sc,
+            endpoint_ids[i], strlen(endpoint_ids[i]),
             cluster_ids[i], strlen(cluster_ids[i]),
             attr_ids[i], strlen(attr_ids[i]));
         if (fi < 0) {
@@ -654,7 +647,8 @@ esp_err_t cockpit_sub_handle_subscribe(
         }
         cJSON *it = cJSON_CreateObject();
         cJSON *po = cJSON_AddObjectToObject(it, "path");
-        cJSON_AddStringToObject(po, "clusterId", sa->cluster->id);
+        cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id);
+        cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id);
         cJSON_AddStringToObject(po, "attributeId", sa->attr->id);
         cJSON_AddItemToObject(it, "value", jv);
         cJSON_AddStringToObject(it, "version", vstr);
@@ -731,7 +725,8 @@ esp_err_t cockpit_sub_handle_subscribe(
             (void)snprintf(seq_buf, sizeof(seq_buf), "%" PRIu64, cur_seq);
             cJSON *uo = cJSON_CreateObject();
             cJSON *po = cJSON_AddObjectToObject(uo, "path");
-            cJSON_AddStringToObject(po, "clusterId", sa->cluster->id);
+            cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id);
+            cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id);
             cJSON_AddStringToObject(po, "attributeId", sa->attr->id);
             cJSON_AddItemToObject(uo, "value", jv);
             cJSON_AddStringToObject(uo, "version", vstr);
@@ -1028,7 +1023,8 @@ bool cockpit_sub_step_refresh(
     cJSON *updates = cJSON_AddArrayToObject(params, "updates");
     cJSON *uo = cJSON_CreateObject();
     cJSON *po = cJSON_AddObjectToObject(uo, "path");
-    cJSON_AddStringToObject(po, "clusterId", sa->cluster->id);
+    cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id);
+    cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id);
     cJSON_AddStringToObject(po, "attributeId", sa->attr->id);
     cJSON_AddItemToObject(uo, "value", jv);
     cJSON_AddStringToObject(uo, "version", vstr);

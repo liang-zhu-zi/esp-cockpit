@@ -136,7 +136,10 @@ static const esp_cockpit_command_descriptor_t k_cmds[] = {
 
 static const esp_cockpit_cluster_descriptor_t k_clusters[] = {
     {
-        .id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
+        .endpoint_label = "Default",
+        .cluster_label = "Demo",
         .schema_version = 3u,
         .attributes = k_attrs,
         .attribute_count = 3u,
@@ -153,7 +156,8 @@ static const char *const k_caps[] = { "com.acme.cap_b", "com.acme.cap_a" };
 static const esp_cockpit_method_descriptor_t k_methods[] = {
     {
         .method = "com.acme.rpc.ping",
-        .cluster_id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
         .arguments = NULL,
         .argument_count = 0u,
         .result = ESP_COCKPIT_ARG_INT32("res", true, 0, 200, "", "Res"),
@@ -163,7 +167,8 @@ static const esp_cockpit_method_descriptor_t k_methods[] = {
     },
     {
         .method = "com.acme.rpc.scale",
-        .cluster_id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
         .arguments = k_cmd_args,
         .argument_count = 1u,
         .result = ESP_COCKPIT_ARG_INT32("res", true, 0, 200, "", "Res"),
@@ -364,18 +369,18 @@ static void test_schema_read_write_fi04_and_operations(void)
 
     /* schema.list pagination and stale_cursor. */
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"esp_cockpit.schema.list\",\"params\":{\"clusterId\":\"0/demo\",\"limit\":2}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"s1\",\"method\":\"esp_cockpit.schema.list\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"limit\":2}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"nextCursor\":\"3:2\""));
 
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"s2\",\"method\":\"esp_cockpit.schema.list\",\"params\":{\"clusterId\":\"0/demo\",\"limit\":2,\"cursor\":\"2:2\"}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"s2\",\"method\":\"esp_cockpit.schema.list\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"limit\":2,\"cursor\":\"2:2\"}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32009"));
 
     /* Read write-only attribute: returns version only (no value). */
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"r1\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"r1\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"secret\"}}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"version\":\"sv1\""));
     TEST_ASSERT_NULL(strstr(buf, "\"value\""));
@@ -383,7 +388,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     /* FI-04: callback violates write-only -> intercepted as -32000 with no value leaked. */
     s_violate_write_only = true;
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"r2\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"r2\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"secret\"}}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32000"));
     TEST_ASSERT_NULL(strstr(buf, "1234"));
@@ -391,34 +396,34 @@ static void test_schema_read_write_fi04_and_operations(void)
 
     /* Write: strict int rejects 42.0; valid write succeeds; stale version conflicts (-32003). */
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"w1\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"setpoint\"},\"value\":42.0,\"expectedVersion\":\"v1\"}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"w1\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"setpoint\"},\"value\":42.0,\"expectedVersion\":\"v1\"}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32602"));
 
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"w2\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"setpoint\"},\"value\":55,\"expectedVersion\":\"v1\"}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"w2\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"setpoint\"},\"value\":55,\"expectedVersion\":\"v1\"}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"version\":\"v2\""));
     TEST_ASSERT_EQUAL_INT32(55, s_setpoint);
 
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"w3\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"setpoint\"},\"value\":60,\"expectedVersion\":\"stale\"}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"w3\",\"method\":\"esp_cockpit.write\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"setpoint\"},\"value\":60,\"expectedVersion\":\"stale\"}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32003"));
 
     /* Sync invoke & app error range mapping. */
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"i1\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":7}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i1\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":7}}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"result\":14"));
 
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"i2\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":99}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i2\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":99}}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"code\":15"));
 
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"i3\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":88}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i3\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":88}}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32000"));
 
@@ -426,7 +431,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     cockpit_osal_host_set_mock_time_us(true, 1000000);
     s_async_mode = true;
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"i4\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i4\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"commandId\":\"double_val\",\"arguments\":{}}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"accepted\""));
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_operation_set_progress(s_last_op, 0u, 0u));
@@ -468,7 +473,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"authenticated\":true"));
 
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"rd_ok\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"rd_ok\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"secret\"}}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_TRUE(resp.renew_session_idle);
 
@@ -616,7 +621,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     /* FI-04: arm real fault-injection hook on write-only read -> -32000 with no leak. */
     esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_WRITE_ONLY_VALUE_LEAK, true);
     run_rpc(h, false, true, NULL,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"r2fi\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"clusterId\":\"0/demo\",\"attributeId\":\"secret\"}}]}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"r2fi\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"attributeId\":\"secret\"}}]}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "-32000"));
     TEST_ASSERT_NULL(strstr(buf, "1234"));
@@ -625,7 +630,7 @@ static void test_schema_read_write_fi04_and_operations(void)
     /* Bounded callback error message slice (non-NUL-terminated). */
     s_async_mode = false;
     run_rpc(h, false, true, k_valid_csrf,
-            "{\"jsonrpc\":\"2.0\",\"id\":\"i_slice\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"clusterId\":\"0/demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":77}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":\"i_slice\",\"method\":\"esp_cockpit.invoke\",\"params\":{\"endpointId\":\"0\",\"clusterId\":\"demo\",\"commandId\":\"double_val\",\"arguments\":{\"x\":77}}}",
             &resp, buf, sizeof(buf));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"message\":\"short\""));
     TEST_ASSERT_NULL(strstr(buf, "TRAILING_GARBAGE"));
@@ -642,11 +647,11 @@ static void test_schema_read_write_fi04_and_operations(void)
     cockpit_rpc_resp_clear_secrets(&resp);
     TEST_ASSERT_NULL(resp.kdf_req_id);
 
-    /* Strict JSON rejects >512 tokens and non-finite overflow numbers. */
-    char many_toks[2048];
+    /* Strict JSON rejects >1024 tokens and non-finite overflow numbers. */
+    char many_toks[4096];
     size_t pos = 0u;
     many_toks[pos++] = '[';
-    for (int i = 0; i < 600 && pos + 4u < sizeof(many_toks); i++) {
+    for (int i = 0; i < 1100 && pos + 4u < sizeof(many_toks); i++) {
         if (i > 0) many_toks[pos++] = ',';
         many_toks[pos++] = '1';
     }

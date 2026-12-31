@@ -1,3 +1,5 @@
-# ESP-Cockpit 文档
+# ESP-Cockpit Documentation
 
-从[ESP-Cockpit 文档治理规则与系统架构总览](./00-architecture-and-governance.md)开始。该文档是 ESP-Cockpit 仓库文档体系的唯一导航与治理规则说明，同时沉淀系统分层架构、职责边界及核心架构决策记录（ADR）。
+> **Language**: English | [中文](./README_CN.md)
+
+Start with [ESP-Cockpit Documentation Governance & System Architecture Overview](./00-architecture-and-governance.md). It is the single navigation entry and governance specification for the ESP-Cockpit documentation set, capturing the layered system architecture, responsibility boundaries, and core Architecture Decision Records (ADRs).

@@ -338,7 +338,9 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
   }
 
   // Wait for authenticated workspace & WSS live badge; forbid unexpected 401s from now on.
-  await expect(page.getByRole('heading', { name: '0/demo' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Demo', level: 2 })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: /Controller/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('button', { name: /Channel 1/ })).toHaveAttribute('aria-expanded', 'true');
   guards.setAllow401(false);
   await expect(page.locator('.topbar-actions .badge', { hasText: 'WSS' })).toBeVisible();
 
@@ -351,27 +353,29 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
 
   // Verify F5 reload preserves session via auth.session.get.
   await page.reload();
-  await expect(page.getByRole('heading', { name: '0/demo' })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByRole('heading', { name: 'Demo', level: 2 })).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText('Live sync active')).toBeVisible();
 
   // Verify write-only secret input is blank and displays UTF-8 byte counter.
-  const secretInput = page.locator('[id="attr-0/demo-secret"]');
+  const secretInput = page.locator('#attr-0-demo-secret');
   await expect(secretInput).toHaveValue('');
   await expect(page.getByText(/0 \/ 64 UTF-8 bytes/)).toBeVisible();
 
   // Verify sync command invocation (double_val 21 -> 42).
-  await page.locator('#cmd-double_val-x').fill('21');
+  await page.locator('#cmd-0-demo-double_val-x').fill('21');
   await page.getByRole('button', { name: 'Run' }).first().click();
   await expect(page.getByText('Result: 42')).toBeVisible();
 
-  // Verify async command invocation (double_val 77 -> OperationBar -> 154).
-  await page.locator('#cmd-double_val-x').fill('77');
+  // Verify async command invocation (double_val 77 -> OperationBar + inline status -> 154).
+  await page.locator('#cmd-0-demo-double_val-x').fill('77');
   await page.getByRole('button', { name: 'Run' }).first().click();
   await expect(page.locator('.ops-bar')).toBeVisible();
   await expect(page.locator('.ops-bar')).toContainText('154', { timeout: 15_000 });
+  await expect(page.locator('.cmd-op-status')).toContainText('154', { timeout: 15_000 });
+  await assertWcag22AA(page, 'cluster-view-with-async-op');
 
   // Verify real -32003 version conflict dual-column merge UI.
-  const spNum = page.locator('[id="attr-0/demo-setpoint"]');
+  const spNum = page.locator('#attr-0-demo-setpoint');
   const initialUiVal = Number(await spNum.inputValue());
   const draftVal = initialUiVal === 88 ? 66 : 88;
   await spNum.fill(String(draftVal));
@@ -392,7 +396,7 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
         jsonrpc: '2.0',
         id: 'oob-rd',
         method: 'esp_cockpit.read',
-        params: { items: [{ path: { clusterId: '0/demo', attributeId: 'setpoint' } }] },
+        params: { items: [{ path: { endpointId: '0', clusterId: 'demo', attributeId: 'setpoint' } }] },
       },
     });
     expect(rdResp.status()).toBe(200);
@@ -407,7 +411,7 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
         params: {
           items: [
             {
-              path: { clusterId: '0/demo', attributeId: 'setpoint' },
+              path: { endpointId: '0', clusterId: 'demo', attributeId: 'setpoint' },
               value: bumpedVal,
               expectedVersion: curItem.version,
             },
@@ -425,7 +429,51 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
   await page.getByRole('button', { name: 'Keep Draft & Prepare Overwrite' }).click();
   await page.getByRole('button', { name: 'Save Changes' }).click();
   await expect(page.locator('.conflict-panel')).toBeHidden();
-  await expect(page.getByText(/1 saved, 0 failed/)).toBeVisible();
+  await expect(page.locator('.save-notice')).toContainText(/1 saved, 0 failed/);
+
+  // Verify second endpoint/cluster ("ch1", "io") renders all 6 new data types and passes WCAG 2.2 AA.
+  await page.getByRole('button', { name: /Extended I\/O/ }).click();
+  await expect(page.getByRole('heading', { name: 'Extended I/O', level: 2 })).toBeVisible();
+  await expect(page.locator('#attr-ch1-io-counter')).toHaveValue(/^-?\d+$/);
+  await expect(page.locator('#attr-ch1-io-energy_wh')).toHaveValue(/^\d+$/);
+  await expect(page.locator('#attr-ch1-io-calib_blob')).toHaveValue(/^[0-9A-Fa-f]{2}(\s+[0-9A-Fa-f]{2})*$/);
+  await expect(page.locator('fieldset legend', { hasText: /Fault Mask/ })).toBeVisible();
+  await expect(page.locator('fieldset legend', { hasText: /Schedule/ })).toBeVisible();
+  await expect(page.locator('fieldset legend', { hasText: /Levels/ })).toBeVisible();
+  await assertWcag22AA(page, 'extended-io-11-types');
+
+  // Interactive editing across int64, bitmap, raw (Base64<->Hex), struct, and array.
+  const counterBefore = BigInt(await page.locator('#attr-ch1-io-counter').inputValue());
+  await page.getByRole('button', { name: 'Increase Counter' }).click();
+  await expect(page.locator('#attr-ch1-io-counter')).toHaveValue((counterBefore + 1000n).toString());
+
+  await page.getByRole('checkbox', { name: /Over Volt/ }).click();
+
+  await page.getByRole('button', { name: 'Base64' }).click();
+  const calibInput = page.locator('#attr-ch1-io-calib_blob');
+  const nextRawB64 = (await calibInput.inputValue()).trim() === 'AAECAw==' ? 'BAUGBw==' : 'AAECAw==';
+  const nextRawHex = nextRawB64 === 'AAECAw==' ? '00 01 02 03' : '04 05 06 07';
+  await calibInput.fill(nextRawB64);
+  await page.getByRole('button', { name: 'Hex' }).click();
+  await expect(calibInput).toHaveValue(nextRawHex);
+
+  const hourInput = page.locator('#attr-ch1-io-schedule-hour');
+  const nextHour = (await hourInput.inputValue()) === '15' ? '16' : '15';
+  await hourInput.fill(nextHour);
+
+  const lvl0Input = page.locator('#attr-ch1-io-levels-0');
+  const nextLvl0 = (await lvl0Input.inputValue()) === '42' ? '43' : '42';
+  await lvl0Input.fill(nextLvl0);
+
+  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await expect(page.locator('.save-notice')).toContainText(/5 saved, 0 failed/);
+  await assertWcag22AA(page, 'extended-io-after-save');
+
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.locator('#attr-ch1-io-calib_blob')).toHaveValue(nextRawHex);
+  await expect(page.locator('#attr-ch1-io-schedule-hour')).toHaveValue(nextHour);
+  await expect(page.locator('#attr-ch1-io-levels-0')).toHaveValue(nextLvl0);
+  await expect(page.locator('#attr-ch1-io-counter')).toHaveValue((counterBefore + 1000n).toString());
 
   // Verify Security panel (cert info, audit log, password change autocomplete).
   await page.getByRole('button', { name: 'Security' }).click();
@@ -461,7 +509,7 @@ test('Authenticated L3 flow: init/login, schema controls, -32003 dual-column mer
 
   await page.locator('#login-pw').fill(rotatedPw);
   await page.locator('button[type="submit"]').click();
-  await expect(page.getByRole('heading', { name: '0/demo' })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('heading', { name: 'Demo', level: 2 })).toBeVisible({ timeout: 60_000 });
 
   await page.getByRole('button', { name: 'Sign Out' }).click();
   await expect(page.locator('#login-title')).toBeVisible({ timeout: 15_000 });

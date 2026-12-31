@@ -122,9 +122,9 @@ static void push_task_fn(void *arg)
         s_state.temp_ver++;
         xSemaphoreGive(s_state.lock);
         (void)esp_cockpit_attribute_changed(
-            s_cockpit, "0/demo", sizeof("0/demo") - 1u, "setpoint", sizeof("setpoint") - 1u);
+            s_cockpit, "0", 1u, "demo", 4u, "setpoint", sizeof("setpoint") - 1u);
         (void)esp_cockpit_attribute_changed(
-            s_cockpit, "0/demo", sizeof("0/demo") - 1u, "temp_c", sizeof("temp_c") - 1u);
+            s_cockpit, "0", 1u, "demo", 4u, "temp_c", sizeof("temp_c") - 1u);
     }
 }
 
@@ -422,8 +422,8 @@ static esp_cockpit_callback_status_t method_e2e_ping(
 
 static const esp_cockpit_attribute_descriptor_t k_demo_attrs[] = {
     ESP_COCKPIT_ATTR_BOOL("enabled", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, "Enabled"),
-    ESP_COCKPIT_ATTR_INT32("setpoint", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 0, 100, "%", "Setpoint"),
-    ESP_COCKPIT_ATTR_DOUBLE("temp_c", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, -40.0, 125.0, "C", "Temperature"),
+    ESP_COCKPIT_ATTR_INT32_STEP("setpoint", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 0, 100, 1, "%", "Setpoint"),
+    ESP_COCKPIT_ATTR_DOUBLE_EX("temp_c", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, -40.0, 125.0, 0.5, true, 1, "C", "Temperature"),
     ESP_COCKPIT_ATTR_ENUM("mode", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, k_mode_vals, k_mode_lbls, 3, "Mode"),
     ESP_COCKPIT_ATTR_STRING("secret", ESP_COCKPIT_ACCESS_WRITE, 64, "Secret"),
 };
@@ -437,18 +437,326 @@ static const esp_cockpit_command_descriptor_t k_demo_cmds[] = {
         .id = "double_val",
         .arguments = k_double_args,
         .argument_count = 1u,
-        .result = _ESP_COCKPIT_PARAM_INIT(
-            NULL, ESP_COCKPIT_VALUE_INT32, 0, true, false,
-            false, false, 0, 0, 0.0, 0.0, 0, NULL, 0, NULL, 0, NULL, NULL),
+        .result = {
+            .type = ESP_COCKPIT_VALUE_INT32,
+            .required = true,
+        },
         .retry_safe = true,
         .invoke = cmd_double_val,
         .user_ctx = NULL,
     },
 };
 
+/* Extended multi-endpoint I/O cluster exercising int64, uint64, bitmap, raw, struct, and array. */
+typedef struct {
+    SemaphoreHandle_t lock;
+    int64_t counter;
+    uint64_t energy_wh;
+    uint64_t fault_mask;
+    uint8_t calib_blob[64];
+    size_t calib_len;
+    int32_t sched_hour;
+    bool sched_enabled;
+    int32_t levels[4];
+    size_t level_count;
+    uint32_t counter_ver;
+    uint32_t energy_ver;
+    uint32_t fault_ver;
+    uint32_t calib_ver;
+    uint32_t sched_ver;
+    uint32_t levels_ver;
+} io_state_t;
+
+static io_state_t s_io_state = {
+    .lock = NULL,
+    .counter = -1000LL,
+    .energy_wh = 420ULL,
+    .fault_mask = 0x1u,
+    .calib_blob = { 0xDE, 0xAD, 0xBE, 0xEF },
+    .calib_len = 4u,
+    .sched_hour = 8,
+    .sched_enabled = true,
+    .levels = { 20, 50, 80, 0 },
+    .level_count = 3u,
+    .counter_ver = 1u,
+    .energy_ver = 1u,
+    .fault_ver = 1u,
+    .calib_ver = 1u,
+    .sched_ver = 1u,
+    .levels_ver = 1u,
+};
+
+static bool write_ver_tok(esp_cockpit_text_t *out_ver, char *buf, size_t cap, char prefix, uint32_t ver)
+{
+    const int n = snprintf(buf, cap, "%c%" PRIu32, prefix, ver);
+    if (n <= 0 || (size_t)n >= cap) {
+        return false;
+    }
+    out_ver->data = buf;
+    out_ver->length = (size_t)n;
+    return true;
+}
+
+static bool match_ver_tok(esp_cockpit_text_t expected, char prefix, uint32_t ver)
+{
+    char cur[24];
+    const int n = snprintf(cur, sizeof(cur), "%c%" PRIu32, prefix, ver);
+    return (n > 0 && expected.data != NULL && expected.length == (size_t)n &&
+            memcmp(expected.data, cur, (size_t)n) == 0);
+}
+
+static esp_cockpit_callback_status_t io_read(
+    const char *attribute_id,
+    bool version_only,
+    esp_cockpit_read_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx)
+{
+    (void)error;
+    io_state_t *st = (io_state_t *)user_ctx;
+    if (st == NULL || attribute_id == NULL || out == NULL || out->version_buffer == NULL) {
+        return ESP_COCKPIT_CALLBACK_ERROR;
+    }
+
+    xSemaphoreTake(st->lock, portMAX_DELAY);
+    if (strcmp(attribute_id, "counter") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'c', st->counter_ver);
+        if (!version_only) {
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_INT64;
+            out->value.as.int64 = st->counter;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "energy_wh") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'w', st->energy_ver);
+        if (!version_only) {
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_UINT64;
+            out->value.as.uint64 = st->energy_wh;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "fault_mask") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'f', st->fault_ver);
+        if (!version_only) {
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_BITMAP;
+            out->value.as.bitmap = st->fault_mask;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "calib_blob") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'b', st->calib_ver);
+        if (!version_only) {
+            if (out->raw_buffer == NULL || st->calib_len > out->raw_capacity) {
+                xSemaphoreGive(st->lock);
+                return ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT;
+            }
+            if (st->calib_len > 0u) {
+                memcpy(out->raw_buffer, st->calib_blob, st->calib_len);
+            }
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_RAW;
+            out->value.as.raw.data = out->raw_buffer;
+            out->value.as.raw.length = st->calib_len;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "schedule") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'h', st->sched_ver);
+        if (!version_only) {
+            esp_cockpit_struct_field_value_t *fields = esp_cockpit_arena_alloc_fields(out->arena, 2u);
+            if (fields == NULL) {
+                xSemaphoreGive(st->lock);
+                return ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT;
+            }
+            fields[0].id = "hour";
+            fields[0].present = true;
+            fields[0].value.type = ESP_COCKPIT_VALUE_INT32;
+            fields[0].value.as.int32 = st->sched_hour;
+            fields[1].id = "enabled";
+            fields[1].present = true;
+            fields[1].value.type = ESP_COCKPIT_VALUE_BOOL;
+            fields[1].value.as.boolean = st->sched_enabled;
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_STRUCT;
+            out->value.as.object.fields = fields;
+            out->value.as.object.field_count = 2u;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "levels") == 0) {
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'l', st->levels_ver);
+        if (!version_only) {
+            esp_cockpit_value_t *items = (st->level_count > 0u)
+                ? esp_cockpit_arena_alloc_items(out->arena, st->level_count)
+                : NULL;
+            if (st->level_count > 0u && items == NULL) {
+                xSemaphoreGive(st->lock);
+                return ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT;
+            }
+            for (size_t i = 0u; i < st->level_count; ++i) {
+                items[i].type = ESP_COCKPIT_VALUE_INT32;
+                items[i].as.int32 = st->levels[i];
+            }
+            out->has_value = true;
+            out->value.type = ESP_COCKPIT_VALUE_ARRAY;
+            out->value.as.array.items = items;
+            out->value.as.array.item_count = st->level_count;
+        }
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    xSemaphoreGive(st->lock);
+    return ESP_COCKPIT_CALLBACK_ERROR;
+}
+
+static esp_cockpit_callback_status_t io_write(
+    const char *attribute_id,
+    const esp_cockpit_value_t *value,
+    esp_cockpit_text_t expected_version,
+    esp_cockpit_write_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx)
+{
+    (void)error;
+    io_state_t *st = (io_state_t *)user_ctx;
+    if (st == NULL || attribute_id == NULL || value == NULL || out == NULL || out->version_buffer == NULL) {
+        return ESP_COCKPIT_CALLBACK_ERROR;
+    }
+
+    xSemaphoreTake(st->lock, portMAX_DELAY);
+    if (strcmp(attribute_id, "counter") == 0 && value->type == ESP_COCKPIT_VALUE_INT64) {
+        if (!match_ver_tok(expected_version, 'c', st->counter_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        st->counter = value->as.int64;
+        st->counter_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'c', st->counter_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "energy_wh") == 0 && value->type == ESP_COCKPIT_VALUE_UINT64) {
+        if (!match_ver_tok(expected_version, 'w', st->energy_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        st->energy_wh = value->as.uint64;
+        st->energy_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'w', st->energy_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "fault_mask") == 0 && value->type == ESP_COCKPIT_VALUE_BITMAP) {
+        if (!match_ver_tok(expected_version, 'f', st->fault_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        st->fault_mask = value->as.bitmap;
+        st->fault_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'f', st->fault_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "calib_blob") == 0 && value->type == ESP_COCKPIT_VALUE_RAW) {
+        if (!match_ver_tok(expected_version, 'b', st->calib_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        if (value->as.raw.length > sizeof(st->calib_blob)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_ERROR;
+        }
+        if (value->as.raw.length > 0u && value->as.raw.data != NULL) {
+            memcpy(st->calib_blob, value->as.raw.data, value->as.raw.length);
+        }
+        st->calib_len = value->as.raw.length;
+        st->calib_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'b', st->calib_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "schedule") == 0 && value->type == ESP_COCKPIT_VALUE_STRUCT) {
+        if (!match_ver_tok(expected_version, 'h', st->sched_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        for (size_t i = 0u; i < value->as.object.field_count; ++i) {
+            const esp_cockpit_struct_field_value_t *f = &value->as.object.fields[i];
+            if (!f->present || f->id == NULL) {
+                continue;
+            }
+            if (strcmp(f->id, "hour") == 0 && f->value.type == ESP_COCKPIT_VALUE_INT32) {
+                st->sched_hour = f->value.as.int32;
+            } else if (strcmp(f->id, "enabled") == 0 && f->value.type == ESP_COCKPIT_VALUE_BOOL) {
+                st->sched_enabled = f->value.as.boolean;
+            }
+        }
+        st->sched_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'h', st->sched_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    if (strcmp(attribute_id, "levels") == 0 && value->type == ESP_COCKPIT_VALUE_ARRAY) {
+        if (!match_ver_tok(expected_version, 'l', st->levels_ver)) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_CONFLICT;
+        }
+        if (value->as.array.item_count > 4u) {
+            xSemaphoreGive(st->lock);
+            return ESP_COCKPIT_CALLBACK_ERROR;
+        }
+        for (size_t i = 0u; i < value->as.array.item_count; ++i) {
+            if (value->as.array.items[i].type == ESP_COCKPIT_VALUE_INT32) {
+                st->levels[i] = value->as.array.items[i].as.int32;
+            }
+        }
+        st->level_count = value->as.array.item_count;
+        st->levels_ver++;
+        (void)write_ver_tok(&out->version, out->version_buffer, out->version_capacity, 'l', st->levels_ver);
+        xSemaphoreGive(st->lock);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    xSemaphoreGive(st->lock);
+    return ESP_COCKPIT_CALLBACK_ERROR;
+}
+
+static const esp_cockpit_bitmap_bit_descriptor_t k_fault_bits[] = {
+    { 0u, "over_temp", "Over Temp" },
+    { 1u, "over_volt", "Over Volt" },
+    { 2u, "sensor_err", "Sensor Err" },
+};
+
+static const esp_cockpit_parameter_descriptor_t k_schedule_fields[] = {
+    ESP_COCKPIT_FIELD_INT32("hour", true, 0, 23, "h", "Hour"),
+    ESP_COCKPIT_FIELD_BOOL("enabled", true, "Enabled"),
+};
+
+static const esp_cockpit_parameter_descriptor_t k_level_elem =
+    ESP_COCKPIT_FIELD_INT32(NULL, true, 0, 100, "%", "Level");
+
+static const esp_cockpit_attribute_descriptor_t k_io_attrs[] = {
+    ESP_COCKPIT_ATTR_INT64_STEP("counter", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, -1000000000000LL, 1000000000000LL, 1000LL, "ticks", "Counter"),
+    ESP_COCKPIT_ATTR_UINT64_STEP("energy_wh", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 0ULL, 10000000000000ULL, 10ULL, "Wh", "Energy"),
+    ESP_COCKPIT_ATTR_BITMAP("fault_mask", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 3u, 0x7u, k_fault_bits, 3u, "Fault Mask"),
+    ESP_COCKPIT_ATTR_RAW("calib_blob", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, 64u, "Calibration Blob"),
+    ESP_COCKPIT_ATTR_STRUCT("schedule", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, k_schedule_fields, 2u, "Schedule"),
+    ESP_COCKPIT_ATTR_ARRAY("levels", ESP_COCKPIT_ACCESS_READ | ESP_COCKPIT_ACCESS_WRITE, &k_level_elem, 0u, 4u, "Levels"),
+};
+
 static const esp_cockpit_cluster_descriptor_t k_demo_clusters[] = {
     {
-        .id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
+        .endpoint_label = "Controller",
+        .cluster_label = "Demo",
         .schema_version = 1u,
         .attributes = k_demo_attrs,
         .attribute_count = sizeof(k_demo_attrs) / sizeof(k_demo_attrs[0]),
@@ -457,6 +765,20 @@ static const esp_cockpit_cluster_descriptor_t k_demo_clusters[] = {
         .read = demo_read,
         .write = demo_write,
         .user_ctx = &s_state,
+    },
+    {
+        .endpoint_id = "ch1",
+        .cluster_id = "io",
+        .endpoint_label = "Channel 1",
+        .cluster_label = "Extended I/O",
+        .schema_version = 1u,
+        .attributes = k_io_attrs,
+        .attribute_count = sizeof(k_io_attrs) / sizeof(k_io_attrs[0]),
+        .commands = NULL,
+        .command_count = 0u,
+        .read = io_read,
+        .write = io_write,
+        .user_ctx = &s_io_state,
     },
 };
 
@@ -467,12 +789,15 @@ static const esp_cockpit_parameter_descriptor_t k_ping_args[] = {
 static const esp_cockpit_method_descriptor_t k_demo_methods[] = {
     {
         .method = "com.acme.e2e.ping",
-        .cluster_id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
         .arguments = k_ping_args,
         .argument_count = 1u,
-        .result = _ESP_COCKPIT_PARAM_INIT(
-            NULL, ESP_COCKPIT_VALUE_STRING, 0, true, false,
-            false, false, 0, 0, 0.0, 0.0, 64, NULL, 0, NULL, 0, NULL, NULL),
+        .result = {
+            .type = ESP_COCKPIT_VALUE_STRING,
+            .required = true,
+            .max_bytes = 64u,
+        },
         .retry_safe = true,
         .invoke = method_e2e_ping,
         .user_ctx = NULL,
@@ -792,7 +1117,7 @@ static void fi01_snapshot_race_cb(
     new_ver = s_state.setpoint_ver;
     xSemaphoreGive(s_state.lock);
     const esp_err_t err = esp_cockpit_attribute_changed(
-        s_cockpit, "0/demo", sizeof("0/demo") - 1u, "setpoint", sizeof("setpoint") - 1u);
+        s_cockpit, "0", 1u, "demo", 4u, "setpoint", sizeof("setpoint") - 1u);
     ESP_LOGI(TAG, "[E2E-FI] FI01_MUTATED setpoint=%" PRId32 " ver=s%" PRIu32 " err=0x%x",
              new_val, new_ver, (unsigned)err);
 }
@@ -855,9 +1180,42 @@ static void handle_serial_cmd(const char *cmd)
         new_ver = s_state.setpoint_ver;
         xSemaphoreGive(s_state.lock);
         const esp_err_t err = esp_cockpit_attribute_changed(
-            s_cockpit, "0/demo", sizeof("0/demo") - 1u, "setpoint", sizeof("setpoint") - 1u);
+            s_cockpit, "0", 1u, "demo", 4u, "setpoint", sizeof("setpoint") - 1u);
         ESP_LOGI(TAG, "[E2E-CMD] ATTR_BUMP setpoint=%" PRId32 " ver=s%" PRIu32 " err=0x%x",
                  new_val, new_ver, (unsigned)err);
+    } else if (strcmp(cmd, "IO_BUMP") == 0) {
+        int64_t new_cnt = 0;
+        uint64_t new_fault = 0;
+        int32_t new_hour = 0;
+        int32_t new_lvl0 = 0;
+        xSemaphoreTake(s_io_state.lock, portMAX_DELAY);
+        s_io_state.counter += 1000LL;
+        s_io_state.counter_ver++;
+        s_io_state.fault_mask ^= 0x2u;
+        s_io_state.fault_ver++;
+        s_io_state.calib_blob[0] ^= 0xFFu;
+        s_io_state.calib_ver++;
+        s_io_state.sched_hour = (s_io_state.sched_hour + 1) % 24;
+        s_io_state.sched_ver++;
+        if (s_io_state.level_count == 0u) {
+            s_io_state.level_count = 1u;
+            s_io_state.levels[0] = 0;
+        }
+        s_io_state.levels[0] = (s_io_state.levels[0] + 5) % 101;
+        s_io_state.levels_ver++;
+        new_cnt = s_io_state.counter;
+        new_fault = s_io_state.fault_mask;
+        new_hour = s_io_state.sched_hour;
+        new_lvl0 = s_io_state.levels[0];
+        xSemaphoreGive(s_io_state.lock);
+        const esp_err_t e1 = esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "counter", 7u);
+        const esp_err_t e2 = esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "fault_mask", 10u);
+        const esp_err_t e3 = esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "calib_blob", 10u);
+        const esp_err_t e4 = esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "schedule", 8u);
+        const esp_err_t e5 = esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "levels", 6u);
+        ESP_LOGI(TAG, "[E2E-CMD] IO_BUMP counter=%" PRId64 " fault=0x%" PRIx64 " hour=%" PRId32 " lvl0=%" PRId32 " errs=%x/%x/%x/%x/%x",
+                 new_cnt, new_fault, new_hour, new_lvl0,
+                 (unsigned)e1, (unsigned)e2, (unsigned)e3, (unsigned)e4, (unsigned)e5);
     } else if (strcmp(cmd, "FACTORY_RESET") == 0) {
         const esp_err_t err = esp_cockpit_factory_reset(s_cockpit);
         ESP_LOGI(TAG, "[E2E-CMD] FACTORY_RESET err=0x%x", (unsigned)err);
@@ -1052,8 +1410,9 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_vfs_spiffs_register(&spiffs_cfg));
 
     s_state.lock = xSemaphoreCreateMutex();
+    s_io_state.lock = xSemaphoreCreateMutex();
     s_net_events = xEventGroupCreate();
-    ESP_ERROR_CHECK((s_state.lock != NULL && s_net_events != NULL) ? ESP_OK : ESP_ERR_NO_MEM);
+    ESP_ERROR_CHECK((s_state.lock != NULL && s_io_state.lock != NULL && s_net_events != NULL) ? ESP_OK : ESP_ERR_NO_MEM);
 
     const bool net_ok = init_primary_network();
     ESP_LOGI(TAG, "[E2E-NET] primary_net_ok=%d ip=%s", net_ok ? 1 : 0, s_ip_str);

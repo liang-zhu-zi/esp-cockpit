@@ -186,7 +186,10 @@ static void test_new_app_descriptor_validation(void)
 
     /* Reserved prefix on cluster, method, capability. */
     const esp_cockpit_cluster_descriptor_t bad_cluster = {
-        .id = "esp_cockpit/bad",
+        .endpoint_id = "esp_cockpit",
+        .cluster_id = "bad",
+        .endpoint_label = NULL,
+        .cluster_label = NULL,
         .schema_version = 1u,
         .attributes = NULL,
         .attribute_count = 0u,
@@ -203,7 +206,8 @@ static void test_new_app_descriptor_validation(void)
 
     const esp_cockpit_method_descriptor_t bad_method = {
         .method = "esp_cockpit.bad",
-        .cluster_id = "0/demo",
+        .endpoint_id = "0",
+        .cluster_id = "demo",
         .arguments = NULL,
         .argument_count = 0u,
         .result = ESP_COCKPIT_RESULT_VOID(),

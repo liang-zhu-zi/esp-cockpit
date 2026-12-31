@@ -1,0 +1,23 @@
+=== FULL-FEATURE EXAMPLE VERIFICATION (Config-A Wi-Fi) ===
+[EX config_a_wifi] Resetting board to capture clean boot banner...
+[EX config_a_wifi] READY: {'ip': '<LAN_IP>', 'state': 4, 'admin': 0, 'init_win': 0}
+[PASS] GET / 200 CSP ok
+[PASS] auth.initialize 200
+[PASS] read initial enabled=False(e1) setpoint=50(s1)
+[PASS] write enabled=true setpoint=77
+[PASS] stale-version write returned -32003 conflict
+[PASS] capabilities.get exposes 2 clusters, 3 capabilities, 2 custom methods
+[PASS] 0/demo extended attrs (double/enum/string/write-only/uint64) ok
+[PASS] ch1/io initial read (all composite & 64-bit/bitmap/raw types) ok
+[PASS] ch1/io write (int64, bitmap, struct w/ omitted optional, array) ok
+[PASS] ch1/io command apply_calib returned 4
+[PASS] 0/demo async command self_test completed: Self-test passed (2/2)
+[PASS] custom methods ping, get_summary (struct), and app error 1001 ok
+[EX] Hard resetting board to verify NVS persistence...
+[PASS] Persisted across reboot: enabled=True setpoint=77
+
+=== EXAMPLE config_a_wifi VERIFICATION PASSED ===
+
+=== MDNS + HTTPS CHECK AFTER ADDING espressif/mdns (Config-A Wi-Fi) ===
+MDNS_RESOLVED esp-demo.local -> <LAN_IP>
+HTTPS_ROOT: HTTP/1.1 200 OK

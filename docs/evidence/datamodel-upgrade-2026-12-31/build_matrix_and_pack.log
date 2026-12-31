@@ -1,0 +1,31 @@
+=== MINIMAL-TRIMMED BUILD (esp32s31) ===
+esp_cockpit_basic_external_network.bin binary size 0xeb7e0 bytes. Smallest app partition is 0x200000 bytes. 0x114820 bytes (54%) free.
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/bootloader/bootloader.bin 0x8000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/partition_table/partition-table.bin 0x20000 ../../../../../.gemini/antigravity/brain/77601afb-4645-4077-850c-de243053f430/scratch/matrix_verify/trimmed_build/esp_cockpit_basic_external_network.bin
+or from the "<SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build" directory
+ python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash "@flash_args"
+TRIMMED_SIZE:
+-rw-rw-r-- 1 <USER> <USER> 964576 Dec 31 04:51 <SCRATCH_ROOT>/scratch/matrix_verify/trimmed_build/esp_cockpit_basic_external_network.bin
+
+=== COMPOTE COMPONENT PACK ===
+NOTE: Saving component archive to "<SCRATCH_ROOT>/scratch/matrix_verify/pack_out/esp-cockpit_1.0.2.tgz"
+PACKED_TGZ: <SCRATCH_ROOT>/scratch/matrix_verify/pack_out/esp-cockpit_1.0.2.tgz (475384 bytes)
+ARCHIVE_AUDIT_OK
+
+=== PACKED-COMPONENT EXAMPLE BUILD (esp32s31) ===
+esp_cockpit_basic_external_network.bin binary size 0x153f90 bytes. Smallest app partition is 0x200000 bytes. 0xac070 bytes (34%) free.
+
+Project build complete. To flash, run:
+ idf.py flash
+or
+ idf.py -p PORT flash
+or
+ python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash --flash-mode dio --flash-size 16MB --flash-freq 80m 0x2000 build/bootloader/bootloader.bin 0x8000 build/partition_table/partition-table.bin 0x20000 build/esp_cockpit_basic_external_network.bin
+or from the "<SCRATCH_ROOT>/scratch/matrix_verify/packed_example/build" directory
+ python -m esptool --chip esp32s31 -b 460800 --before default-reset --after hard-reset --no-stub write-flash "@flash_args"
+-rw-rw-r-- 1 <USER> <USER> 1392528 Dec 31 04:51 build/esp_cockpit_basic_external_network.bin

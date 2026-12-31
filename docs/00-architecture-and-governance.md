@@ -105,9 +105,9 @@
 
 ## 3. 核心架构决策记录（ADR）
 
-* **ADR-01（控制面 JSON-RPC 2.0 + 大文件原生 HTTP 流）**：控制与配置采用 JSON-RPC 2.0 单条消息（`POST /rpc` 与 `/rpc/ws`），订阅绑定 WS 连接；首版不支持 Batch、SSE 或 Webhook `callback_url`。大文件/OTA 使用独立原生 HTTP 流；不预设 CBOR 优于 JSON。
+* **ADR-01（控制面 JSON-RPC 2.0 + 大文件原生 HTTP 流）**：控制与配置采用 JSON-RPC 2.0 单条消息（`POST /rpc` 与 `/rpc/ws`），订阅绑定 WS 连接；首版不支持 Batch、SSE 或 Webhook `callback_url`。控制面 JSON-RPC 支持受限短二进制 `raw`（解码后 `<= limits.maxRawBytes`，默认 `1024 B`，严格 RFC 4648 Base64 编码）及深度受限组合类型（`struct`/`array`，最大嵌套深度 `<= 2`）；`> 1 KiB` 的大文件/OTA 仍严格使用独立原生 HTTP 流（`Content-Type: application/octet-stream`），WSS 禁止 Binary 帧（Close Code `1003`）；不预设 CBOR 优于 JSON。
 * **ADR-02（Matter-inspired 四类交互，非 Matter 兼容）**：采用 `Read`、`Write`（乐观锁 `expectedVersion`）、`Invoke`（支持异步 `Operation`）和 `Subscribe` 四类原语，与少量具名 RPC 并存。使用自有 ASCII 路径与 JSON 编码，不声明 Matter 协议合规或互操作性。
-* **ADR-03（应用命名空间与数据路径正交）**：`clusterId` 采用 `"endpoint/cluster"`（小写 ASCII、数字、`_`、`-`）；应用 `namespace_id` 采用三段以上点分小写 ASCII 反向域名（如 `"com.acme.greenhouse"`），仅标记方法、Capability ID 与业务错误码（`1..INT32_MAX`）归属，不嵌入数据路径。
+* **ADR-03（应用命名空间与数据路径正交）**：数据路径采用显式双键 `endpointId` + `clusterId`（均为小写 ASCII、数字、`_`、`-`，禁含 `'/'` 与 `esp_cockpit` 保留前缀），并在 `capabilities.get` 中支持可选展示名 `endpointLabel` 与 `clusterLabel`（支撑多通道/多子设备分组与复用）；应用 `namespace_id` 采用三段以上点分小写 ASCII 反向域名（如 `"com.acme.greenhouse"`），仅标记方法、Capability ID 与业务错误码（`1..INT32_MAX`）归属，不嵌入数据路径。
 * **ADR-04（单一资源所有者与互斥网络模式）**：实例创建时显式二选一（`EXTERNAL` 或 `MANAGED_WIFI`），运行期不可切换。Kconfig 仅控制编译裁剪，不隐式选择实例模式。
 * **ADR-05（单工作线程串行与无状态持久化）**：每实例唯一工作线程按 FIFO 串行执行应用回调，并与待刷新属性路径 1:1 交替调度。组件不自动写 NVS 持久化业务属性，持久化策略与迁移由宿主应用负责。
 
@@ -124,3 +124,5 @@
 | **ODI-07** | 插件扩展框架设计 | 在推进 `HTTP_OTA`、`MANAGED_WIFI`、`SYSINFO`、`SYSLOG` 任一内置可选插件前，须先设计并评审统一的内部插件扩展框架（路由/流式挂钩、Cluster/RPC 描述符与 `capabilities.get` 注册、生命周期与 `L1` 锁边界、构建护栏解除条件）。 | [05-plugins-and-roadmap.md §5](./05-plugins-and-roadmap.md#5-后续演进执行顺序与前置任务v11-待办) | 远期规划（v1.1+ 待启动） |
 
 > **v1.0.0 发布状态**：Phase 1–5、Wave 1（C 运行时 11 项 P0 + WebUI P1 修复）、Wave 2（治理纠偏、插件护栏与 CI 加固）、Wave 3（双配置 `Config-A` Wi-Fi 与 `Config-B` Ethernet 干净提交实机 `FI-01..FI-05`、加固版 9/9 E2E、P0-1 边界、Playwright+axe-core L3、4h 预修复长稳定位并修复 WS `ping_sent_us` 误断、双配置各 1h 修复后长稳、31 分钟实机空闲超时主动 `4401` 及示例工程实机）与 Wave 4（`02/03/04` 晋升冻结规范、`idf_component.yml` 升版 `1.0.0`、`docs/06-qa-and-support-matrix.md` 组件首版门槛签署与 `v1.0.0` tag）均已完成。因不具备测试条件，macOS Safari/Chrome、Android Chrome 与手动读屏实测已在 v1.0 中取消；产品试产与量产运营门槛仍按 §2.2 由产品厂商独立签署。
+>
+> **v1.1.0 数据模型与多端点统一升级（已正式冻结发布，2026-12-31）**：鉴于当前除本仓库外尚无外部存量用户、存量客户端或存量前端，项目组已完成**就地升级并以 `v1.1.0` 正式发布**（保持 `ESP_COCKPIT_API_MAJOR = 1`、`protocolVersion = {"major": 1, "minor": 0}`、`FEXTRA protocol_major = 1`）：拆分 `endpointId` + `clusterId`（支持可选 `endpointLabel` / `clusterLabel`），扩展至 11 种数据类型（9 种标量含 `int32+step`、`number+step+precision`、`int64/uint64+step`、`bitmap`、默认 `1024 B` 的 `raw`，以及嵌套深度 `<= 2` 的 `struct`/`array`），并引入 `esp_cockpit_value_arena_t` 与 `limits` 38 项上限（预扫描器 `max_tokens = 1024`）。`02/03/04/07` 已由修订候选稿正式晋升为冻结基准；双配置实机验证与 Config-B 30 分钟长稳证据已归档于 `docs/evidence/datamodel-upgrade-2026-12-31/` 并登记于 [06-qa-and-support-matrix.md](./06-qa-and-support-matrix.md)。
