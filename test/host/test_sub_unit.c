@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
 #include "unity.h"
@@ -664,6 +665,155 @@ static void test_oversized_report_terminates_subscription_resource_limit(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
 }
 
+static esp_cockpit_callback_status_t dual_read(
+    const char *attr_id,
+    bool version_only,
+    esp_cockpit_read_result_t *out,
+    esp_cockpit_callback_error_t *error,
+    void *user_ctx)
+{
+    (void)version_only;
+    (void)error;
+    (void)user_ctx;
+    if (strcmp(attr_id, "a0") == 0 || strcmp(attr_id, "a1") == 0) {
+        out->has_value = true;
+        out->value.type = ESP_COCKPIT_VALUE_INT32;
+        out->value.as.int32 = s_temp;
+        out->version.data = s_temp_ver;
+        out->version.length = strlen(s_temp_ver);
+        return ESP_COCKPIT_CALLBACK_OK;
+    }
+    return ESP_COCKPIT_CALLBACK_ERROR;
+}
+
+static void test_no_duplicate_sequence_on_interleaved_dirty_and_emit(void)
+{
+    static const esp_cockpit_attribute_descriptor_t k_dual_attrs[] = {
+        ESP_COCKPIT_ATTR_INT32("a0", ESP_COCKPIT_ACCESS_READ, 0, 1000, "", "Attr 0"),
+        ESP_COCKPIT_ATTR_INT32("a1", ESP_COCKPIT_ACCESS_READ, 0, 1000, "", "Attr 1"),
+    };
+    static const esp_cockpit_cluster_descriptor_t k_dual_clusters[] = {
+        {
+            .endpoint_id = "0",
+            .cluster_id = "dual",
+            .endpoint_label = "Dual",
+            .cluster_label = "Dual",
+            .schema_version = 1u,
+            .attributes = k_dual_attrs,
+            .attribute_count = 2u,
+            .commands = NULL,
+            .command_count = 0u,
+            .read = dual_read,
+            .write = NULL,
+            .user_ctx = NULL,
+        },
+    };
+    static const esp_cockpit_app_descriptor_t k_dual_app = {
+        .namespace_id = "com.acme.subdup",
+        .clusters = k_dual_clusters,
+        .cluster_count = 1u,
+        .methods = NULL,
+        .method_count = 0u,
+        .capabilities = NULL,
+        .capability_count = 0u,
+        .app_error_first = 0,
+        .app_error_last = 0,
+    };
+
+    mock_store_t ms;
+    mock_store_init(&ms);
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "cockpit-dup.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_ca_pem;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_ca_pem);
+    cfg.limits.max_updates_per_second_per_subscription = 2u; /* 500 ms interval */
+
+    esp_cockpit_handle_t inst = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &k_dual_app, &inst));
+    inst->store = mock_store_ops(&ms);
+    inst->has_store = true;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_READY));
+    cockpit_sub_register_conn(inst, 0u, 1u);
+
+    const char *eids[2] = { "0", "0" };
+    const char *cids[2] = { "dual", "dual" };
+    const char *aids[2] = { "a0", "a1" };
+    char *rjson = NULL;
+    size_t rlen = 0u;
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r1", eids, cids, aids, 2u, &rjson, &rlen, NULL, NULL, NULL, NULL));
+    cockpit_free(rjson);
+
+    emit_capture_t cap;
+    memset(&cap, 0, sizeof(cap));
+    uint32_t wait_ms = 0u;
+    uint64_t last_seq[2] = { 0u, 0u };
+    int emit_counts[2] = { 0, 0 };
+
+    /* Helper macro validates strictly increasing sequence per attribute on every report. */
+    #define VERIFY_STRICT_SEQ() do { \
+        cJSON *root_ = cJSON_Parse(cap.last_json); \
+        TEST_ASSERT_NOT_NULL(root_); \
+        cJSON *u0_ = cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetObjectItem(root_, "params"), "updates"), 0); \
+        TEST_ASSERT_NOT_NULL(u0_); \
+        const char *aid_ = cJSON_GetObjectItem(cJSON_GetObjectItem(u0_, "path"), "attributeId")->valuestring; \
+        uint64_t seq_ = (uint64_t)strtoull(cJSON_GetObjectItem(u0_, "sequence")->valuestring, NULL, 10); \
+        int ai_ = (strcmp(aid_, "a0") == 0) ? 0 : 1; \
+        TEST_ASSERT_GREATER_THAN_UINT64(last_seq[ai_], seq_); \
+        last_seq[ai_] = seq_; \
+        emit_counts[ai_]++; \
+        cJSON_Delete(root_); \
+    } while (0)
+
+    /* Prime cursors: emit a0 (seq 1) then a1 (seq 1) so refresh_cursor=0, emit_attr_cursor=0. */
+    s_temp = 1;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "dual", 4u, "a0", 2u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1000000, capture_emit, &cap, &wait_ms));
+    VERIFY_STRICT_SEQ();
+
+    s_temp = 2;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "dual", 4u, "a1", 2u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1500000, capture_emit, &cap, &wait_ms));
+    VERIFY_STRICT_SEQ();
+
+    /* Queue a0 pending (seq 2) while rate-limited; refresh_cursor advances to 1. */
+    s_temp = 3;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "dual", 4u, "a0", 2u));
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1600000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(2, cap.count);
+
+    /* Interleave: mark a1 dirty (seq 2) and bump a0 again (seq 3) before Step 1 pops a0. */
+    s_temp = 4;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "dual", 4u, "a1", 2u));
+    s_temp = 5;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "dual", 4u, "a0", 2u));
+
+    /* Step 1 pops a1 (leaving dirty[a0] set); Step 2 emits a0 at seq=3 and clears pending[a0]. */
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 2000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(3, cap.count);
+    VERIFY_STRICT_SEQ();
+    TEST_ASSERT_EQUAL_UINT64(3u, last_seq[0]);
+
+    /* Step 1 pops stale dirty[a0] (still seq=3); must NOT re-emit a0 seq=3. */
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 2500000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(4, cap.count);
+    VERIFY_STRICT_SEQ();
+    TEST_ASSERT_EQUAL_UINT64(2u, last_seq[1]);
+
+    /* No stray duplicate report should remain queued for a0. */
+    TEST_ASSERT_FALSE(cockpit_sub_step_refresh(inst, 3000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(4, cap.count);
+    TEST_ASSERT_EQUAL_INT(2, emit_counts[0]);
+    TEST_ASSERT_EQUAL_INT(2, emit_counts[1]);
+
+    #undef VERIFY_STRICT_SEQ
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -676,5 +826,6 @@ int main(void)
     RUN_TEST(test_reset_runtime_refresh_fault_persistence);
     RUN_TEST(test_stale_conn_gen_rejected_and_does_not_clobber_live_conn);
     RUN_TEST(test_oversized_report_terminates_subscription_resource_limit);
+    RUN_TEST(test_no_duplicate_sequence_on_interleaved_dirty_and_emit);
     return UNITY_END();
 }

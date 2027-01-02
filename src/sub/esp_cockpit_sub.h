@@ -25,6 +25,7 @@ typedef struct {
     uint64_t conn_gen;
     uint8_t *member_paths;        /* Bitmap of subscribed flat attribute indices */
     uint8_t *pending_paths;       /* Per-sub deferred bitmap for rate-limited flushing */
+    uint64_t *last_emitted_seq;   /* Per-attr last emitted change_seq preventing duplicates */
     size_t member_count;
     size_t emit_attr_cursor;      /* Round-robin cursor across attr_count for Step 2 */
     int64_t next_send_allowed_us;
