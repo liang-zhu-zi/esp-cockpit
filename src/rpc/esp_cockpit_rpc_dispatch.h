@@ -68,6 +68,11 @@ bool cockpit_rpc_origin_matches(
     const char *device_hostname,
     uint16_t https_port);
 
+/* Shared HTTP/RPC validation helpers (SSOT for Context A preflight & Context C dispatch). */
+bool cockpit_rpc_content_type_is_json(const char *ct);
+bool cockpit_rpc_is_public_method(const char *method);
+bool cockpit_rpc_is_csrf_exempt_readonly_method(const char *method);
+
 #ifdef __cplusplus
 }
 #endif

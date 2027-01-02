@@ -4,6 +4,7 @@ import {
   parseInt64Decimal,
   parseUint64Decimal,
 } from './codec';
+import { translate, type Locale } from './i18n';
 import type { JsonObject, JsonValue, ParamConstraints, SchemaItem } from './types';
 
 export const INT32_MIN = -2147483648;
@@ -178,6 +179,16 @@ export interface ValidationOutcome {
   error?: string;
 }
 
+function fmtMsg(locale: Locale, key: string, vars?: Record<string, string | number>): string {
+  let msg = translate(locale, key);
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) {
+      msg = msg.split(`{${k}}`).join(String(v));
+    }
+  }
+  return msg;
+}
+
 /**
  * Validate a wire-shaped or string-draft value against schema constraints (all 11 types).
  * Never silently truncates strings or raw bytes; step and precision are UI hints only.
@@ -187,35 +198,36 @@ export function validateRawInput(
   raw: JsonValue,
   maxStringBytes: number,
   maxRawBytes = 1024,
+  locale: Locale = 'en',
 ): ValidationOutcome {
   if (raw === null) {
     if (constraints.nullable) {
       return { ok: true, value: null };
     }
-    return { ok: false, error: 'Value cannot be null.' };
+    return { ok: false, error: fmtMsg(locale, 'val.notNull') };
   }
 
   switch (constraints.type) {
     case 'boolean':
       if (typeof raw !== 'boolean') {
-        return { ok: false, error: 'Expected boolean value.' };
+        return { ok: false, error: fmtMsg(locale, 'val.boolExpected') };
       }
       return { ok: true, value: raw };
 
     case 'integer': {
       const s = String(raw).trim();
       if (!INTEGER_TEXT_RE.test(s)) {
-        return { ok: false, error: 'Enter a strict integer (no decimals or exponents).' };
+        return { ok: false, error: fmtMsg(locale, 'val.intStrict') };
       }
       const n = Number(s);
       if (!Number.isSafeInteger(n) || n < INT32_MIN || n > INT32_MAX) {
-        return { ok: false, error: `Integer must be between ${INT32_MIN} and ${INT32_MAX}.` };
+        return { ok: false, error: fmtMsg(locale, 'val.intRange', { min: INT32_MIN, max: INT32_MAX }) };
       }
       if (typeof constraints.minimum === 'number' && n < constraints.minimum) {
-        return { ok: false, error: `Minimum value is ${constraints.minimum}.` };
+        return { ok: false, error: fmtMsg(locale, 'val.minValue', { min: constraints.minimum }) };
       }
       if (typeof constraints.maximum === 'number' && n > constraints.maximum) {
-        return { ok: false, error: `Maximum value is ${constraints.maximum}.` };
+        return { ok: false, error: fmtMsg(locale, 'val.maxValue', { max: constraints.maximum }) };
       }
       return { ok: true, value: n };
     }
@@ -223,17 +235,17 @@ export function validateRawInput(
     case 'number': {
       const s = String(raw).trim();
       if (s.length === 0) {
-        return { ok: false, error: 'Enter a valid number.' };
+        return { ok: false, error: fmtMsg(locale, 'val.numValid') };
       }
       const n = Number(s);
       if (!Number.isFinite(n)) {
-        return { ok: false, error: 'Value must be a finite number.' };
+        return { ok: false, error: fmtMsg(locale, 'val.numFinite') };
       }
       if (typeof constraints.minimum === 'number' && n < constraints.minimum) {
-        return { ok: false, error: `Minimum value is ${constraints.minimum}.` };
+        return { ok: false, error: fmtMsg(locale, 'val.minValue', { min: constraints.minimum }) };
       }
       if (typeof constraints.maximum === 'number' && n > constraints.maximum) {
-        return { ok: false, error: `Maximum value is ${constraints.maximum}.` };
+        return { ok: false, error: fmtMsg(locale, 'val.maxValue', { max: constraints.maximum }) };
       }
       return { ok: true, value: n };
     }
@@ -242,18 +254,18 @@ export function validateRawInput(
       const s = String(raw).trim();
       const v = parseInt64Decimal(s);
       if (v === null) {
-        return { ok: false, error: 'Enter a valid signed 64-bit decimal integer.' };
+        return { ok: false, error: fmtMsg(locale, 'val.int64Valid') };
       }
       if (typeof constraints.minimum === 'string') {
         const mn = parseInt64Decimal(constraints.minimum);
         if (mn !== null && v < mn) {
-          return { ok: false, error: `Minimum value is ${constraints.minimum}.` };
+          return { ok: false, error: fmtMsg(locale, 'val.minValue', { min: constraints.minimum }) };
         }
       }
       if (typeof constraints.maximum === 'string') {
         const mx = parseInt64Decimal(constraints.maximum);
         if (mx !== null && v > mx) {
-          return { ok: false, error: `Maximum value is ${constraints.maximum}.` };
+          return { ok: false, error: fmtMsg(locale, 'val.maxValue', { max: constraints.maximum }) };
         }
       }
       return { ok: true, value: v.toString() };
@@ -263,18 +275,18 @@ export function validateRawInput(
       const s = String(raw).trim();
       const v = parseUint64Decimal(s);
       if (v === null) {
-        return { ok: false, error: 'Enter a valid unsigned 64-bit decimal integer.' };
+        return { ok: false, error: fmtMsg(locale, 'val.uint64Valid') };
       }
       if (typeof constraints.minimum === 'string') {
         const mn = parseUint64Decimal(constraints.minimum);
         if (mn !== null && v < mn) {
-          return { ok: false, error: `Minimum value is ${constraints.minimum}.` };
+          return { ok: false, error: fmtMsg(locale, 'val.minValue', { min: constraints.minimum }) };
         }
       }
       if (typeof constraints.maximum === 'string') {
         const mx = parseUint64Decimal(constraints.maximum);
         if (mx !== null && v > mx) {
-          return { ok: false, error: `Maximum value is ${constraints.maximum}.` };
+          return { ok: false, error: fmtMsg(locale, 'val.maxValue', { max: constraints.maximum }) };
         }
       }
       return { ok: true, value: v.toString() };
@@ -283,7 +295,7 @@ export function validateRawInput(
     case 'enum': {
       const s = String(raw);
       if (!constraints.enumValues || !constraints.enumValues.includes(s)) {
-        return { ok: false, error: 'Select a valid option.' };
+        return { ok: false, error: fmtMsg(locale, 'val.enumSelect') };
       }
       return { ok: true, value: s };
     }
@@ -293,44 +305,44 @@ export function validateRawInput(
       const limit = constraints.maxBytes ?? maxStringBytes;
       const bytes = utf8ByteLength(s);
       if (bytes > limit) {
-        return { ok: false, error: `Exceeds maximum length (${bytes} / ${limit} UTF-8 bytes).` };
+        return { ok: false, error: fmtMsg(locale, 'val.maxUtf8Bytes', { cur: bytes, limit }) };
       }
       return { ok: true, value: s };
     }
 
     case 'bitmap': {
       if (typeof raw !== 'string') {
-        return { ok: false, error: 'Expected hexadecimal bitmap string (e.g. 0x0).' };
+        return { ok: false, error: fmtMsg(locale, 'val.bitmapExpected') };
       }
       const bm = parseBitmapHex(raw);
       if (bm === null) {
-        return { ok: false, error: 'Invalid hexadecimal bitmap format.' };
+        return { ok: false, error: fmtMsg(locale, 'val.bitmapInvalid') };
       }
       const validMask = constraints.validMask ? parseBitmapHex(constraints.validMask) : null;
       if (validMask !== null && (bm & ~validMask) !== 0n) {
-        return { ok: false, error: 'Reserved bitmap bits cannot be set.' };
+        return { ok: false, error: fmtMsg(locale, 'val.bitmapReserved') };
       }
       return { ok: true, value: `0x${bm.toString(16)}` };
     }
 
     case 'raw': {
       if (typeof raw !== 'string') {
-        return { ok: false, error: 'Expected Base64 binary payload.' };
+        return { ok: false, error: fmtMsg(locale, 'val.rawExpected') };
       }
       const bytes = base64ToBytes(raw);
       if (bytes === null) {
-        return { ok: false, error: 'Invalid strict Base64 payload.' };
+        return { ok: false, error: fmtMsg(locale, 'val.rawInvalid') };
       }
       const limit = constraints.maxBytes ?? maxRawBytes;
       if (bytes.length > limit) {
-        return { ok: false, error: `Exceeds maximum length (${bytes.length} / ${limit} bytes).` };
+        return { ok: false, error: fmtMsg(locale, 'val.rawMaxBytes', { cur: bytes.length, limit }) };
       }
       return { ok: true, value: raw };
     }
 
     case 'struct': {
       if (typeof raw !== 'object' || Array.isArray(raw) || !constraints.fields) {
-        return { ok: false, error: 'Expected object value.' };
+        return { ok: false, error: fmtMsg(locale, 'val.objExpected') };
       }
       const obj = raw as JsonObject;
       const out: JsonObject = {};
@@ -338,11 +350,11 @@ export function validateRawInput(
         const fid = f.id ?? '';
         if (!(fid in obj) || obj[fid] === undefined) {
           if (f.required) {
-            return { ok: false, error: `Missing required field "${f.label ?? fid}".` };
+            return { ok: false, error: fmtMsg(locale, 'val.missingField', { field: f.label ?? fid }) };
           }
           continue;
         }
-        const res = validateRawInput(f, obj[fid], maxStringBytes, maxRawBytes);
+        const res = validateRawInput(f, obj[fid], maxStringBytes, maxRawBytes, locale);
         if (!res.ok) {
           return { ok: false, error: `${f.label ?? fid}: ${res.error}` };
         }
@@ -353,19 +365,19 @@ export function validateRawInput(
 
     case 'array': {
       if (!Array.isArray(raw) || !constraints.element) {
-        return { ok: false, error: 'Expected array value.' };
+        return { ok: false, error: fmtMsg(locale, 'val.arrExpected') };
       }
       const minI = constraints.minItems ?? 0;
       const maxI = constraints.maxItems ?? 32;
       if (raw.length < minI) {
-        return { ok: false, error: `Requires at least ${minI} item(s).` };
+        return { ok: false, error: fmtMsg(locale, 'val.arrMin', { min: minI }) };
       }
       if (raw.length > maxI) {
-        return { ok: false, error: `Allows at most ${maxI} item(s).` };
+        return { ok: false, error: fmtMsg(locale, 'val.arrMax', { max: maxI }) };
       }
       const out: JsonValue[] = [];
       for (let i = 0; i < raw.length; i++) {
-        const res = validateRawInput(constraints.element, raw[i], maxStringBytes, maxRawBytes);
+        const res = validateRawInput(constraints.element, raw[i], maxStringBytes, maxRawBytes, locale);
         if (!res.ok) {
           return { ok: false, error: `[${i}]: ${res.error}` };
         }
@@ -375,7 +387,7 @@ export function validateRawInput(
     }
 
     default:
-      return { ok: false, error: 'Unsupported parameter type.' };
+      return { ok: false, error: fmtMsg(locale, 'val.unsupportedType') };
   }
 }
 

@@ -15,6 +15,14 @@ extern "C" {
 #define COCKPIT_KDF_VERSION      1u
 #define COCKPIT_KDF_ALG_PBKDF2   1u
 
+/* Stored iteration count sanity bounds (matches Kconfig range on ESP-IDF targets). */
+#ifdef ESP_PLATFORM
+#define COCKPIT_KDF_MIN_VERIFY_ITERATIONS 100000u
+#else
+#define COCKPIT_KDF_MIN_VERIFY_ITERATIONS 1000u
+#endif
+#define COCKPIT_KDF_MAX_VERIFY_ITERATIONS 1000000u
+
 /* Compute PBKDF2-HMAC-SHA-256.
  * On ESP-IDF targets uses PSA-yielded precomp HMAC with ~576 B SRAM workspace,
  * yielding every 2,000 iterations and polling *cancel_flag. */

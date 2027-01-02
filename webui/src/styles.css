@@ -635,11 +635,23 @@ input[type="checkbox"][role="switch"] {
   outline-offset: 2px;
 }
 
+.badge-lost {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+}
+
 .diff-changed {
   background: var(--warn-bg);
-  border-left: 3px solid var(--warn-text);
+  border-left: 3px solid var(--warn-fg);
   padding: 0.1rem 0.35rem;
   border-radius: 0.2rem;
+}
+
+.kv-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

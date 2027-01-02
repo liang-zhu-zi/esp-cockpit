@@ -15,6 +15,7 @@ import {
   canUseIntSlider,
   canUseNumberSlider,
   formatReadOnlyValue,
+  valuesEqualForSchema,
 } from '../components/ValueControl';
 import {
   detectLocale,
@@ -447,5 +448,129 @@ describe('11-type codecs, validation, and slider eligibility', () => {
     expect(parseBigIntSafe('not-a-number')).toBeNull();
     expect(isNewerSequence('bad', '10')).toBe(false);
     expect(isNewerSequence('11', 'bad')).toBe(true);
+  });
+
+  it('compares schema values canonically across numeric drafts and struct key order', () => {
+    const structSchema: AttributeSchema = {
+      kind: 'attribute',
+      id: 'sched',
+      type: 'struct',
+      nullable: false,
+      access: ['read', 'write'],
+      fields: [
+        { id: 'hour', required: true, type: 'integer', nullable: false, minimum: 0, maximum: 23 },
+        { id: 'gain', required: true, type: 'number', nullable: false },
+      ],
+    };
+    expect(
+      valuesEqualForSchema(structSchema, { gain: '1.5', hour: '15' }, { hour: 15, gain: 1.5 }),
+    ).toBe(true);
+    expect(
+      valuesEqualForSchema(structSchema, { gain: '2.0', hour: '15' }, { hour: 15, gain: 1.5 }),
+    ).toBe(false);
+  });
+
+  it('localizes validation errors in en/zh and keeps full dictionary key parity', () => {
+    expect(Object.keys(DICTS.en).sort()).toEqual(Object.keys(DICTS.zh).sort());
+    const zhOut = validateRawInput({ type: 'integer', nullable: false, minimum: 0, maximum: 10 }, '99', 64, 32, 'zh');
+    expect(zhOut.ok).toBe(false);
+    expect(zhOut.error).toContain('最大值');
+    const enOut = validateRawInput({ type: 'integer', nullable: false, minimum: 0, maximum: 10 }, '99', 64, 32, 'en');
+    expect(enOut.ok).toBe(false);
+    expect(enOut.error).toContain('Maximum value');
+  });
+
+  it('ignores depth > 2 nested schemas and invalid bitmap/int64/uint64 definitions', () => {
+    const depth3: SchemaItem[] = [
+      {
+        kind: 'attribute',
+        id: 'deep',
+        type: 'struct',
+        nullable: false,
+        access: ['read'],
+        fields: [
+          {
+            id: 'a',
+            required: true,
+            type: 'struct',
+            nullable: false,
+            fields: [
+              { id: 'b', required: true, type: 'struct', nullable: false, fields: [{ id: 'c', required: true, type: 'boolean', nullable: false }] },
+            ],
+          },
+        ],
+      },
+    ];
+    expect(isClusterSchemaValid(depth3)).toBe(false);
+
+    const badBitmap: SchemaItem[] = [
+      {
+        kind: 'attribute',
+        id: 'bm',
+        type: 'bitmap',
+        nullable: false,
+        access: ['read'],
+        bitWidth: 8,
+        validMask: '0x1',
+        bits: [{ bit: 1, id: 'mismatch' }],
+      },
+    ];
+    expect(isClusterSchemaValid(badBitmap)).toBe(false);
+  });
+
+  it('prevents stale WebSocket close events (including 4401) from breaking a reconnected session', () => {
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      static OPEN = 1;
+      readyState = 1;
+      listeners = new Map<string, ((ev: unknown) => void)[]>();
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+      addEventListener(type: string, cb: (ev: unknown) => void) {
+        const list = this.listeners.get(type) ?? [];
+        list.push(cb);
+        this.listeners.set(type, list);
+      }
+      emit(type: string, ev: unknown = {}) {
+        for (const cb of this.listeners.get(type) ?? []) cb(ev);
+      }
+      send(_data: string) {}
+      close(_code?: number, _reason?: string) {
+        this.readyState = 3;
+      }
+    }
+
+    const origWs = globalThis.WebSocket;
+    const origWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { WebSocket: unknown }).WebSocket = FakeSocket;
+    (globalThis as { window: unknown }).window = { location: { protocol: 'https:', host: 'dev.local' } };
+    try {
+      const onAuthRevoked = vi.fn();
+      const onClose = vi.fn();
+      const onOpen = vi.fn();
+      const client = new WsClient({ onOpen, onClose, onAuthRevoked });
+
+      client.connect();
+      const ws1 = sockets[0];
+      ws1.emit('open');
+      expect(onOpen).toHaveBeenCalledTimes(1);
+
+      client.disconnect();
+      client.connect();
+      const ws2 = sockets[1];
+      ws2.emit('open');
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      expect(client.isOpen()).toBe(true);
+
+      // Delayed 4401 close from ws1 must be ignored completely.
+      ws1.emit('close', { code: 4401 });
+      expect(onAuthRevoked).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(client.isOpen()).toBe(true);
+    } finally {
+      (globalThis as { WebSocket: unknown }).WebSocket = origWs;
+      (globalThis as { window: unknown }).window = origWin;
+    }
   });
 });

@@ -398,20 +398,23 @@ static esp_err_t platform_generate_csr_with_key(
 
     uint8_t *pend_pem = NULL;
     size_t pend_len = 0u;
+    size_t pend_cap = 0u;
     bool loaded_existing = false;
     esp_err_t res = ESP_FAIL;
 
     if (reuse_pending && read_store_blob_alloc(store, COCKPIT_PKI_KEY_PEND, &pend_pem, &pend_len) == ESP_OK) {
+        pend_cap = pend_len;
         if (mbedtls_pk_parse_key(&pk, pend_pem, pend_len, NULL, 0) == 0 &&
             mbedtls_pk_get_bitlen(&pk) == 256u) {
             loaded_existing = true;
         } else {
             mbedtls_pk_free(&pk);
             mbedtls_pk_init(&pk);
-            cockpit_zeroize(pend_pem, pend_len);
+            cockpit_zeroize(pend_pem, pend_cap);
             cockpit_free(pend_pem);
             pend_pem = NULL;
             pend_len = 0u;
+            pend_cap = 0u;
         }
     }
 
@@ -434,6 +437,7 @@ static esp_err_t platform_generate_csr_with_key(
             res = ESP_ERR_NO_MEM;
             goto cleanup;
         }
+        pend_cap = COCKPIT_KEY_MAX_PEM_BYTES;
         if (mbedtls_pk_write_key_pem(&pk, pend_pem, COCKPIT_KEY_MAX_PEM_BYTES) != 0) {
             goto cleanup;
         }
@@ -470,7 +474,8 @@ static esp_err_t platform_generate_csr_with_key(
 
 cleanup:
     if (pend_pem != NULL) {
-        cockpit_zeroize(pend_pem, pend_len);
+        /* Wipe exact allocated capacity in case mbedtls_pk_write_key_pem() failed mid-write. */
+        cockpit_zeroize(pend_pem, pend_cap);
         cockpit_free(pend_pem);
     }
     mbedtls_x509write_csr_free(&req);
@@ -729,20 +734,23 @@ static esp_err_t platform_generate_csr_with_key(
     EVP_PKEY *pkey = NULL;
     uint8_t *pend_pem = NULL;
     size_t pend_len = 0u;
+    size_t pend_cap = 0u;
     bool loaded_existing = false;
     esp_err_t res = ESP_FAIL;
 
     if (reuse_pending && read_store_blob_alloc(store, COCKPIT_PKI_KEY_PEND, &pend_pem, &pend_len) == ESP_OK) {
+        pend_cap = pend_len;
         BIO *kb = BIO_new_mem_buf(pend_pem, (int)(pend_len - 1u));
         pkey = (kb != NULL) ? PEM_read_bio_PrivateKey(kb, NULL, NULL, NULL) : NULL;
         BIO_free(kb);
         if (pkey != NULL) {
             loaded_existing = true;
         } else {
-            cockpit_zeroize(pend_pem, pend_len);
+            cockpit_zeroize(pend_pem, pend_cap);
             cockpit_free(pend_pem);
             pend_pem = NULL;
             pend_len = 0u;
+            pend_cap = 0u;
         }
     }
 
@@ -765,18 +773,24 @@ static esp_err_t platform_generate_csr_with_key(
         char *raw = NULL;
         const long rlen = BIO_get_mem_data(kb, &raw);
         if (rlen <= 0 || (size_t)rlen + 1u > COCKPIT_KEY_MAX_PEM_BYTES) {
+            if (raw != NULL && rlen > 0) {
+                cockpit_zeroize(raw, (size_t)rlen);
+            }
             BIO_free(kb);
             goto cleanup;
         }
         pend_len = (size_t)rlen + 1u;
         pend_pem = (uint8_t *)cockpit_alloc_psram_preferred(pend_len);
         if (pend_pem == NULL) {
+            cockpit_zeroize(raw, (size_t)rlen);
             BIO_free(kb);
             res = ESP_ERR_NO_MEM;
             goto cleanup;
         }
+        pend_cap = pend_len;
         memcpy(pend_pem, raw, (size_t)rlen);
         pend_pem[rlen] = '\0';
+        cockpit_zeroize(raw, (size_t)rlen);
         BIO_free(kb);
 
         res = store->set_blob(store->ctx, COCKPIT_PKI_KEY_PEND, pend_pem, pend_len);
@@ -831,7 +845,7 @@ static esp_err_t platform_generate_csr_with_key(
 
 cleanup:
     if (pend_pem != NULL) {
-        cockpit_zeroize(pend_pem, pend_len);
+        cockpit_zeroize(pend_pem, pend_cap);
         cockpit_free(pend_pem);
     }
     EVP_PKEY_free(pkey);
@@ -1110,7 +1124,8 @@ esp_err_t cockpit_pki_import_certificate_ex(
     bool authenticated_admin)
 {
     if (inst == NULL || cert_pem == NULL || cert_pem_len < 2u ||
-        cert_pem[cert_pem_len - 1u] != '\0') {
+        cert_pem[cert_pem_len - 1u] != '\0' ||
+        memchr(cert_pem, '\0', cert_pem_len - 1u) != NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (cert_pem_len > COCKPIT_CERT_MAX_PEM_BYTES) {
@@ -1235,7 +1250,8 @@ esp_err_t cockpit_pki_import_certificate_ex(
         inst->cert_info = info;
         inst->has_pending_csr = false;
         inst->identity_usable = true;
-        inst->https_locked = info.is_expired;
+        /* Recompute expiry/https_locked from live time_trusted rather than the pre-lock snapshot. */
+        cockpit_pki_refresh_time_status_locked(inst, cockpit_time_utc_sec());
         cockpit_mutex_unlock(&inst->state_lock);
     }
 

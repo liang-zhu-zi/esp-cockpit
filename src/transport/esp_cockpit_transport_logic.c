@@ -3,6 +3,7 @@
 #include <string.h>
 #include "core/esp_cockpit_osal.h"
 #include "rpc/esp_cockpit_json_scan.h"
+#include "rpc/esp_cockpit_rpc_dispatch.h"
 
 const char *cockpit_tp_http_status_str(uint16_t code)
 {
@@ -124,6 +125,42 @@ bool cockpit_tp_json_preflight_within_limits(
     return (tokens > 0u);
 }
 
+static void wipe_json_password_fields(const cJSON *root)
+{
+    if (!cJSON_IsObject(root)) {
+        return;
+    }
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(root, "params");
+    if (!cJSON_IsObject(params)) {
+        return;
+    }
+    static const char *const k_pw_keys[] = { "password", "currentPassword", "newPassword" };
+    for (size_t i = 0u; i < 3u; i++) {
+        const cJSON *n = cJSON_GetObjectItemCaseSensitive(params, k_pw_keys[i]);
+        if (cJSON_IsString(n) && n->valuestring != NULL) {
+            cockpit_zeroize(n->valuestring, strlen(n->valuestring));
+        }
+    }
+}
+
+static bool has_only_envelope_keys(const cJSON *obj)
+{
+    const cJSON *ch = obj->child;
+    while (ch != NULL) {
+        if (ch->string == NULL) {
+            return false;
+        }
+        if (strcmp(ch->string, "jsonrpc") != 0 &&
+            strcmp(ch->string, "id") != 0 &&
+            strcmp(ch->string, "method") != 0 &&
+            strcmp(ch->string, "params") != 0) {
+            return false;
+        }
+        ch = ch->next;
+    }
+    return true;
+}
+
 char *cockpit_tp_extract_json_id_light(const char *body, size_t len)
 {
     if (body == NULL || len == 0u ||
@@ -148,6 +185,7 @@ char *cockpit_tp_extract_json_id_light(const char *body, size_t len)
     if (cJSON_IsString(id_n) && id_n->valuestring != NULL && id_n->valuestring[0] != '\0') {
         out = (char *)cockpit_memdup(id_n->valuestring, strlen(id_n->valuestring) + 1u);
     }
+    wipe_json_password_fields(root);
     cJSON_Delete(root);
     return out;
 }
@@ -536,9 +574,115 @@ bool cockpit_tp_has_pending_ctrl(
 
 bool cockpit_tp_can_enqueue_outbound(bool draining, bool is_notify, bool has_httpd_req)
 {
-    /* Callers retain ownership of payload and httpd_req whenever false is returned. */
-    if (draining && !is_notify && has_httpd_req) {
-        return false;
+    /* Refuse all outbound data/notify enqueues during drain; Close frames use pending_close_code. */
+    (void)is_notify;
+    (void)has_httpd_req;
+    return !draining;
+}
+
+cockpit_http_preflight_action_t cockpit_tp_preflight_http_rpc(
+    const char *body,
+    size_t body_len,
+    size_t max_id_bytes,
+    bool has_valid_session,
+    const char *session_csrf_hex,
+    const char *req_csrf_hdr,
+    char **out_req_id,
+    int32_t *out_err_code,
+    const char **out_err_msg)
+{
+    if (out_req_id != NULL) {
+        *out_req_id = NULL;
     }
-    return true;
+    if (out_err_code != NULL) {
+        *out_err_code = 0;
+    }
+    if (out_err_msg != NULL) {
+        *out_err_msg = NULL;
+    }
+    if (body == NULL || body_len == 0u ||
+        !cockpit_tp_json_preflight_within_limits(
+            body, body_len, COCKPIT_JSON_MAX_DEPTH, COCKPIT_JSON_MAX_TOKENS)) {
+        if (out_err_code != NULL) *out_err_code = -32700;
+        if (out_err_msg != NULL) *out_err_msg = "parse_error";
+        return COCKPIT_HTTP_PREFLIGHT_JSON_ERROR;
+    }
+    const char *parse_end = NULL;
+    cJSON *root = cJSON_ParseWithLengthOpts(body, body_len, &parse_end, 0);
+    if (root == NULL) {
+        if (out_err_code != NULL) *out_err_code = -32700;
+        if (out_err_msg != NULL) *out_err_msg = "parse_error";
+        return COCKPIT_HTTP_PREFLIGHT_JSON_ERROR;
+    }
+    const char *buf_end = body + body_len;
+    const char *tail = (parse_end != NULL) ? parse_end : buf_end;
+    while (tail < buf_end && is_json_ws(*tail)) {
+        tail++;
+    }
+    if (tail != buf_end) {
+        wipe_json_password_fields(root);
+        cJSON_Delete(root);
+        if (out_err_code != NULL) *out_err_code = -32700;
+        if (out_err_msg != NULL) *out_err_msg = "parse_error";
+        return COCKPIT_HTTP_PREFLIGHT_JSON_ERROR;
+    }
+    if (!cJSON_IsObject(root) || !has_only_envelope_keys(root)) {
+        wipe_json_password_fields(root);
+        cJSON_Delete(root);
+        if (out_err_code != NULL) *out_err_code = -32600;
+        if (out_err_msg != NULL) *out_err_msg = "invalid_request";
+        return COCKPIT_HTTP_PREFLIGHT_JSON_ERROR;
+    }
+    const cJSON *jver = cJSON_GetObjectItemCaseSensitive(root, "jsonrpc");
+    const cJSON *id_n = cJSON_GetObjectItemCaseSensitive(root, "id");
+    const cJSON *method_n = cJSON_GetObjectItemCaseSensitive(root, "method");
+    const cJSON *params_n = cJSON_GetObjectItemCaseSensitive(root, "params");
+
+    if (!cJSON_IsString(jver) || jver->valuestring == NULL || strcmp(jver->valuestring, "2.0") != 0 ||
+        !cJSON_IsString(method_n) || method_n->valuestring == NULL || method_n->valuestring[0] == '\0' ||
+        !cJSON_IsString(id_n) || id_n->valuestring == NULL || id_n->valuestring[0] == '\0' ||
+        (max_id_bytes > 0u && strlen(id_n->valuestring) > max_id_bytes)) {
+        wipe_json_password_fields(root);
+        cJSON_Delete(root);
+        if (out_err_code != NULL) *out_err_code = -32600;
+        if (out_err_msg != NULL) *out_err_msg = "invalid_request";
+        return COCKPIT_HTTP_PREFLIGHT_JSON_ERROR;
+    }
+
+    if (out_req_id != NULL) {
+        *out_req_id = (char *)cockpit_memdup(id_n->valuestring, strlen(id_n->valuestring) + 1u);
+    }
+
+    const char *method = method_n->valuestring;
+    const bool pub = cockpit_rpc_is_public_method(method);
+
+    /* Step 3: Uniform session gate. */
+    if (!pub && !has_valid_session) {
+        wipe_json_password_fields(root);
+        cJSON_Delete(root);
+        return COCKPIT_HTTP_PREFLIGHT_HTTP_401;
+    }
+
+    /* Step 4: Fail-closed CSRF gate for state-changing HTTP RPCs. */
+    if (!pub && !cockpit_rpc_is_csrf_exempt_readonly_method(method)) {
+        if (!cockpit_session_verify_csrf(
+                session_csrf_hex,
+                req_csrf_hdr,
+                (req_csrf_hdr != NULL) ? strlen(req_csrf_hdr) : 0u)) {
+            wipe_json_password_fields(root);
+            cJSON_Delete(root);
+            return COCKPIT_HTTP_PREFLIGHT_HTTP_403;
+        }
+    }
+
+    if (strcmp(method, "esp_cockpit.auth.status") == 0 &&
+        (params_n == NULL || (cJSON_IsObject(params_n) && params_n->child == NULL))) {
+        wipe_json_password_fields(root);
+        cJSON_Delete(root);
+        return COCKPIT_HTTP_PREFLIGHT_AUTH_STATUS_FASTPATH;
+    }
+
+    wipe_json_password_fields(root);
+    cJSON_Delete(root);
+    return COCKPIT_HTTP_PREFLIGHT_ENQUEUE;
 }

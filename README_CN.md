@@ -4,7 +4,7 @@
 
 一个独立、模块化的 ESP-IDF 组件，用于通过 HTTPS/WSS 之上的 JSON-RPC 2.0 在 Espressif SoC 上构建安全的本地 Web 管理门户。
 
-> **当前状态**：**`v1.1.1` 具备发布条件（双配置干净提交实机回归已在 `esp32s31` 全数通过：Config-B Ethernet `8a93791`、Config-A Wi-Fi STA `388bf23`，零 `-dirty`）**。基于 `v1.1.0` 冻结规范 `docs/02/03/04/07`（`include/esp_cockpit.h` 零改动：34 个公共 API、11 种类型、38 项 `limits`），`v1.1.1` 修复了评审发现的全部 P0/P1/P2 问题（以及实机回归捕获的 `lifecycle_task_fn` 过期 `cur_st` 恢复缺陷），WebUI 升至 `--bundle-version 2`（原始 `106,609 B` → Gzip `33,236 B`），通过 Host L1（`17/17`，ASan/UBSan）、WebUI Vitest（`19/19`）、`compote component pack`（`esp-cockpit_1.1.1.tgz`，`488,027 B`，清单审计通过；解包示例构建 `1,396,960 B`）及双配置完整干净提交实机回归（**Config-B 与 Config-A**：9/9 E2E 含 `ch1_io_wss_push=5/5` 与 SoftAP 恢复 `ALL=PASS`、P0-1、`FI-01..FI-05`、Playwright + axe-core L3 `2 passed`、全特性示例含 NVS 持久化、5 min 含 `ch1/io` 11 类型 `stress_5x5.py` + 2 轮 Test D `overall_pass=true`：Config-B HTTP `1,501/0`、WSS `2,994` 消息；Config-A HTTP `1,502/0`、WSS `2,996` 消息；`0` 丢包/`fatal`/`ctrl_queue_full`）。31 份脱敏证据（配对 `host.log` + `serial.log` + `sdkconfig` + `SHA256SUMS.txt`）已归档于 `docs/evidence/v1.1.1-closure-2026-12-31/`。此前 `v1.1.0` Config-B 30 分钟长稳与 `v1.0.0` 双配置 1h 5+5 长稳及 Config-B 30 分钟空闲超时 `4401` 承袭保留。`v1.0.0` 浏览器人工验收覆盖 Windows Edge/Chrome 与 iOS Safari（**macOS Safari/Chrome、Android Chrome 与手动读屏实测因不具备测试条件已在 v1.0 取消**）。产品/量产签署仍由产品厂商依据 `docs/06-qa-and-support-matrix.md` 独立负责。
+> **当前状态**：**`v1.1.2` 加固更新（已完成评审 P1/P2 全部修复；WebUI 升至 `--bundle-version 3`；待下一轮实机补跑 30 分钟复合类型推送回归）**。基于 `v1.1.0` 冻结规范 `docs/02/03/04/07`（`include/esp_cockpit.h` 零改动：34 个公共 API、11 种类型、38 项 `limits`），`v1.1.2` 修复了 `v1.1.1` 项目评审发现的全部 P1/P2 问题（传输层停机/热重载竞态、worker 退出等待、Context A HTTP RPC 预检与 `200 OK` `-32006` 语义、订阅过期 `conn_gen` 拒绝与超限报告终止、`emit_error()` 长度钳制、静态配额锁、`factory_reset()` 原子 RAM/事件语义、KDF 迭代上下界、PKI/传输层敏感缓冲清零、WebUI 可空 `struct`/`array`、`WsClient` 旧连接竞态、冲突校验与 Diff 修正、`raw` 复制/`.bin` 导出、中英文校验提示、示例回调异步化、Flow 6 动态证书指纹核验及无硬件 Mock Playwright + axe-core L3 套件）。`v1.1.1` 双配置干净提交实机回归证据（Config-B Ethernet `8a93791`、Config-A Wi-Fi STA `388bf23`，零 `-dirty`）保留归档于 `docs/evidence/v1.1.1-closure-2026-12-31/`。此前 `v1.1.0` Config-B 30 分钟长稳与 `v1.0.0` 双配置 1h 5+5 长稳及 Config-B 30 分钟空闲超时 `4401` 承袭保留。`v1.0.0` 浏览器人工验收覆盖 Windows Edge/Chrome 与 iOS Safari（**macOS Safari/Chrome、Android Chrome 与手动读屏实测因不具备测试条件已在 v1.0 取消**）。产品/量产签署仍由产品厂商依据 `docs/06-qa-and-support-matrix.md` 独立负责。
 
 ## 目标基线
 
@@ -23,10 +23,10 @@
 - `assets/` — 预构建 `webui_default.gz`、`webui_default.NOTICE`（Preact MIT）、Top 10k `weak_passwords_default.txt` 与 `weak_passwords_default.NOTICE`
 - `examples/basic_external_network/` — 可运行 ESP-IDF 参考示例（默认 Config-B 以太网，可通过 Kconfig 切换至 Config-A Wi-Fi STA）
 - `test_apps/bsp_smoke_test/` — ESP32-S31 BSP 冒烟测试工程与宿主机验证脚本
-- `test_apps/cockpit_e2e_test/` — 组件级 E2E、边界与 5+5 压测工程（`e2e_verify.py`、`stress_5x5.py`、`idle_timeout_verify.py`）
+- `test_apps/cockpit_e2e_test/` — 组件级 E2E、边界与 5+5 压测工程（`e2e_verify.py`、`p0_boundary_verify.py`、`fi_verify.py`、`stress_5x5.py`、`idle_timeout_verify.py`、`verify_example.py`）
 - `test/include/esp_cockpit_test_fi.h` — 私有白盒故障注入头文件（仅测试构建使用）
 - `test/host/` — Linux 宿主机测试（Unity、ASan/UBSan、FI 钩子、`gnu17`/`gnu23`/`gnu++20`/`gnu++26`、CMake 校验器、打包工具与 `ECWP` 生成器测试）
-- `test/e2e_webui/` — Playwright + axe-core 实机浏览器 L3 测试套件
+- `test/e2e_webui/` — Playwright + axe-core 浏览器 L3 测试套件（实机 `cockpit.spec.ts` 与无硬件 Mock `npm run test:mock` / `mock.spec.ts`）
 - `docs/` — 治理规则、PRD、冻结 v1.0 / v1.1.x 规范、内部设计、QA 支持矩阵与脱敏证据归档（入口：[docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md)）
 
 ## 安装
@@ -37,7 +37,7 @@
 dependencies:
   esp-cockpit:
     git: "https://github.com/liang-zhu-zi/esp-cockpit.git"
-    version: "v1.1.1"
+    version: "v1.1.2"
 ```
 
 从 ESP Component Registry 引用时，请填写发布命名空间前缀（`<namespace>/esp-cockpit`）：
@@ -122,7 +122,7 @@ python3 tools/pack_webui.py \
   --input webui/dist/index.html \
   --output assets/webui_default.gz \
   --protocol-major 1 \
-  --bundle-version 1
+  --bundle-version 3
 ```
 
 对通过 `esp_cockpit_frontend_install_*()` 安装的 Flash FS 更新包进行签名时，传入 `--key <p256-private-key.pem>`（需要 `cryptography`）。可使用 `gzip -t <bundle.gz>` 验证标准工具兼容性。

@@ -4,7 +4,7 @@
 
 An independent, modular ESP-IDF component for building secure local Web Portals on Espressif SoCs using JSON-RPC 2.0 over HTTPS/WSS.
 
-> **Current Status**: **`v1.1.1` ready for release (dual-config clean-commit regression passed on `esp32s31`: Config-B Ethernet `8a93791`, Config-A Wi-Fi STA `388bf23`, zero `-dirty`)**. Built on frozen `v1.1.0` specifications `docs/02/03/04/07` (`include/esp_cockpit.h` unchanged: 34 public APIs, 11 types, 38 `limits`), `v1.1.1` fixes all P0/P1/P2 review findings (plus a lifecycle `cur_st` recovery bug caught during live regression), bumps WebUI to `--bundle-version 2` (`106,609 B` raw → `33,236 B` gz), passes Host L1 (`17/17`, ASan/UBSan), WebUI Vitest (`19/19`), `compote component pack` (`esp-cockpit_1.1.1.tgz`, `488,027 B`, archive audited; unpacked example `1,396,960 B`), and full dual-config live-board regression (**Config-B & Config-A**: 9/9 E2E w/ `ch1_io_wss_push=5/5` & recovery AP `ALL=PASS`, P0-1, `FI-01..FI-05`, Playwright + axe-core L3 `2 passed`, full-feature example w/ NVS persistence, and 5-min `ch1/io` 11-type `stress_5x5.py` + 2-round Test D `overall_pass=true`: Config-B HTTP `1,501/0`, WSS `2,994` msgs; Config-A HTTP `1,502/0`, WSS `2,996` msgs; `0` drops/`fatal`/`ctrl_queue_full`). All 31 sanitized evidence files (paired `host.log` + `serial.log` + `sdkconfig` + `SHA256SUMS.txt`) are archived in `docs/evidence/v1.1.1-closure-2026-12-31/`. Prior `v1.1.0` Config-B 30-min stress and `v1.0.0` dual-config 1h 5+5 soaks + Config-B 30-min idle-timeout `4401` carry forward. Browser verification for `v1.0.0` ran on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
+> **Current Status**: **`v1.1.2` hardening update (P1/P2 review fixes closed; WebUI `--bundle-version 3`; pending next live-board 30-min composite-push regression pass)**. Built on frozen `v1.1.0` specifications `docs/02/03/04/07` (`include/esp_cockpit.h` unchanged: 34 public APIs, 11 types, 38 `limits`), `v1.1.2` resolves all P1/P2 findings from the `v1.1.1` project review (transport shutdown/reload draining races, unbounded worker join, Context A HTTP RPC preflight & `200 OK` `-32006` busy semantics, subscription stale `conn_gen` rejection & oversized report termination, `emit_error()` clamping, static quota locks, `factory_reset()` atomic RAM/event semantics, KDF iteration bounds, PKI/transport secret zeroization, WebUI nullable `struct`/`array`, `WsClient` stale-socket guard, conflict validation/diff fixes, `raw` Copy/`.bin` export, EN/ZH validation i18n, async example event handling, dynamic Flow 6 cert check, and hardware-less mock Playwright + axe-core L3 suite). `v1.1.1` dual-config live-board regression evidence (Config-B Ethernet `8a93791`, Config-A Wi-Fi STA `388bf23`, zero `-dirty`) remains archived in `docs/evidence/v1.1.1-closure-2026-12-31/`. Prior `v1.1.0` Config-B 30-min stress and `v1.0.0` dual-config 1h 5+5 soaks + Config-B 30-min idle-timeout `4401` carry forward. Browser verification for `v1.0.0` ran on Windows Edge/Chrome and iOS Safari (**macOS Safari/Chrome, Android Chrome, and manual screen-reader testing were cancelled for v1.0 due to unavailable test conditions**). Product/manufacturing sign-offs remain manufacturer responsibilities per `docs/06-qa-and-support-matrix.md`.
 
 ## Target Baseline
 
@@ -23,10 +23,10 @@ An independent, modular ESP-IDF component for building secure local Web Portals 
 - `assets/` — Prebuilt `webui_default.gz`, `webui_default.NOTICE` (Preact MIT), Top 10k `weak_passwords_default.txt`, and `weak_passwords_default.NOTICE`
 - `examples/basic_external_network/` — Runnable ESP-IDF reference example (Ethernet Config-B default, optional Wi-Fi STA Config-A via Kconfig)
 - `test_apps/bsp_smoke_test/` — ESP32-S31 BSP smoke test app and host verifier
-- `test_apps/cockpit_e2e_test/` — Component-level E2E, boundary, and 5+5 stress test app (`e2e_verify.py`, `stress_5x5.py`, `idle_timeout_verify.py`)
+- `test_apps/cockpit_e2e_test/` — Component-level E2E, boundary, and 5+5 stress test app (`e2e_verify.py`, `p0_boundary_verify.py`, `fi_verify.py`, `stress_5x5.py`, `idle_timeout_verify.py`, `verify_example.py`)
 - `test/include/esp_cockpit_test_fi.h` — Private white-box fault injection header (test builds only)
 - `test/host/` — Linux host tests (Unity, ASan/UBSan, FI hooks, gnu17/gnu23/gnu++20/gnu++26, CMake validator, packager, and ECWP generator tests)
-- `test/e2e_webui/` — Playwright + axe-core live-board browser L3 test suite
+- `test/e2e_webui/` — Playwright + axe-core browser L3 suites (live-board `cockpit.spec.ts` and hardware-less mock `npm run test:mock` / `mock.spec.ts`)
 - `docs/` — Governance, PRD, frozen v1.0 / v1.1.x specifications, internal design, QA support matrix, and sanitized evidence archives (start at [docs/00-architecture-and-governance.md](docs/00-architecture-and-governance.md))
 
 ## Installation
@@ -37,7 +37,7 @@ Add `esp-cockpit` to your component's `idf_component.yml`. Installing directly f
 dependencies:
   esp-cockpit:
     git: "https://github.com/liang-zhu-zi/esp-cockpit.git"
-    version: "v1.1.1"
+    version: "v1.1.2"
 ```
 
 When consuming from the ESP Component Registry, specify the published namespace prefix (`<namespace>/esp-cockpit`):
@@ -122,7 +122,7 @@ python3 tools/pack_webui.py \
   --input webui/dist/index.html \
   --output assets/webui_default.gz \
   --protocol-major 1 \
-  --bundle-version 1
+  --bundle-version 3
 ```
 
 Pass `--key <p256-private-key.pem>` when signing Flash FS update bundles installed via `esp_cockpit_frontend_install_*()` (requires `cryptography`). Verify standard tooling compatibility with `gzip -t <bundle.gz>`.

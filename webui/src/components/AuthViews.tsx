@@ -30,7 +30,7 @@ interface AuthFormProps {
   locale: Locale;
   rpc: RpcClient;
   notice?: string | null;
-  onAuthenticated: (csrfToken: string) => void;
+  onAuthenticated: (csrfToken: string) => Promise<void>;
   onInitUnavailable?: (notice?: string) => void;
 }
 
@@ -70,9 +70,9 @@ export function InitFormView({
         { password },
         { suppressUnauthorized: true },
       );
+      await onAuthenticated(res.csrfToken);
       setPassword('');
       setConfirm('');
-      onAuthenticated(res.csrfToken);
     } catch (err) {
       if (err instanceof RpcClientError) {
         if (err.httpStatus === 429 || err.code === -32007) {
@@ -158,8 +158,8 @@ export function LoginView({ locale, rpc, notice, onAuthenticated, onInitUnavaila
         { password },
         { suppressUnauthorized: true },
       );
+      await onAuthenticated(res.csrfToken);
       setPassword('');
-      onAuthenticated(res.csrfToken);
     } catch (err) {
       if (err instanceof RpcClientError) {
         if (err.httpStatus === 429 || err.code === -32007) {

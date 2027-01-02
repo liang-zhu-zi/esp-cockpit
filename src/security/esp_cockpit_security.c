@@ -105,18 +105,12 @@ esp_err_t esp_cockpit_factory_reset(esp_cockpit_handle_t handle)
         return err;
     }
 
-    /* Strict lock order after L1: L2 -> L3 -> L7. */
+    /* Strict lock order after L1: L2 -> L3 -> L7.
+     * Wipe NVS first before mutating RAM state or revoking active sessions. */
     cockpit_mutex_lock(&handle->state_lock);
-    handle->cred_gen++;
-    handle->admin_initialized = false;
-    handle->init_window_open = false;
-    handle->init_window_deadline_us = 0;
-    handle->has_pending_csr = false;
     const bool time_trusted = handle->time_trusted;
 
     cockpit_mutex_lock(&handle->session_lock);
-    (void)cockpit_session_revoke_all(&handle->session_mgr);
-
     cockpit_mutex_lock(&handle->nvs_audit_lock);
     if (handle->has_store) {
 #if CONFIG_ESP_COCKPIT_ENABLE_SECURITY_AUDIT
@@ -163,11 +157,22 @@ esp_err_t esp_cockpit_factory_reset(esp_cockpit_handle_t handle)
 #endif
     }
     cockpit_mutex_unlock(&handle->nvs_audit_lock);
+
+    if (err == ESP_OK) {
+        (void)cockpit_session_revoke_all(&handle->session_mgr);
+        handle->cred_gen++;
+        handle->admin_initialized = false;
+        handle->init_window_open = false;
+        handle->init_window_deadline_us = 0;
+        handle->has_pending_csr = false;
+    }
     cockpit_mutex_unlock(&handle->session_lock);
     cockpit_mutex_unlock(&handle->state_lock);
 
     (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
-    cockpit_transport_notify_factory_reset(handle);
+    if (err == ESP_OK) {
+        cockpit_transport_notify_factory_reset(handle);
+    }
     return err;
 }
 
@@ -228,16 +233,25 @@ esp_err_t esp_cockpit_import_certificate(
         return err;
     }
     err = cockpit_pki_import_certificate(handle, cert_pem, cert_pem_len);
-    if (err == ESP_OK && st == ESP_COCKPIT_STATE_READY && handle->transport != NULL) {
-        if (cockpit_maint_transfer_internal(
-                handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC, COCKPIT_MAINT_OWNER_TLS_RELOAD) == ESP_OK) {
-            cockpit_transport_notify_reload_tls_owned(handle);
+    if (err == ESP_OK) {
+        /* Re-read live state under L2 to avoid missing a concurrent transition to READY. */
+        cockpit_mutex_lock(&handle->state_lock);
+        const esp_cockpit_state_t post_st = handle->state;
+        const bool has_tp = (handle->transport != NULL);
+        cockpit_mutex_unlock(&handle->state_lock);
+        if (post_st == ESP_COCKPIT_STATE_READY && has_tp) {
+            if (cockpit_maint_transfer_internal(
+                    handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC, COCKPIT_MAINT_OWNER_TLS_RELOAD) == ESP_OK) {
+                cockpit_transport_notify_reload_tls_owned(handle);
+            } else {
+                (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+            }
+        } else if (post_st == ESP_COCKPIT_STATE_WAITING_FOR_NETWORK && has_tp) {
+            (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
+            cockpit_transport_notify_network_ready(handle, true);
         } else {
             (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
         }
-    } else if (err == ESP_OK && st == ESP_COCKPIT_STATE_WAITING_FOR_NETWORK && handle->transport != NULL) {
-        (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
-        cockpit_transport_notify_network_ready(handle, true);
     } else {
         (void)cockpit_maint_release_internal(handle, COCKPIT_MAINT_OWNER_INTERNAL_SYNC);
     }

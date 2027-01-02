@@ -262,7 +262,8 @@ esp_err_t cockpit_kdf_verify_cred(
         return ESP_ERR_NOT_SUPPORTED;
     }
     const uint32_t iterations = cockpit_read_le32(blob + 4u);
-    if (iterations == 0u) {
+    if (iterations < COCKPIT_KDF_MIN_VERIFY_ITERATIONS ||
+        iterations > COCKPIT_KDF_MAX_VERIFY_ITERATIONS) {
         return ESP_ERR_INVALID_ARG;
     }
 

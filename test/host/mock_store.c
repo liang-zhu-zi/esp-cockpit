@@ -80,6 +80,9 @@ static esp_err_t ms_erase_key(void *ctx, const char *key)
 static esp_err_t ms_commit(void *ctx)
 {
     mock_store_t *ms = (mock_store_t *)ctx;
+    if (ms->fail_commit) {
+        return ESP_FAIL;
+    }
     memcpy(ms->committed, ms->staging, sizeof(ms->committed));
     ms->commit_count++;
     return ESP_OK;

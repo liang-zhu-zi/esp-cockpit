@@ -219,6 +219,16 @@ static void test_pbkdf2_rfc6070_and_kdf_cred(void)
     TEST_ASSERT_TRUE(match);
     TEST_ASSERT_EQUAL(ESP_OK, cockpit_kdf_verify_cred(cred, sizeof(cred), "WrongPassword#1", 15u, &cancel, &match));
     TEST_ASSERT_FALSE(match);
+
+    /* Iteration count sanity bounds (reject 0, below min, and above max). */
+    uint8_t bad_cred[COCKPIT_KDF_CRED_BYTES];
+    memcpy(bad_cred, cred, sizeof(bad_cred));
+    cockpit_write_le32(bad_cred + 4u, 0u);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, cockpit_kdf_verify_cred(bad_cred, sizeof(bad_cred), "CorrectHorse#99", 15u, &cancel, &match));
+    cockpit_write_le32(bad_cred + 4u, COCKPIT_KDF_MIN_VERIFY_ITERATIONS - 1u);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, cockpit_kdf_verify_cred(bad_cred, sizeof(bad_cred), "CorrectHorse#99", 15u, &cancel, &match));
+    cockpit_write_le32(bad_cred + 4u, COCKPIT_KDF_MAX_VERIFY_ITERATIONS + 1u);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, cockpit_kdf_verify_cred(bad_cred, sizeof(bad_cred), "CorrectHorse#99", 15u, &cancel, &match));
 }
 
 static void test_cert_meta_codec_and_crc(void)
@@ -458,6 +468,11 @@ static void test_trusted_time_expiry_and_https_lock(void)
     cockpit_mutex_unlock(&inst->state_lock);
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_get_security_status(inst, &st));
     TEST_ASSERT_FALSE(st.https_locked);
+
+    /* Embedded NUL inside PEM buffer must be rejected. */
+    char nul_pem[64] = "-----BEGIN CERTIFICATE-----\n";
+    const size_t nlen = strlen(nul_pem) + 4u;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, esp_cockpit_import_certificate(inst, (const uint8_t *)nul_pem, nlen));
 
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
     free_test_ca(&ca);

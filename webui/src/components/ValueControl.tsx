@@ -129,7 +129,7 @@ export function formatReadOnlyValue(
   if (val === null) return 'null';
   switch (c.type) {
     case 'boolean':
-      return val ? 'On' : 'Off';
+      return val ? translate(locale, 'value.on') : translate(locale, 'value.off');
     case 'number': {
       const n =
         typeof val === 'number'
@@ -182,9 +182,44 @@ interface ConflictValueViewProps extends ReadOnlyViewProps {
   otherValue: JsonValue | undefined;
 }
 
-function valuesEqualJson(a: JsonValue | undefined, b: JsonValue | undefined): boolean {
+export function valuesEqualForSchema(
+  schema: ParamConstraints,
+  a: JsonValue | undefined,
+  b: JsonValue | undefined,
+): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
+  if (a === null || b === null) return false;
+  if (schema.type === 'integer' || schema.type === 'number') {
+    const na = typeof a === 'number' ? a : typeof a === 'string' && a.trim() !== '' ? Number(a) : NaN;
+    const nb = typeof b === 'number' ? b : typeof b === 'string' && b.trim() !== '' ? Number(b) : NaN;
+    if (Number.isFinite(na) && Number.isFinite(nb)) {
+      return na === nb;
+    }
+    return String(a) === String(b);
+  }
+  if (schema.type === 'struct') {
+    if (typeof a !== 'object' || Array.isArray(a) || typeof b !== 'object' || Array.isArray(b)) {
+      return false;
+    }
+    const oa = a as JsonObject;
+    const ob = b as JsonObject;
+    for (const f of schema.fields ?? []) {
+      const fid = f.id ?? '';
+      const hasA = fid in oa && oa[fid] !== undefined;
+      const hasB = fid in ob && ob[fid] !== undefined;
+      if (hasA !== hasB) return false;
+      if (hasA && !valuesEqualForSchema(f, oa[fid], ob[fid])) return false;
+    }
+    return true;
+  }
+  if (schema.type === 'array' && schema.element) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!valuesEqualForSchema(schema.element, a[i], b[i])) return false;
+    }
+    return true;
+  }
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
@@ -198,7 +233,7 @@ export function ConflictValueView({
   otherValue,
 }: ConflictValueViewProps) {
   if (schema.type === 'raw') {
-    const same = valuesEqualJson(value, otherValue);
+    const same = valuesEqualForSchema(schema, value, otherValue);
     const bytes = typeof value === 'string' ? base64ToBytes(value) : null;
     if (!bytes) {
       return <span class={`mono ${same ? '' : 'diff-changed'}`}>{String(value ?? '')}</span>;
@@ -206,7 +241,7 @@ export function ConflictValueView({
     return (
       <div class={same ? '' : 'diff-changed'}>
         <span class="mono small raw-preview">
-          {bytes.length === 0 ? '(empty)' : bytesToHex(bytes)}
+          {bytes.length === 0 ? translate(locale, 'value.emptyRaw') : bytesToHex(bytes)}
         </span>{' '}
         <span class="small muted">({bytes.length} {translate(locale, 'value.bytes')})</span>
       </div>
@@ -226,7 +261,7 @@ export function ConflictValueView({
           const fid = f.id ?? '';
           const fv = obj[fid];
           const ov = otherObj[fid];
-          const diff = !valuesEqualJson(fv, ov);
+          const diff = !valuesEqualForSchema(f, fv, ov);
           return (
             <div key={fid} class={diff ? 'kv-pair diff-changed' : 'kv-pair'}>
               <dt class={diff ? 'diff-changed' : undefined}>
@@ -257,7 +292,7 @@ export function ConflictValueView({
         {Array.from({ length: len }, (_, idx) => {
           const has = idx < arr.length;
           const hasOther = idx < otherArr.length;
-          const diff = has !== hasOther || !valuesEqualJson(arr[idx], otherArr[idx]);
+          const diff = has !== hasOther || !valuesEqualForSchema(elSchema, arr[idx], otherArr[idx]);
           return (
             <li key={idx} class={diff ? 'diff-changed' : undefined}>
               {has
@@ -283,6 +318,7 @@ export function ReadOnlyValueView({
 }: ReadOnlyViewProps) {
   const t = (k: string) => translate(locale, k);
   const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   if (value === undefined || value === null) {
     return <span class="mono muted">null</span>;
@@ -291,7 +327,7 @@ export function ReadOnlyValueView({
   if (schema.type === 'boolean') {
     return (
       <span class={`badge ${value ? 'badge-live' : 'badge-muted'}`}>
-        {value ? 'On' : 'Off'}
+        {value ? t('value.on') : t('value.off')}
       </span>
     );
   }
@@ -332,6 +368,16 @@ export function ReadOnlyValueView({
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
+    const copyHex = async () => {
+      if (!navigator.clipboard?.writeText) return;
+      try {
+        await navigator.clipboard.writeText(bytesToHex(bytes));
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      } catch {
+        // Ignore clipboard errors in restricted environments.
+      }
+    };
     return (
       <div class="stack-xs">
         <div class="status-group">
@@ -339,9 +385,14 @@ export function ReadOnlyValueView({
             {bytes.length} {t('value.bytes')}
           </span>
           {bytes.length > 0 && (
-            <button type="button" class="btn btn-sm" onClick={download}>
-              {t('app.download')} .bin
-            </button>
+            <>
+              <button type="button" class="btn btn-sm" onClick={() => void copyHex()}>
+                {copied ? t('app.copied') : t('app.copy')}
+              </button>
+              <button type="button" class="btn btn-sm" onClick={download}>
+                {t('app.download')} .bin
+              </button>
+            </>
           )}
           {isLong && (
             <button type="button" class="btn btn-sm" onClick={() => setExpanded((e) => !e)}>
@@ -350,7 +401,7 @@ export function ReadOnlyValueView({
           )}
         </div>
         <span class="mono small raw-preview">
-          {bytes.length === 0 ? '(empty)' : bytesToHex(shown)}
+          {bytes.length === 0 ? t('value.emptyRaw') : bytesToHex(shown)}
           {isLong && !expanded ? ' …' : ''}
         </span>
       </div>
@@ -868,6 +919,19 @@ export function EditableValueControl({
         input.value = '';
       }
     };
+    const exportBin = () => {
+      if (!currentBytes || currentBytes.length === 0) return;
+      const blob = new Blob(
+        [currentBytes.buffer.slice(currentBytes.byteOffset, currentBytes.byteOffset + currentBytes.byteLength) as ArrayBuffer],
+        { type: 'application/octet-stream' },
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${itemId}.bin`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
     return (
       <div class="stack-xs">
         <div class="status-group">
@@ -891,6 +955,11 @@ export function EditableValueControl({
             <span>{t('value.loadFile')}</span>
             <input type="file" class="sr-only" onChange={(e) => void handleFile(e)} />
           </label>
+          {currentBytes && currentBytes.length > 0 && (
+            <button type="button" class="btn btn-sm" onClick={exportBin}>
+              {t('value.exportBin')}
+            </button>
+          )}
         </div>
         <textarea
           id={inputId}
@@ -922,7 +991,7 @@ export function EditableValueControl({
           const fId = `${inputId}-${fid}`;
           const fLblId = `${fId}-lbl`;
           const present = f.required || fid in obj;
-          const fval = present ? (obj[fid] ?? initialValueForSchema(f)) : null;
+          const fval = present ? (obj[fid] !== undefined ? obj[fid] : initialValueForSchema(f)) : null;
           const setField = (nv: JsonValue | undefined) => {
             const nextObj: JsonObject = { ...obj };
             if (nv === undefined) {
@@ -1040,7 +1109,7 @@ export function EditableValueControl({
           return (
             <div key={idx} class="array-edit-item stack-xs">
               <div class="attr-head">
-                {!usesGroupLabel(elSchema) ? (
+                {el !== null && !usesGroupLabel(elSchema) ? (
                   <label for={elId} id={elLblId} class="small muted mono">
                     #{idx + 1}
                   </label>

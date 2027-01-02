@@ -419,10 +419,10 @@ export function ClusterView({
 
     for (const a of dirtyAttrs) {
       const st = attrs[a.id];
-      const out = validateRawInput(a, st.draft, limits.maxStringBytes, limits.maxRawBytes);
+      const out = validateRawInput(a, st.draft, limits.maxStringBytes, limits.maxRawBytes, locale);
       if (!out.ok) {
         hasLocalErr = true;
-        errPatch[a.id] = out.error ?? 'Invalid value';
+        errPatch[a.id] = out.error ?? t('val.invalidValue');
       } else {
         errPatch[a.id] = null;
         validated.push({ attr: a, value: out.value as JsonValue, version: st.deviceVersion });
@@ -667,7 +667,7 @@ export function ClusterView({
       if (!arg.required && !st.included[aid]) {
         continue;
       }
-      const out = validateRawInput(arg, st.values[aid], limits.maxStringBytes, limits.maxRawBytes);
+      const out = validateRawInput(arg, st.values[aid], limits.maxStringBytes, limits.maxRawBytes, locale);
       if (!out.ok) {
         setCmdDrafts((prev) => ({
           ...prev,
@@ -937,7 +937,7 @@ export function ClusterView({
                   </p>
                 )}
 
-                {st.fieldError && !st.conflict && (
+                {st.fieldError && (
                   <p id={errId} class="small text-error" role="alert">
                     {st.fieldError}
                   </p>

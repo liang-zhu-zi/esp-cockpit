@@ -82,6 +82,17 @@ def make_ssl_ctx(ca_path: str) -> ssl.SSLContext:
     return ctx
 
 
+def fetch_peer_cert_info(ip: str, hostname: str, ca_path: str, timeout: float = 5.0) -> tuple[int, str]:
+    ctx = make_ssl_ctx(ca_path)
+    with socket.create_connection((ip, 443), timeout=timeout) as raw_sock:
+        with ctx.wrap_socket(raw_sock, server_hostname=hostname) as tls_sock:
+            cert_der = tls_sock.getpeercert(binary_form=True)
+            assert cert_der is not None, "Missing peer certificate DER"
+            serial_num = x509.load_der_x509_certificate(cert_der).serial_number
+            fp_hex = hashlib.sha256(cert_der).hexdigest()
+            return serial_num, fp_hex
+
+
 def raw_https_request(
     ip: str,
     hostname: str,
@@ -724,8 +735,10 @@ def main() -> int:
         assert io_unsub_resp.get("id") == "ws-io-unsub" and io_unsub_resp.get("result", {}).get("removed") is True, io_unsub_resp
         print(f"  PASS (sub_seq={upd0['sequence']}, val={upd0.get('value')}, ver={upd0.get('version')}, ping_pong=ok, frag_text=ok, unsub=ok, ch1_io_wss_push=5/5)")
 
-        # Flow 6: CSR + bad import -32012 + good import -> WSS Close 1012 + cert serial #2 + RAM session preserved
+        # Flow 6: CSR + bad import -32012 + good import -> WSS Close 1012 + cert rotated (serial+1, new fp) + RAM session preserved
         print("[FLOW 6] cert.csr.generate + cert.import reload (1012) + session preserved")
+        _, fp1 = fetch_peer_cert_info(ip, args.hostname, args.ca_cert)
+        next_serial = (ser1 + 1) if (isinstance(ser1, int) and ser1 >= 1) else 2
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.cert.csr.generate", None, "f6-1", cookie=cookie, csrf=csrf)
         assert st == 200 and "BEGIN CERTIFICATE REQUEST" in res["result"]["csrPem"], f"CSR gen failed: {st} {res}"
         csr_pem = res["result"]["csrPem"]
@@ -733,7 +746,7 @@ def main() -> int:
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.cert.import", {"certPem": "not-a-cert"}, "f6-2", cookie=cookie, csrf=csrf)
         assert st == 200 and res["error"]["code"] == -32012, f"Bad cert expected -32012, got {st} {res}"
 
-        new_cert_pem = sign_csr_with_ca(csr_pem, args.ca_cert, args.ca_key, serial_num=2, hostname=args.hostname)
+        new_cert_pem = sign_csr_with_ca(csr_pem, args.ca_cert, args.ca_key, serial_num=next_serial, hostname=args.hostname)
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.cert.import", {"certPem": new_cert_pem}, "f6-3", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["imported"] is True, f"Good cert import failed: {st} {res}"
 
@@ -744,17 +757,20 @@ def main() -> int:
         # Reconnect after TLS reload
         time.sleep(0.5)
         ser2 = None
+        fp2 = None
         for _ in range(20):
             try:
-                _, _, _, ser2 = raw_https_request(ip, args.hostname, args.ca_cert, "GET", "/", {"Accept-Encoding": "gzip"}, timeout=5.0)
-                if ser2 == 2:
+                ser2, fp2 = fetch_peer_cert_info(ip, args.hostname, args.ca_cert, timeout=5.0)
+                if ser2 == next_serial and fp2 != fp1:
                     break
             except Exception:
                 time.sleep(0.25)
-        assert ser2 == 2, f"Expected reloaded cert serial=2, got {ser2}"
+        assert ser2 == next_serial and fp2 != fp1, (
+            f"Expected reloaded cert serial={next_serial} with new fingerprint, got ser={ser2} fp_changed={fp2 != fp1}"
+        )
         st, _, res = rpc_call(ip, args.hostname, args.ca_cert, "esp_cockpit.auth.session.get", None, "f6-4", cookie=cookie, csrf=csrf)
         assert st == 200 and res["result"]["authenticated"] is True, f"RAM session lost across reload: {st} {res}"
-        print(f"  PASS (ws_close={close_code}, cert_serial {ser1}->{ser2}, session preserved)")
+        print(f"  PASS (ws_close={close_code}, cert_serial {ser1}->{ser2}, fp_rotated=True, session preserved)")
 
         # Flow 7: auth.password.change (wrong -32001, then valid) -> Max-Age=0, WSS 4401, old cookie 401 -> login -> logout
         print("[FLOW 7] auth.password.change + WSS 4401 + login + logout")

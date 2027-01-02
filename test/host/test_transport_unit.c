@@ -320,11 +320,76 @@ static void test_keepalive_ctrl_priority_and_drain_gate(void)
 
     cockpit_session_mgr_deinit(&mgr);
 
-    /* Drain single-ownership gate matrix (P0-1 regression). */
+    /* Drain single-ownership gate refuses all outbound enqueues while draining. */
     TEST_ASSERT_FALSE(cockpit_tp_can_enqueue_outbound(true, false, true));
-    TEST_ASSERT_TRUE(cockpit_tp_can_enqueue_outbound(true, true, false));
-    TEST_ASSERT_TRUE(cockpit_tp_can_enqueue_outbound(true, false, false));
+    TEST_ASSERT_FALSE(cockpit_tp_can_enqueue_outbound(true, true, false));
+    TEST_ASSERT_FALSE(cockpit_tp_can_enqueue_outbound(true, false, false));
     TEST_ASSERT_TRUE(cockpit_tp_can_enqueue_outbound(false, false, true));
+}
+
+static void test_http_rpc_preflight_gate(void)
+{
+    static const char k_csrf[] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    char *req_id = NULL;
+    int32_t err_code = 0;
+    const char *err_msg = NULL;
+
+    /* Invalid JSON -> -32700. */
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_JSON_ERROR, cockpit_tp_preflight_http_rpc(
+        "{bad", 4u, 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_INT32(-32700, err_code);
+    TEST_ASSERT_NULL(req_id);
+
+    /* Invalid envelope (missing id) -> -32600. */
+    const char *no_id = "{\"jsonrpc\":\"2.0\",\"method\":\"esp_cockpit.auth.status\"}";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_JSON_ERROR, cockpit_tp_preflight_http_rpc(
+        no_id, strlen(no_id), 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_INT32(-32600, err_code);
+    TEST_ASSERT_NULL(req_id);
+
+    /* Unauthenticated non-public -> HTTP 401. */
+    const char *write_req = "{\"jsonrpc\":\"2.0\",\"id\":\"w1\",\"method\":\"esp_cockpit.write\",\"params\":{}}";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_HTTP_401, cockpit_tp_preflight_http_rpc(
+        write_req, strlen(write_req), 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_STRING("w1", req_id);
+    cockpit_free(req_id);
+    req_id = NULL;
+
+    /* Authenticated missing CSRF on write -> HTTP 403. */
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_HTTP_403, cockpit_tp_preflight_http_rpc(
+        write_req, strlen(write_req), 64u, true, k_csrf, NULL, &req_id, &err_code, &err_msg));
+    cockpit_free(req_id);
+    req_id = NULL;
+
+    /* Authenticated CSRF-exempt read-only without CSRF -> ENQUEUE. */
+    const char *read_req = "{\"jsonrpc\":\"2.0\",\"id\":\"r1\",\"method\":\"esp_cockpit.read\",\"params\":{\"items\":[]}}";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_ENQUEUE, cockpit_tp_preflight_http_rpc(
+        read_req, strlen(read_req), 64u, true, k_csrf, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_STRING("r1", req_id);
+    cockpit_free(req_id);
+    req_id = NULL;
+
+    /* auth.status fast-path. */
+    const char *status_req = "{\"jsonrpc\":\"2.0\",\"id\":\"st1\",\"method\":\"esp_cockpit.auth.status\"}";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_AUTH_STATUS_FASTPATH, cockpit_tp_preflight_http_rpc(
+        status_req, strlen(status_req), 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_STRING("st1", req_id);
+    cockpit_free(req_id);
+    req_id = NULL;
+
+    /* Trailing garbage after auth.status must fail with -32700. */
+    const char *status_junk = "{\"jsonrpc\":\"2.0\",\"id\":\"st2\",\"method\":\"esp_cockpit.auth.status\"} junk";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_JSON_ERROR, cockpit_tp_preflight_http_rpc(
+        status_junk, strlen(status_junk), 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_INT32(-32700, err_code);
+    TEST_ASSERT_NULL(req_id);
+
+    /* auth.login -> ENQUEUE with id extracted. */
+    const char *login_req = "{\"jsonrpc\":\"2.0\",\"id\":\"lg1\",\"method\":\"esp_cockpit.auth.login\",\"params\":{\"password\":\"CorrectHorse#99\"}}";
+    TEST_ASSERT_EQUAL(COCKPIT_HTTP_PREFLIGHT_ENQUEUE, cockpit_tp_preflight_http_rpc(
+        login_req, strlen(login_req), 64u, false, NULL, NULL, &req_id, &err_code, &err_msg));
+    TEST_ASSERT_EQUAL_STRING("lg1", req_id);
+    cockpit_free(req_id);
 }
 
 int main(void)
@@ -335,5 +400,6 @@ int main(void)
     RUN_TEST(test_inflight_id_tracking);
     RUN_TEST(test_ws_fragmentation_reassembly);
     RUN_TEST(test_keepalive_ctrl_priority_and_drain_gate);
+    RUN_TEST(test_http_rpc_preflight_gate);
     return UNITY_END();
 }

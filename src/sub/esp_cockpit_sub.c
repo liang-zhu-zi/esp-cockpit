@@ -562,10 +562,10 @@ esp_err_t cockpit_sub_handle_subscribe(
         return ESP_ERR_INVALID_ARG;
     }
     if (!sc->conns[conn_slot].active || sc->conns[conn_slot].conn_gen != conn_gen) {
-        sc->conns[conn_slot].active = true;
-        sc->conns[conn_slot].conn_gen = conn_gen;
-        sc->conns[conn_slot].pending_bytes = 0u;
-        sc->conns[conn_slot].sub_count = 0u;
+        cockpit_mutex_unlock(&inst->sub_lock);
+        cockpit_free(flat_idxs);
+        cockpit_free(snap_seqs);
+        return ESP_ERR_INVALID_STATE;
     }
     if (sc->active_sub_count >= sc->max_subs ||
         sc->conns[conn_slot].sub_count >= inst->cfg.limits.max_subscriptions_per_connection) {
@@ -619,11 +619,22 @@ esp_err_t cockpit_sub_handle_subscribe(
     (void)snprintf(sub_id, sizeof(sub_id), "%d-%" PRIu64, slot_idx, sub_gen);
 
     cJSON *resp_root = cJSON_CreateObject();
-    cJSON_AddStringToObject(resp_root, "jsonrpc", "2.0");
-    cJSON_AddStringToObject(resp_root, "id", req_id);
-    cJSON *res = cJSON_AddObjectToObject(resp_root, "result");
-    cJSON_AddStringToObject(res, "subscriptionId", sub_id);
-    cJSON *items = cJSON_AddArrayToObject(res, "items");
+    cJSON *res = (resp_root != NULL) ? cJSON_AddObjectToObject(resp_root, "result") : NULL;
+    cJSON *items = (res != NULL) ? cJSON_AddArrayToObject(res, "items") : NULL;
+    if (resp_root == NULL || res == NULL || items == NULL ||
+        cJSON_AddStringToObject(resp_root, "jsonrpc", "2.0") == NULL ||
+        cJSON_AddStringToObject(resp_root, "id", req_id) == NULL ||
+        cJSON_AddStringToObject(res, "subscriptionId", sub_id) == NULL) {
+        cJSON_Delete(resp_root);
+        cockpit_mutex_lock(&inst->sub_lock);
+        if (sub->active && sub->sub_gen == sub_gen) {
+            deactivate_sub_locked(sc, (uint32_t)slot_idx);
+        }
+        cockpit_mutex_unlock(&inst->sub_lock);
+        cockpit_free(flat_idxs);
+        cockpit_free(snap_seqs);
+        return ESP_ERR_NO_MEM;
+    }
 
     for (size_t i = 0u; i < path_count; i++) {
         const cockpit_sub_attr_t *sa = &sc->attrs[flat_idxs[i]];
@@ -641,11 +652,25 @@ esp_err_t cockpit_sub_handle_subscribe(
             return ESP_ERR_INVALID_STATE;
         }
         cJSON *it = cJSON_CreateObject();
-        cJSON *po = cJSON_AddObjectToObject(it, "path");
-        cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id);
-        cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id);
-        cJSON_AddStringToObject(po, "attributeId", sa->attr->id);
-        cJSON_AddItemToObject(it, "value", jv);
+        cJSON *po = (it != NULL) ? cJSON_AddObjectToObject(it, "path") : NULL;
+        if (it == NULL || po == NULL ||
+            cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id) == NULL ||
+            cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id) == NULL ||
+            cJSON_AddStringToObject(po, "attributeId", sa->attr->id) == NULL ||
+            !cJSON_AddItemToObject(it, "value", jv)) {
+            cJSON_Delete(jv);
+            cJSON_Delete(it);
+            cockpit_free(vstr);
+            cJSON_Delete(resp_root);
+            cockpit_mutex_lock(&inst->sub_lock);
+            if (sub->active && sub->sub_gen == sub_gen) {
+                deactivate_sub_locked(sc, (uint32_t)slot_idx);
+            }
+            cockpit_mutex_unlock(&inst->sub_lock);
+            cockpit_free(flat_idxs);
+            cockpit_free(snap_seqs);
+            return ESP_ERR_NO_MEM;
+        }
         cJSON_AddStringToObject(it, "version", vstr);
         cJSON_AddStringToObject(it, "sequence", "0");
         cJSON_AddItemToArray(items, it);
@@ -1009,27 +1034,53 @@ bool cockpit_sub_step_refresh(
     (void)snprintf(seq_buf, sizeof(seq_buf), "%" PRIu64, due_seq);
 
     cJSON *rep = cJSON_CreateObject();
-    cJSON_AddStringToObject(rep, "jsonrpc", "2.0");
-    cJSON_AddStringToObject(rep, "method", "esp_cockpit.subscription.report");
-    cJSON *params = cJSON_AddObjectToObject(rep, "params");
-    cJSON_AddStringToObject(params, "subscriptionId", sub_id);
-    cJSON *updates = cJSON_AddArrayToObject(params, "updates");
-    cJSON *uo = cJSON_CreateObject();
-    cJSON *po = cJSON_AddObjectToObject(uo, "path");
-    cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id);
-    cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id);
-    cJSON_AddStringToObject(po, "attributeId", sa->attr->id);
-    cJSON_AddItemToObject(uo, "value", jv);
-    cJSON_AddStringToObject(uo, "version", vstr);
-    cJSON_AddStringToObject(uo, "sequence", seq_buf);
-    cJSON_AddItemToArray(updates, uo);
+    cJSON *params = (rep != NULL) ? cJSON_AddObjectToObject(rep, "params") : NULL;
+    cJSON *updates = (params != NULL) ? cJSON_AddArrayToObject(params, "updates") : NULL;
+    cJSON *uo = (updates != NULL) ? cJSON_CreateObject() : NULL;
+    cJSON *po = (uo != NULL) ? cJSON_AddObjectToObject(uo, "path") : NULL;
+    char *json = NULL;
+    size_t jlen = 0u;
+
+    if (rep != NULL && params != NULL && updates != NULL && uo != NULL && po != NULL &&
+        cJSON_AddStringToObject(rep, "jsonrpc", "2.0") != NULL &&
+        cJSON_AddStringToObject(rep, "method", "esp_cockpit.subscription.report") != NULL &&
+        cJSON_AddStringToObject(params, "subscriptionId", sub_id) != NULL &&
+        cJSON_AddStringToObject(po, "endpointId", sa->cluster->endpoint_id) != NULL &&
+        cJSON_AddStringToObject(po, "clusterId", sa->cluster->cluster_id) != NULL &&
+        cJSON_AddStringToObject(po, "attributeId", sa->attr->id) != NULL &&
+        cJSON_AddItemToObject(uo, "value", jv)) {
+        jv = NULL; /* Ownership transferred to uo. */
+        cJSON_AddStringToObject(uo, "version", vstr);
+        cJSON_AddStringToObject(uo, "sequence", seq_buf);
+        cJSON_AddItemToArray(updates, uo);
+        uo = NULL; /* Ownership transferred to updates. */
+        json = dup_json_bounded(rep, inst->cfg.limits.max_response_bytes, &jlen);
+    }
+    cJSON_Delete(jv);
+    cJSON_Delete(uo);
+    cJSON_Delete(rep);
     cockpit_free(vstr);
 
-    size_t jlen = 0u;
-    char *json = dup_json_bounded(rep, inst->cfg.limits.max_response_bytes, &jlen);
-    cJSON_Delete(rep);
+    if (json == NULL) {
+        /* Deactivate and notify client when report exceeds max_response_bytes or hits OOM. */
+        cockpit_mutex_lock(&inst->sub_lock);
+        if (sc->subs[due_sub].active && sc->subs[due_sub].sub_gen == due_sub_gen) {
+            deactivate_sub_locked(sc, (uint32_t)due_sub);
+        }
+        cockpit_mutex_unlock(&inst->sub_lock);
+        if (emit_fn != NULL) {
+            size_t tlen = 0u;
+            char *tjson = build_terminated_json(
+                (uint32_t)due_sub, due_sub_gen, "resource_limit", inst->cfg.limits.max_response_bytes, &tlen);
+            if (tjson != NULL) {
+                (void)emit_fn(emit_ctx, (uint32_t)due_sub, due_sub_gen, due_conn_slot, due_conn_gen, tjson, tlen, true);
+                cockpit_free(tjson);
+            }
+        }
+        return true;
+    }
 
-    if (json != NULL && emit_fn != NULL) {
+    if (emit_fn != NULL) {
         (void)emit_fn(emit_ctx, (uint32_t)due_sub, due_sub_gen, due_conn_slot, due_conn_gen, json, jlen, false);
     }
     cockpit_free(json);

@@ -46,7 +46,7 @@ def main() -> None:
     rebuilt_gz, rebuilt_html, _, _ = ns["build_fextra_bundle"](
         html_bytes=gunzipped,
         protocol_major=1,
-        bundle_version=2,
+        bundle_version=3,
         private_key_pem=None,
     )
     assert rebuilt_html == gunzipped

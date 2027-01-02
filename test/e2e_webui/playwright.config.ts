@@ -6,7 +6,7 @@ const BASE_URL = process.env.COCKPIT_URL || `https://${HOST}`;
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '*.spec.ts',
+  testMatch: 'cockpit.spec.ts',
   timeout: 120_000,
   expect: {
     timeout: 20_000,

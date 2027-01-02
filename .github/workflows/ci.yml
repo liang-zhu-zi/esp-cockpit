@@ -69,7 +69,7 @@ jobs:
             --input dist/index.html \
             --output /tmp/webui_default.ci.gz \
             --protocol-major 1 \
-            --bundle-version 2
+            --bundle-version 3
           cmp -s /tmp/webui_default.ci.gz ../assets/webui_default.gz
 
       - name: Typecheck L3 Playwright suite

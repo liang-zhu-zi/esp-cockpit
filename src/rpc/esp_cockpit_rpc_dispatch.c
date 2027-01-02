@@ -43,7 +43,7 @@ bool cockpit_rpc_origin_matches(
     return (olen == (size_t)elen && str_eq_ci(origin_hdr, expected, olen));
 }
 
-static bool content_type_is_json(const char *ct)
+bool cockpit_rpc_content_type_is_json(const char *ct)
 {
     if (ct == NULL) {
         return false;
@@ -68,7 +68,7 @@ static bool content_type_is_json(const char *ct)
         p++;
     }
     if (*p == '\0') {
-        return true;
+        return false;
     }
     const size_t plen = strlen(p);
     const char *pend = p + plen;
@@ -79,15 +79,21 @@ static bool content_type_is_json(const char *ct)
     return (trimmed_len == 13u && str_eq_ci(p, "charset=utf-8", 13u));
 }
 
-static bool is_public_method(const char *method)
+bool cockpit_rpc_is_public_method(const char *method)
 {
+    if (method == NULL) {
+        return false;
+    }
     return (strcmp(method, "esp_cockpit.auth.status") == 0 ||
             strcmp(method, "esp_cockpit.auth.initialize") == 0 ||
             strcmp(method, "esp_cockpit.auth.login") == 0);
 }
 
-static bool is_csrf_exempt_readonly_method(const char *method)
+bool cockpit_rpc_is_csrf_exempt_readonly_method(const char *method)
 {
+    if (method == NULL) {
+        return false;
+    }
     return (strcmp(method, "esp_cockpit.auth.session.get") == 0 ||
             strcmp(method, "esp_cockpit.capabilities.get") == 0 ||
             strcmp(method, "esp_cockpit.schema.list") == 0 ||
@@ -164,6 +170,26 @@ static esp_err_t write_json_response(
     return ESP_OK;
 }
 
+static void write_resource_limit_fallback(cockpit_rpc_resp_t *resp)
+{
+    if (resp->json_body == NULL || resp->json_body_cap == 0u) {
+        resp->json_body_len = 0u;
+        return;
+    }
+    const int n = snprintf(
+        resp->json_body,
+        resp->json_body_cap,
+        "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32005,\"message\":\"resource_limit\"}}");
+    if (n < 0) {
+        resp->json_body[0] = '\0';
+        resp->json_body_len = 0u;
+    } else if ((size_t)n >= resp->json_body_cap) {
+        resp->json_body_len = resp->json_body_cap - 1u;
+    } else {
+        resp->json_body_len = (size_t)n;
+    }
+}
+
 static void emit_error(
     esp_cockpit_handle_t inst,
     const char *id,
@@ -175,6 +201,7 @@ static void emit_error(
     resp->renew_session_idle = false;
     cJSON *root = cJSON_CreateObject();
     if (root == NULL) {
+        write_resource_limit_fallback(resp);
         return;
     }
     cJSON_AddStringToObject(root, "jsonrpc", "2.0");
@@ -184,13 +211,15 @@ static void emit_error(
         cJSON_AddNullToObject(root, "id");
     }
     cJSON *err = cJSON_AddObjectToObject(root, "error");
+    if (err == NULL) {
+        cJSON_Delete(root);
+        write_resource_limit_fallback(resp);
+        return;
+    }
     cJSON_AddNumberToObject(err, "code", (double)code);
     cJSON_AddStringToObject(err, "message", (msg != NULL) ? msg : "error");
     if (write_json_response(inst, root, resp) != ESP_OK) {
-        resp->json_body_len = (size_t)snprintf(
-            resp->json_body,
-            resp->json_body_cap,
-            "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32005,\"message\":\"resource_limit\"}}");
+        write_resource_limit_fallback(resp);
     }
     cJSON_Delete(root);
 }
@@ -201,6 +230,10 @@ static void emit_result(
     cJSON *result_obj,
     cockpit_rpc_resp_t *resp)
 {
+    if (result_obj == NULL) {
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     resp->http_status = 200u;
     resp->renew_session_idle = false;
     cJSON *root = cJSON_CreateObject();
@@ -209,9 +242,14 @@ static void emit_result(
         emit_error(inst, id, -32000, "internal_error", resp);
         return;
     }
-    cJSON_AddStringToObject(root, "jsonrpc", "2.0");
-    cJSON_AddStringToObject(root, "id", id);
-    cJSON_AddItemToObject(root, "result", result_obj);
+    if (cJSON_AddStringToObject(root, "jsonrpc", "2.0") == NULL ||
+        cJSON_AddStringToObject(root, "id", id) == NULL ||
+        !cJSON_AddItemToObject(root, "result", result_obj)) {
+        cJSON_Delete(result_obj);
+        cJSON_Delete(root);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     if (write_json_response(inst, root, resp) != ESP_OK) {
         cJSON_Delete(root);
         emit_error(inst, id, -32005, "resource_limit", resp);
@@ -331,7 +369,12 @@ static void handle_capabilities_get(
     cockpit_rpc_resp_t *resp)
 {
     cJSON *res = cJSON_CreateObject();
-    cJSON *pv = cJSON_AddObjectToObject(res, "protocolVersion");
+    cJSON *pv = (res != NULL) ? cJSON_AddObjectToObject(res, "protocolVersion") : NULL;
+    if (res == NULL || pv == NULL) {
+        cJSON_Delete(res);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     cJSON_AddNumberToObject(pv, "major", 1);
     cJSON_AddNumberToObject(pv, "minor", 0);
 
@@ -727,15 +770,29 @@ static void handle_schema_list(
     }
 
     cJSON *res = cJSON_CreateObject();
+    if (res == NULL) {
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     cJSON_AddStringToObject(res, "endpointId", cl->endpoint_id);
     cJSON_AddStringToObject(res, "clusterId", cl->cluster_id);
     cJSON_AddNumberToObject(res, "schemaVersion", (double)cl->schema_version);
     cJSON *items = cJSON_AddArrayToObject(res, "items");
+    if (items == NULL) {
+        cJSON_Delete(res);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
 
     size_t emitted = 0u;
     size_t cursor_idx = start_idx;
     while (cursor_idx < total && emitted < (size_t)limit) {
         cJSON *it = cJSON_CreateObject();
+        if (it == NULL) {
+            cJSON_Delete(res);
+            emit_error(inst, id, -32000, "internal_error", resp);
+            return;
+        }
         if (cursor_idx < cl->attribute_count) {
             const esp_cockpit_attribute_descriptor_t *a = &cl->attributes[cursor_idx];
             cJSON_AddStringToObject(it, "kind", "attribute");
@@ -943,11 +1000,28 @@ static void handle_read(
     }
 
     cJSON *res = cJSON_CreateObject();
-    cJSON *out_items = cJSON_AddArrayToObject(res, "items");
+    cJSON *out_items = (res != NULL) ? cJSON_AddArrayToObject(res, "items") : NULL;
+    if (res == NULL || out_items == NULL) {
+        cJSON_Delete(res);
+        cockpit_free(eids);
+        cockpit_free(cids);
+        cockpit_free(aids);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
 
     for (int i = 0; i < n_items; i++) {
         cJSON *io = cJSON_CreateObject();
-        cJSON *po = cJSON_AddObjectToObject(io, "path");
+        cJSON *po = (io != NULL) ? cJSON_AddObjectToObject(io, "path") : NULL;
+        if (io == NULL || po == NULL) {
+            cJSON_Delete(io);
+            cJSON_Delete(res);
+            cockpit_free(eids);
+            cockpit_free(cids);
+            cockpit_free(aids);
+            emit_error(inst, id, -32000, "internal_error", resp);
+            return;
+        }
         cJSON_AddStringToObject(po, "endpointId", eids[i]);
         cJSON_AddStringToObject(po, "clusterId", cids[i]);
         cJSON_AddStringToObject(po, "attributeId", aids[i]);
@@ -1124,7 +1198,15 @@ static void handle_write(
     }
 
     cJSON *res = cJSON_CreateObject();
-    cJSON *out_items = cJSON_AddArrayToObject(res, "items");
+    cJSON *out_items = (res != NULL) ? cJSON_AddArrayToObject(res, "items") : NULL;
+    if (res == NULL || out_items == NULL) {
+        cJSON_Delete(res);
+        cockpit_free(eids);
+        cockpit_free(cids);
+        cockpit_free(aids);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
 
     for (int i = 0; i < n_items; i++) {
         const cJSON *it = cJSON_GetArrayItem(items, i);
@@ -1132,7 +1214,16 @@ static void handle_write(
         const cJSON *ev_n = cJSON_GetObjectItemCaseSensitive(it, "expectedVersion");
 
         cJSON *io = cJSON_CreateObject();
-        cJSON *po = cJSON_AddObjectToObject(io, "path");
+        cJSON *po = (io != NULL) ? cJSON_AddObjectToObject(io, "path") : NULL;
+        if (io == NULL || po == NULL) {
+            cJSON_Delete(io);
+            cJSON_Delete(res);
+            cockpit_free(eids);
+            cockpit_free(cids);
+            cockpit_free(aids);
+            emit_error(inst, id, -32000, "internal_error", resp);
+            return;
+        }
         cJSON_AddStringToObject(po, "endpointId", eids[i]);
         cJSON_AddStringToObject(po, "clusterId", cids[i]);
         cJSON_AddStringToObject(po, "attributeId", aids[i]);
@@ -1345,6 +1436,11 @@ static void execute_invoke(
             return;
         }
         cJSON *res = cJSON_CreateObject();
+        if (res == NULL) {
+            cockpit_arena_reset(&inst->value_arena);
+            emit_error(inst, id, -32000, "internal_error", resp);
+            return;
+        }
         cJSON_AddStringToObject(res, "status", "completed");
         cJSON *jv = cockpit_value_to_cjson(&ires.value, res_desc);
         cockpit_arena_reset(&inst->value_arena);
@@ -1364,8 +1460,10 @@ static void execute_invoke(
         char op_id[32];
         (void)snprintf(op_id, sizeof(op_id), "%u-%u", (unsigned)op.slot, (unsigned)op.generation);
         cJSON *res = cJSON_CreateObject();
-        cJSON_AddStringToObject(res, "status", "accepted");
-        cJSON_AddStringToObject(res, "operationId", op_id);
+        if (res != NULL) {
+            cJSON_AddStringToObject(res, "status", "accepted");
+            cJSON_AddStringToObject(res, "operationId", op_id);
+        }
         emit_result(inst, id, res, resp);
     } else if (st == ESP_COCKPIT_CALLBACK_RESOURCE_LIMIT) {
         cockpit_arena_reset(&inst->value_arena);
@@ -1417,13 +1515,20 @@ static void handle_operation_get(
 
     static const char *const k_state_names[] = { "queued", "running", "succeeded", "failed" };
     cJSON *res = cJSON_CreateObject();
+    if (res == NULL) {
+        cockpit_mutex_unlock(&inst->op_lock);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     cJSON_AddStringToObject(res, "operationId", oid_n->valuestring);
     cJSON_AddStringToObject(res, "state", k_state_names[s->state]);
 
     if (s->has_progress && s->total > 0u) {
         cJSON *p = cJSON_AddObjectToObject(res, "progress");
-        cJSON_AddNumberToObject(p, "completed", (double)s->completed);
-        cJSON_AddNumberToObject(p, "total", (double)s->total);
+        if (p != NULL) {
+            cJSON_AddNumberToObject(p, "completed", (double)s->completed);
+            cJSON_AddNumberToObject(p, "total", (double)s->total);
+        }
     } else {
         cJSON_AddNullToObject(res, "progress");
     }
@@ -1541,11 +1646,23 @@ static void handle_audit_list(
     const size_t emit_n = has_more ? (size_t)limit : count;
 
     cJSON *res = cJSON_CreateObject();
-    cJSON *items = cJSON_AddArrayToObject(res, "items");
+    cJSON *items = (res != NULL) ? cJSON_AddArrayToObject(res, "items") : NULL;
+    if (res == NULL || items == NULL) {
+        cJSON_Delete(res);
+        cockpit_free(entries);
+        emit_error(inst, id, -32000, "internal_error", resp);
+        return;
+    }
     char numbuf[32];
 
     for (size_t i = 0u; i < emit_n; i++) {
         cJSON *eo = cJSON_CreateObject();
+        if (eo == NULL) {
+            cJSON_Delete(res);
+            cockpit_free(entries);
+            emit_error(inst, id, -32000, "internal_error", resp);
+            return;
+        }
         (void)snprintf(numbuf, sizeof(numbuf), "%" PRIu64, entries[i].record_seq);
         cJSON_AddStringToObject(eo, "recordSeq", numbuf);
         (void)snprintf(numbuf, sizeof(numbuf), "%u", (unsigned)entries[i].boot_id);
@@ -1643,6 +1760,9 @@ static void handle_subscribe(
 
     if (err == ESP_ERR_INVALID_ARG) {
         emit_error(inst, id, -32602, "invalid_params", resp);
+    } else if (err == ESP_ERR_INVALID_STATE) {
+        /* Connection already closed or generation replaced before dispatch. */
+        resp->suppress_response = true;
     } else if (err == ESP_ERR_NOT_FOUND) {
         emit_error(inst, id, -32004, "not_found", resp);
     } else if (err == ESP_ERR_NOT_SUPPORTED) {
@@ -1687,7 +1807,9 @@ static void handle_unsubscribe(
     (void)cockpit_sub_handle_unsubscribe(
         inst, req->conn_slot, req->conn_gen, sid_n->valuestring, strlen(sid_n->valuestring), &removed);
     cJSON *res = cJSON_CreateObject();
-    cJSON_AddBoolToObject(res, "removed", removed);
+    if (res != NULL) {
+        cJSON_AddBoolToObject(res, "removed", removed);
+    }
     emit_result(inst, id, res, resp);
 }
 
@@ -1719,7 +1841,7 @@ esp_err_t cockpit_rpc_process_request(
             resp->http_status = 403u;
             return ESP_OK;
         }
-        if (!content_type_is_json(req->content_type_hdr)) {
+        if (!cockpit_rpc_content_type_is_json(req->content_type_hdr)) {
             resp->http_status = 415u;
             return ESP_OK;
         }
@@ -1788,7 +1910,7 @@ esp_err_t cockpit_rpc_process_request(
 
     const char *id = id_n->valuestring;
     const char *method = method_n->valuestring;
-    const bool pub = is_public_method(method);
+    const bool pub = cockpit_rpc_is_public_method(method);
 
     /* Step 3: Uniform session gate before channel binding or method existence checks. */
     if (!pub && !req->has_valid_session) {
@@ -1798,7 +1920,7 @@ esp_err_t cockpit_rpc_process_request(
     }
 
     /* Step 4: Fail-closed CSRF gate for HTTP using explicit read-only exempt allowlist. */
-    if (!req->is_ws && !pub && !is_csrf_exempt_readonly_method(method)) {
+    if (!req->is_ws && !pub && !cockpit_rpc_is_csrf_exempt_readonly_method(method)) {
         if (!cockpit_session_verify_csrf(
                 req->session_csrf_token,
                 req->csrf_hdr,
@@ -1837,8 +1959,10 @@ esp_err_t cockpit_rpc_process_request(
             esp_cockpit_security_status_t st;
             (void)esp_cockpit_get_security_status(inst, &st);
             cJSON *res = cJSON_CreateObject();
-            cJSON_AddBoolToObject(res, "initialized", st.admin_initialized);
-            cJSON_AddBoolToObject(res, "initializationAvailable", !st.admin_initialized && st.init_window_open);
+            if (res != NULL) {
+                cJSON_AddBoolToObject(res, "initialized", st.admin_initialized);
+                cJSON_AddBoolToObject(res, "initializationAvailable", !st.admin_initialized && st.init_window_open);
+            }
             emit_result(inst, id, res, resp);
         }
     } else if (strcmp(method, "esp_cockpit.auth.initialize") == 0) {
@@ -1951,7 +2075,9 @@ esp_err_t cockpit_rpc_process_request(
             resp->clear_session_cookie = true;
             resp->revoke_caller_ws = true;
             cJSON *res = cJSON_CreateObject();
-            cJSON_AddBoolToObject(res, "loggedOut", true);
+            if (res != NULL) {
+                cJSON_AddBoolToObject(res, "loggedOut", true);
+            }
             emit_result(inst, id, res, resp);
         }
     } else if (strcmp(method, "esp_cockpit.auth.password.change") == 0) {
@@ -2192,7 +2318,7 @@ esp_err_t cockpit_rpc_process_request(
 
     /* Per wire protocol spec, only successful user business/op RPCs renew idle TTL. */
     if (!req->has_valid_session ||
-        is_public_method(method) ||
+        cockpit_rpc_is_public_method(method) ||
         strcmp(method, "esp_cockpit.auth.logout") == 0 ||
         strcmp(method, "esp_cockpit.auth.password.change") == 0 ||
         strcmp(method, "esp_cockpit.auth.session.get") == 0 ||

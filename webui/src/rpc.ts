@@ -234,6 +234,16 @@ export class WsClient {
   }
 
   private openSocket(): void {
+    /* Close and detach any previous socket so its late events cannot race with the new one. */
+    if (this.ws) {
+      const prev = this.ws;
+      this.ws = null;
+      try {
+        prev.close(1000, 'reconnect');
+      } catch {
+        // Ignore close errors on torn-down sockets.
+      }
+    }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${window.location.host}/rpc/ws`;
     let socket: WebSocket;
@@ -246,6 +256,7 @@ export class WsClient {
     this.ws = socket;
 
     socket.addEventListener('open', () => {
+      if (this.ws !== socket) return;
       const isReconnect = this.hasConnectedOnce;
       this.hasConnectedOnce = true;
       this.backoffMs = 500;
@@ -253,6 +264,7 @@ export class WsClient {
     });
 
     socket.addEventListener('message', (ev) => {
+      if (this.ws !== socket) return;
       if (typeof ev.data !== 'string') return;
       let msg: Record<string, unknown>;
       try {
@@ -282,9 +294,8 @@ export class WsClient {
     });
 
     socket.addEventListener('close', (ev) => {
-      if (this.ws === socket) {
-        this.ws = null;
-      }
+      if (this.ws !== socket) return;
+      this.ws = null;
       this.rejectAllPending(new RpcClientError(`WebSocket closed (${ev.code})`, { isNetwork: true }));
       this.handlers.onClose?.(ev.code);
 

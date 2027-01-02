@@ -3,19 +3,37 @@
 #include <limits.h>
 #include <math.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "freertos/FreeRTOS.h"
+#include "freertos/portmacro.h"
+#else
+#include <pthread.h>
+#endif
 
-/* Process-wide quota lock (L0). */
-static cockpit_mutex_t s_quota_lock;
-static bool s_quota_lock_inited = false;
+/* Process-wide quota lock (L0), statically initialized to avoid lazy-init races. */
+#ifdef ESP_PLATFORM
+static portMUX_TYPE s_quota_spin = portMUX_INITIALIZER_UNLOCKED;
+#else
+static pthread_mutex_t s_quota_lock = PTHREAD_MUTEX_INITIALIZER;
+#endif
 static bool s_managed_wifi_reserved = false;
 
-static void ensure_quota_lock(void)
+static inline void quota_lock(void)
 {
-    if (!s_quota_lock_inited) {
-        if (cockpit_mutex_init(&s_quota_lock) == ESP_OK) {
-            s_quota_lock_inited = true;
-        }
-    }
+#ifdef ESP_PLATFORM
+    portENTER_CRITICAL(&s_quota_spin);
+#else
+    (void)pthread_mutex_lock(&s_quota_lock);
+#endif
+}
+
+static inline void quota_unlock(void)
+{
+#ifdef ESP_PLATFORM
+    portEXIT_CRITICAL(&s_quota_spin);
+#else
+    (void)pthread_mutex_unlock(&s_quota_lock);
+#endif
 }
 
 static bool has_reserved_prefix(const char *str)
@@ -998,21 +1016,16 @@ esp_err_t esp_cockpit_new(
         return ESP_ERR_INVALID_ARG;
     }
 
-    ensure_quota_lock();
-    if (!s_quota_lock_inited) {
-        return ESP_ERR_NO_MEM;
-    }
-
     bool reserved_wifi = false;
     if (config->mode == ESP_COCKPIT_NETWORK_MODE_MANAGED_WIFI) {
-        cockpit_mutex_lock(&s_quota_lock);
+        quota_lock();
         if (s_managed_wifi_reserved) {
-            cockpit_mutex_unlock(&s_quota_lock);
+            quota_unlock();
             return ESP_ERR_INVALID_STATE;
         }
         s_managed_wifi_reserved = true;
         reserved_wifi = true;
-        cockpit_mutex_unlock(&s_quota_lock);
+        quota_unlock();
     }
 
     esp_cockpit_handle_t inst = (esp_cockpit_handle_t)cockpit_calloc_psram_preferred(1u, sizeof(*inst));
@@ -1148,9 +1161,9 @@ esp_err_t esp_cockpit_new(
 oom:
     destroy_instance(inst);
     if (reserved_wifi) {
-        cockpit_mutex_lock(&s_quota_lock);
+        quota_lock();
         s_managed_wifi_reserved = false;
-        cockpit_mutex_unlock(&s_quota_lock);
+        quota_unlock();
     }
     return ESP_ERR_NO_MEM;
 }
@@ -1193,9 +1206,9 @@ esp_err_t esp_cockpit_del(esp_cockpit_handle_t handle)
 
     destroy_instance(handle);
     if (release_wifi) {
-        cockpit_mutex_lock(&s_quota_lock);
+        quota_lock();
         s_managed_wifi_reserved = false;
-        cockpit_mutex_unlock(&s_quota_lock);
+        quota_unlock();
     }
     return ESP_OK;
 }

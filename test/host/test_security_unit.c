@@ -348,6 +348,50 @@ static void test_factory_reset_wipes_without_audit_and_open_init_event(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
 }
 
+static uint32_t s_fr_fail_events = 0u;
+static void on_fr_fail_event(
+    esp_cockpit_handle_t handle,
+    const esp_cockpit_event_data_t *event,
+    void *user_ctx)
+{
+    (void)handle;
+    (void)user_ctx;
+    if (event->event_id == ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED) {
+        s_fr_fail_events++;
+    }
+}
+
+static void test_factory_reset_failure_preserves_ram_and_suppresses_event(void)
+{
+    static const uint8_t k_ca[] = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
+    mock_store_t ms;
+    mock_store_init(&ms);
+    esp_cockpit_config_t cfg = ESP_COCKPIT_CONFIG_DEFAULT();
+    cfg.mode = ESP_COCKPIT_NETWORK_MODE_EXTERNAL;
+    cfg.tls.device_hostname = "cockpit-fr.local";
+    cfg.tls.storage_namespace = "cockpit";
+    cfg.tls.ca_bundle_pem = k_ca;
+    cfg.tls.ca_bundle_pem_len = sizeof(k_ca);
+    static const esp_cockpit_app_descriptor_t k_app = { .namespace_id = "com.acme.sectest" };
+
+    esp_cockpit_handle_t inst = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_new(&cfg, &k_app, &inst));
+    inst->store = mock_store_ops(&ms);
+    inst->has_store = true;
+    s_fr_fail_events = 0u;
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_register_event_handler(inst, on_fr_fail_event, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_security_flags(inst, true, false, true, false));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_READY));
+
+    ms.fail_commit = true;
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, esp_cockpit_factory_reset(inst));
+    TEST_ASSERT_TRUE(inst->admin_initialized);
+    TEST_ASSERT_EQUAL_UINT32(0u, s_fr_fail_events);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -357,5 +401,6 @@ int main(void)
     RUN_TEST(test_session_lru_expiry_and_cooldown);
     RUN_TEST(test_cookie_parser_strict_and_reap);
     RUN_TEST(test_factory_reset_wipes_without_audit_and_open_init_event);
+    RUN_TEST(test_factory_reset_failure_preserves_ram_and_suppresses_event);
     return UNITY_END();
 }

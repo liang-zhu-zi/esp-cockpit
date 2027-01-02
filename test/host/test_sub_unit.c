@@ -257,6 +257,7 @@ static void test_attribute_changed_validation_and_fi03_fault(void)
 
     char out[1024];
     cockpit_rpc_resp_t resp;
+    cockpit_sub_register_conn(inst, 0u, 1u);
     const char *sub_req =
         "{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"method\":\"esp_cockpit.subscribe\","
         "\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"env\",\"attributeId\":\"temp\"}}]}}";
@@ -279,6 +280,7 @@ static void test_subscribe_unsubscribe_errors_and_happy_path(void)
     esp_cockpit_handle_t inst = make_running_instance(&ms);
     char out[1024];
     cockpit_rpc_resp_t resp;
+    cockpit_sub_register_conn(inst, 0u, 1u);
 
     /* Unknown path -> -32004. */
     TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
@@ -356,6 +358,8 @@ static void test_fi01_snapshot_race_barrier_preserves_other_subscriber(void)
         "\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"env\",\"attributeId\":\"temp\"}}]}}";
 
     /* Pre-existing subscriber on conn 0. */
+    cockpit_sub_register_conn(inst, 0u, 1u);
+    cockpit_sub_register_conn(inst, 1u, 2u);
     TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, sub_req, &resp, out, sizeof(out)));
     TEST_ASSERT_NULL(resp.followup_json);
 
@@ -406,6 +410,7 @@ static void test_fi02_provisional_budget_and_p01_sub_gen_accounting(void)
         "\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"env\",\"attributeId\":\"temp\"}}]}}";
 
     /* FI-02 on provisional subscribe returns -32005 and leaves zero active subs. */
+    cockpit_sub_register_conn(inst, 0u, 1u);
     esp_cockpit_test_fi_arm(ESP_COCKPIT_FI_SUB_BUDGET_EXHAUSTED, true);
     TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u, sub_req, &resp, out, sizeof(out)));
     cJSON *root = cJSON_Parse(out);
@@ -470,6 +475,7 @@ static void test_rate_limited_burst_trailing_flush(void)
     const char *eids[1] = { "0" };
     const char *cids[1] = { "env" };
     const char *aids[1] = { "temp" };
+    cockpit_sub_register_conn(inst, 0u, 1u);
 
     TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
         inst, 0u, 1u, "r1", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, NULL, NULL));
@@ -518,6 +524,7 @@ static void test_step2_round_robin_fairness(void)
     const char *aids[1] = { "temp" };
     uint32_t slot0 = 0u, slot1 = 0u;
     uint64_t gen0 = 0u, gen1 = 0u;
+    cockpit_sub_register_conn(inst, 0u, 1u);
 
     TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
         inst, 0u, 1u, "r1", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot0, &gen0));
@@ -579,6 +586,84 @@ static void test_reset_runtime_refresh_fault_persistence(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
 }
 
+static void test_stale_conn_gen_rejected_and_does_not_clobber_live_conn(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    const char *eids[1] = { "0" };
+    const char *cids[1] = { "env" };
+    const char *aids[1] = { "temp" };
+    char *rjson = NULL;
+    size_t rlen = 0u;
+
+    /* Closed/unregistered slot must be rejected instead of resurrected. */
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "stale1", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, NULL, NULL));
+    TEST_ASSERT_EQUAL_UINT32(0u, inst->sub_ctx.active_sub_count);
+    TEST_ASSERT_FALSE(inst->sub_ctx.conns[0].active);
+
+    /* Register live connection (slot=0, gen=2) and subscribe; stale gen=1 must not clobber it. */
+    cockpit_sub_register_conn(inst, 0u, 2u);
+    uint32_t slot = 99u;
+    uint64_t gen = 0u;
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 2u, "live1", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, &slot, &gen));
+    cockpit_free(rjson);
+    TEST_ASSERT_EQUAL_UINT32(1u, inst->sub_ctx.active_sub_count);
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "stale2", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, NULL, NULL));
+    TEST_ASSERT_TRUE(inst->sub_ctx.conns[0].active);
+    TEST_ASSERT_EQUAL_UINT64(2u, inst->sub_ctx.conns[0].conn_gen);
+    TEST_ASSERT_EQUAL_UINT32(1u, inst->sub_ctx.conns[0].sub_count);
+
+    /* RPC layer suppresses response when subscribe hits stale conn_gen. */
+    char out[1024];
+    cockpit_rpc_resp_t resp;
+    TEST_ASSERT_EQUAL(ESP_OK, send_ws_rpc(inst, 0u, 1u,
+        "{\"jsonrpc\":\"2.0\",\"id\":\"s\",\"method\":\"esp_cockpit.subscribe\","
+        "\"params\":{\"items\":[{\"path\":{\"endpointId\":\"0\",\"clusterId\":\"env\",\"attributeId\":\"temp\"}}]}}",
+        &resp, out, sizeof(out)));
+    TEST_ASSERT_TRUE(resp.suppress_response);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
+static void test_oversized_report_terminates_subscription_resource_limit(void)
+{
+    mock_store_t ms;
+    esp_cockpit_handle_t inst = make_running_instance(&ms);
+    const char *eids[1] = { "0" };
+    const char *cids[1] = { "env" };
+    const char *aids[1] = { "temp" };
+    char *rjson = NULL;
+    size_t rlen = 0u;
+
+    cockpit_sub_register_conn(inst, 0u, 1u);
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_sub_handle_subscribe(
+        inst, 0u, 1u, "r1", eids, cids, aids, 1u, &rjson, &rlen, NULL, NULL, NULL, NULL));
+    cockpit_free(rjson);
+
+    /* Shrink max_response_bytes so the report exceeds the cap while terminated still fits. */
+    inst->cfg.limits.max_response_bytes = 128u;
+    s_temp = 99;
+    s_temp_ver = "v_long_enough_to_overflow_report_limit";
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_attribute_changed(inst, "0", 1u, "env", 3u, "temp", 4u));
+
+    emit_capture_t cap;
+    memset(&cap, 0, sizeof(cap));
+    uint32_t wait_ms = 0u;
+    TEST_ASSERT_TRUE(cockpit_sub_step_refresh(inst, 1000000, capture_emit, &cap, &wait_ms));
+    TEST_ASSERT_EQUAL_INT(1, cap.count);
+    TEST_ASSERT_TRUE(cap.last_terminated);
+    TEST_ASSERT_NOT_NULL(strstr(cap.last_json, "\"resource_limit\""));
+    TEST_ASSERT_EQUAL_UINT32(0u, inst->sub_ctx.active_sub_count);
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(inst, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(inst));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -589,5 +674,7 @@ int main(void)
     RUN_TEST(test_rate_limited_burst_trailing_flush);
     RUN_TEST(test_step2_round_robin_fairness);
     RUN_TEST(test_reset_runtime_refresh_fault_persistence);
+    RUN_TEST(test_stale_conn_gen_rejected_and_does_not_clobber_live_conn);
+    RUN_TEST(test_oversized_report_terminates_subscription_resource_limit);
     return UNITY_END();
 }

@@ -99,6 +99,7 @@ static demo_state_t s_state = {
 };
 
 static volatile uint32_t s_push_interval_ms = 0u;
+static void push_io_attrs_once(void);
 
 static void push_task_fn(void *arg)
 {
@@ -125,6 +126,9 @@ static void push_task_fn(void *arg)
             s_cockpit, "0", 1u, "demo", 4u, "setpoint", sizeof("setpoint") - 1u);
         (void)esp_cockpit_attribute_changed(
             s_cockpit, "0", 1u, "demo", 4u, "temp_c", sizeof("temp_c") - 1u);
+
+        /* Also push composite ch1/io attributes subscribed by stress_5x5.py. */
+        push_io_attrs_once();
     }
 }
 
@@ -485,6 +489,28 @@ static io_state_t s_io_state = {
     .sched_ver = 1u,
     .levels_ver = 1u,
 };
+
+static void push_io_attrs_once(void)
+{
+    if (s_io_state.lock == NULL || s_cockpit == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_io_state.lock, portMAX_DELAY);
+    s_io_state.counter += 1LL;
+    s_io_state.counter_ver++;
+    s_io_state.sched_hour = (s_io_state.sched_hour + 1) % 24;
+    s_io_state.sched_ver++;
+    if (s_io_state.level_count == 0u) {
+        s_io_state.level_count = 1u;
+        s_io_state.levels[0] = 0;
+    }
+    s_io_state.levels[0] = (s_io_state.levels[0] + 1) % 101;
+    s_io_state.levels_ver++;
+    xSemaphoreGive(s_io_state.lock);
+    (void)esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "counter", 7u);
+    (void)esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "schedule", 8u);
+    (void)esp_cockpit_attribute_changed(s_cockpit, "ch1", 3u, "io", 2u, "levels", 6u);
+}
 
 static bool write_ver_tok(esp_cockpit_text_t *out_ver, char *buf, size_t cap, char prefix, uint32_t ver)
 {

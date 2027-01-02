@@ -121,7 +121,7 @@ export function SecurityPanel({
       setAuditEntries(sorted);
     } catch (err) {
       if (!mountedRef.current) return;
-      setAuditErr(err instanceof Error ? err.message : 'Failed to load audit log');
+      setAuditErr(err instanceof Error ? err.message : t('sec.auditLoadError'));
     } finally {
       if (mountedRef.current) setAuditBusy(false);
     }

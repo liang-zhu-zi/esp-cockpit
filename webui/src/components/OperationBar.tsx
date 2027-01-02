@@ -59,7 +59,7 @@ export function OperationBar({ locale, rpc, operations, onUpdate, onDismiss }: O
               ...op,
               state: 'failed',
               progress: res.progress,
-              errorText: res.error?.message ?? 'Operation failed',
+              errorText: res.error?.message ?? translate(localeRef.current, 'ops.failedDefault'),
             });
           } else {
             onUpdate({

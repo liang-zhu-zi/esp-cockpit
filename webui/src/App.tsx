@@ -271,7 +271,7 @@ export function App() {
             locale={locale}
             rpc={rpc}
             notice={authNotice}
-            onAuthenticated={(tok) => void enterAuthenticated(tok)}
+            onAuthenticated={enterAuthenticated}
             onInitUnavailable={(msg) => void routeByAuthStatus(msg)}
           />
         )}
@@ -281,7 +281,7 @@ export function App() {
             locale={locale}
             rpc={rpc}
             notice={authNotice}
-            onAuthenticated={(tok) => void enterAuthenticated(tok)}
+            onAuthenticated={enterAuthenticated}
             onInitUnavailable={(msg) => void routeByAuthStatus(msg)}
           />
         )}
@@ -414,7 +414,7 @@ export function App() {
 
       <footer class="footer">
         <span class="muted small">
-          {caps ? `Protocol v${caps.protocolVersion.major}.${caps.protocolVersion.minor}` : 'Offline UI'}
+          {caps ? `${t('app.protocolLabel')}${caps.protocolVersion.major}.${caps.protocolVersion.minor}` : t('app.offlineUi')}
         </span>
         <label for="app-lang-select" class="lang-switch small">
           <span>{t('app.lang')}:</span>

@@ -20,6 +20,7 @@ typedef struct {
     mock_kv_entry_t committed[MOCK_STORE_MAX_KEYS];
     mock_kv_entry_t staging[MOCK_STORE_MAX_KEYS];
     uint32_t commit_count;
+    bool fail_commit;
 } mock_store_t;
 
 void mock_store_init(mock_store_t *ms);

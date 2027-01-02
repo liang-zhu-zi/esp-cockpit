@@ -189,18 +189,26 @@ def main() -> int:
     ap.add_argument("--port", default="/dev/ttyACM0")
     ap.add_argument("--hostname", default="esp-cockpit-e2e.local")
     ap.add_argument("--ca-cert", default="main/certs/ca_cert.pem")
-    ap.add_argument("--dev-cert", default="main/certs/device_cert.pem")
+    ap.add_argument("--dev-cert", default=None, help="Optional leaf cert PEM; defaults to live peer cert")
     ap.add_argument("--save-serial", default=None)
     args = ap.parse_args()
-
-    cert = x509.load_pem_x509_certificate(open(args.dev_cert, "rb").read())
-    not_after_unix = int(cert.not_valid_after_utc.timestamp())
-    print(f"[P0-1] Device cert notAfterUnix={not_after_unix} ({cert.not_valid_after_utc.isoformat()})")
 
     con = SerialConsole(args.port)
     try:
         # Ensure clean SPIFFS before starting.
         ip = wait_ready(con)
+        if args.dev_cert is not None:
+            cert = x509.load_pem_x509_certificate(open(args.dev_cert, "rb").read())
+        else:
+            ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH, cafile=args.ca_cert)
+            ctx.check_hostname = True
+            with socket.create_connection((ip, 443), timeout=5.0) as raw_sock:
+                with ctx.wrap_socket(raw_sock, server_hostname=args.hostname) as tls_sock:
+                    der = tls_sock.getpeercert(binary_form=True)
+                    assert der is not None, "Missing live peer certificate"
+                    cert = x509.load_der_x509_certificate(der)
+        not_after_unix = int(cert.not_valid_after_utc.timestamp())
+        print(f"[P0-1] Device cert notAfterUnix={not_after_unix} ({cert.not_valid_after_utc.isoformat()})")
         m = con.mark()
         con.send_cmd("WEBUI_CLEAR_FS")
         con.wait_for(r"\[E2E-CMD\] WEBUI_CLEAR_FS ok=1", since=m, timeout=5.0)

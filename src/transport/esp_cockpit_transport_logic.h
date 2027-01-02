@@ -34,6 +34,7 @@ typedef struct {
     int64_t last_pong_us;
     cockpit_ws_reasm_t reasm;
     char *inflight_ids[COCKPIT_WS_MAX_INFLIGHT_IDS]; /* Protected by L6 rpc_queue_lock */
+    uint64_t inflight_conn_gen;                      /* Protected by L6 rpc_queue_lock */
 } cockpit_ws_conn_state_t;
 
 /* Map HTTP status code to reason phrase string. */
@@ -109,8 +110,29 @@ bool cockpit_tp_has_pending_ctrl(
     const cockpit_ws_conn_state_t *conns,
     uint32_t max_conns);
 
-/* Single-ownership enqueue gate: refuses HTTP async responses during drain so callers clean up. */
+/* Single-ownership enqueue gate: refuses all outbound data/notify enqueues during drain. */
 bool cockpit_tp_can_enqueue_outbound(bool draining, bool is_notify, bool has_httpd_req);
+
+typedef enum {
+    COCKPIT_HTTP_PREFLIGHT_ENQUEUE = 0,
+    COCKPIT_HTTP_PREFLIGHT_HTTP_401,
+    COCKPIT_HTTP_PREFLIGHT_HTTP_403,
+    COCKPIT_HTTP_PREFLIGHT_JSON_ERROR,
+    COCKPIT_HTTP_PREFLIGHT_AUTH_STATUS_FASTPATH,
+} cockpit_http_preflight_action_t;
+
+/* Context A HTTP POST /rpc preflight: validates envelope, session (Step 3), CSRF (Step 4),
+ * and identifies auth.status fast-path before touching rpc_queue. Caller frees *out_req_id. */
+cockpit_http_preflight_action_t cockpit_tp_preflight_http_rpc(
+    const char *body,
+    size_t body_len,
+    size_t max_id_bytes,
+    bool has_valid_session,
+    const char *session_csrf_hex,
+    const char *req_csrf_hdr,
+    char **out_req_id,
+    int32_t *out_err_code,
+    const char **out_err_msg);
 
 #ifdef __cplusplus
 }

@@ -122,6 +122,8 @@ static io_state_t s_io = {
 static EventGroupHandle_t s_net_events = NULL;
 static char s_ip_str[32] = "0.0.0.0";
 static esp_cockpit_handle_t s_cockpit = NULL;
+static TaskHandle_t s_uptime_task = NULL;
+static volatile bool s_factory_reset_pending = false;
 
 static bool write_ver(esp_cockpit_text_t *out, char *buf, size_t cap, char prefix, uint32_t ver)
 {
@@ -957,7 +959,12 @@ static void uptime_task(void *arg)
 {
     (void)arg;
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(2000));
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(2000));
+        if (s_factory_reset_pending) {
+            s_factory_reset_pending = false;
+            reset_demo_state(true);
+            ESP_LOGI(TAG, "factory reset completed; demo app state reset asynchronously");
+        }
         if (s_cockpit == NULL || s_state.lock == NULL) {
             continue;
         }
@@ -982,8 +989,11 @@ static void on_cockpit_event(
                  (int)event->data.state_changed.new_state,
                  (unsigned)event->data.state_changed.last_error);
     } else if (event->event_id == ESP_COCKPIT_EVENT_FACTORY_RESET_COMPLETED) {
-        reset_demo_state(true);
-        ESP_LOGI(TAG, "factory reset completed; demo app state reset");
+        /* Never block on mutexes or write NVS inside an esp_cockpit event callback. */
+        s_factory_reset_pending = true;
+        if (s_uptime_task != NULL) {
+            xTaskNotifyGive(s_uptime_task);
+        }
     } else {
         ESP_LOGI(TAG, "event_id=%d", (int)event->event_id);
     }
@@ -1377,7 +1387,7 @@ void app_main(void)
         ESP_ERROR_CHECK(esp_cockpit_set_external_network_ready(s_cockpit, true));
     }
 
-    xTaskCreate(uptime_task, "ex_uptime", 3072u, NULL, 2, NULL);
+    xTaskCreate(uptime_task, "ex_uptime", 4096u, NULL, 2, &s_uptime_task);
     xTaskCreate(cmd_task, "ex_cmd", 4096u, NULL, 3, NULL);
     ESP_LOGI(TAG, "ESP-Cockpit example ready (ip=%s, enabled=%d, setpoint=%" PRId32 ")",
              s_ip_str, s_state.enabled ? 1 : 0, s_state.setpoint);

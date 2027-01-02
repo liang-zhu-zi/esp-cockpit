@@ -668,11 +668,42 @@ static void test_schema_read_write_fi04_and_operations(void)
     TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
 }
 
+static void test_emit_error_clamps_small_buffer_and_content_type(void)
+{
+    esp_cockpit_handle_t h = make_inst();
+    char small_buf[32];
+    cockpit_rpc_resp_t resp;
+    memset(&resp, 0, sizeof(resp));
+    resp.json_body = small_buf;
+    resp.json_body_cap = sizeof(small_buf);
+    cockpit_rpc_req_ctx_t req = {
+        .is_ws = false,
+        .http_method = "POST",
+        .origin_hdr = "https://cockpit-rpc.local",
+        .content_type_hdr = "application/json",
+        .body = "{bad",
+        .body_len = 4u,
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, cockpit_rpc_process_request(h, &req, &resp));
+    TEST_ASSERT_LESS_THAN_size_t(sizeof(small_buf), resp.json_body_len);
+    TEST_ASSERT_EQUAL_CHAR('\0', small_buf[resp.json_body_len]);
+
+    TEST_ASSERT_TRUE(cockpit_rpc_content_type_is_json("application/json"));
+    TEST_ASSERT_TRUE(cockpit_rpc_content_type_is_json("application/json; charset=utf-8"));
+    TEST_ASSERT_FALSE(cockpit_rpc_content_type_is_json("application/json;"));
+    TEST_ASSERT_FALSE(cockpit_rpc_content_type_is_json("application/json;   "));
+    TEST_ASSERT_FALSE(cockpit_rpc_content_type_is_json("application/json; charset=iso-8859-1"));
+
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_host_set_state(h, ESP_COCKPIT_STATE_STOPPED));
+    TEST_ASSERT_EQUAL(ESP_OK, esp_cockpit_del(h));
+}
+
 int main(void)
 {
     UNITY_BEGIN();
     RUN_TEST(test_json_strict_scanner);
     RUN_TEST(test_pipeline_origin_auth_csrf_and_notif);
     RUN_TEST(test_schema_read_write_fi04_and_operations);
+    RUN_TEST(test_emit_error_clamps_small_buffer_and_content_type);
     return UNITY_END();
 }
