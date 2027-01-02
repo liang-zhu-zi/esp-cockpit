@@ -1,0 +1,11 @@
+
+> esp-cockpit-e2e-webui@1.1.2 test:live
+> playwright test
+
+
+Running 2 tests using 1 worker
+
+  ✓  1 cockpit.spec.ts:219:1 › TLS, strict CSP (200/304), offline i18n, zero Web Storage, and WCAG 2.2 AA on initial view (4.4s)
+  ✓  2 cockpit.spec.ts:285:1 › Authenticated L3 flow: init/login, schema controls, -32003 dual-column merge, async op, security panel, WCAG 2.2 AA (39.3s)
+
+  2 passed (46.2s)

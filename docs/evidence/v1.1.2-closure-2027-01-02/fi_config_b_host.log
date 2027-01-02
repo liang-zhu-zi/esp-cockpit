@@ -1,0 +1,21 @@
+[FI] Resetting board to capture clean boot banner...
+[FI] Device READY ip=<LAN_IP> admin=0
+[FI] Initial FI_STATUS: {'h1': 0, 'h2': 0, 'h3': 0, 'h4': 0, 'h5': 0, 'refresh_fault': 0, 'refresh_reason': 0, 'refresh_err': 0}
+[FI-01] SUB_SNAPSHOT_RACE
+  PASS (val=60, ver=s2, seq=1, h1=1)
+[FI-02] SUB_BUDGET_EXHAUSTED
+  PASS (error -32005, terminated=0, ghost=0, h2=1)
+[FI-03] REFRESH_SIGNAL_FAILED + stop/start recovery
+  PASS (attr_bump_failed, ws_disc=1, sub_err=-32010, I (19673) cockpit_e2e: [E2E-CMD] STOP_START stop=0x0 start=0x0 net=0x0, recovered=1)
+[FI-04] WRITE_ONLY_VALUE_LEAK
+  PASS (item_err=-32000, no_value_key=1, h4=1)
+[FI-05a] NVS_COMMIT_POWER_LOSS CERT_PROMOTE skip=0 (original cert preserved)
+  PASS (rebooted mid-step1, cert serial preserved=1)
+[FI-05b] NVS_COMMIT_POWER_LOSS CERT_PROMOTE skip=1 (new cert active & stale pend_key cleaned)
+  PASS (rebooted mid-step2, promoted cert serial=11)
+[FI-05c] NVS_COMMIT_POWER_LOSS AUDIT_WRITE (audit ring uncorrupted & ascending)
+  PASS (rebooted during audit write, 6 records ascending: 1..6)
+[FI-05d] NVS_COMMIT_POWER_LOSS FACTORY_RESET (rst_pend self-heal, admin cleared, cert preserved)
+  PASS (rebooted mid-reset, admin=0, initialized=false, cert serial preserved=11)
+
+=== ALL REAL-BOARD FI-01..FI-05 CHECKS PASSED ===

@@ -1,0 +1,1142 @@
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006caa
+Core1 Saved PC:0x2f006caa
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Jan  2 2027 14:53:48
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (208) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a3f8h (304120) map
+I (264) esp_image: segment 1: paddr=0006a420 vaddr=2f000000 size=05bf8h ( 23544) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=eddc4h (974276) map
+I (426) esp_image: segment 3: paddr=0015ddec vaddr=2f005bf8 size=0e3c8h ( 58312) load
+I (439) esp_image: segment 4: paddr=0016c1bc vaddr=2f014000 size=04c74h ( 19572) load
+I (449) boot: Loaded app from partition at offset 0x20000
+I (453) oct_psram: vendor id    : 0x0d (AP)
+I (453) oct_psram: Latency      : 0x01 (Fixed)
+I (453) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (453) oct_psram: dev id       : 0x03 (generation 4)
+I (454) oct_psram: density      : 0x05 (128 Mbit)
+I (454) oct_psram: good-die     : 0x06 (Pass)
+I (455) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (455) oct_psram: BurstType    : 0x00 ( Wrap)
+I (455) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (456) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (456) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (456) oct_psram: DriveStrength: 0x00 (1/1)
+I (457) MSPI Timing: Enter psram timing tuning
+I (612) esp_psram: Found 16MB PSRAM device
+I (612) esp_psram: Speed: 200MHz
+I (613) oct_psram: psram CS IO is dedicated
+I (613) cpu_start: Multicore app
+I (976) esp_psram: SPI SRAM memory test OK
+I (985) cpu_start: Pro cpu start user code
+I (985) cpu_start: cpu freq: 320000000 Hz
+I (985) app_init: Application information:
+I (985) app_init: Project name:     esp_cockpit_e2e_test
+I (985) app_init: App version:      v1.1.1-2-ge04aac5
+I (986) app_init: Compile time:     Jan  2 2027 14:53:23
+I (986) app_init: ELF file SHA256:  b95f62da7...
+I (986) app_init: ESP-IDF:          v6.1.1
+I (986) efuse_init: Min chip rev:     v0.0
+I (986) efuse_init: Max chip rev:     v0.99 
+I (987) efuse_init: Chip rev:         v0.0
+I (987) heap_init: Initializing. RAM available for dynamic allocation:
+I (987) heap_init: At 2F0204C0 len 0005AAF0 (362 KiB): RAM
+I (987) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (988) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (988) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (989) spi_flash: detected chip: generic
+I (989) spi_flash: flash io: dio
+I (990) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (990) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (991) oct_psram: psram CS IO is dedicated
+I (991) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (992) main_task: Started on CPU0
+I (992) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (992) main_task: Calling app_main()
+I (1022) nvs: NVS partition "nvs" is encrypted.
+I (1032) pp: pp rom version: 395df10
+I (1032) net80211: net80211 rom version: 395df10
+I (1042) wifi:wifi driver task: 2f07f0cc, prio:23, stack:6656, core=0
+I (1052) wifi:wifi firmware version: 5bb751d
+I (1052) wifi:wifi certification version: v7.0
+I (1052) wifi:config NVS flash: enabled
+I (1052) wifi:config nano formatting: disabled
+I (1052) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (1052) wifi:Init data frame dynamic rx buffer num: 32
+I (1052) wifi:Init static rx mgmt buffer num: 5
+I (1052) wifi:Init management short buffer num: 32
+I (1052) wifi:Init dynamic tx buffer num: 32
+I (1052) wifi:Init static tx FG buffer num: 2
+I (1052) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (1052) wifi:Init static rx buffer num: 10
+I (1052) wifi:Init dynamic rx buffer num: 32
+I (1052) wifi_init: rx ba win: 6
+I (1052) wifi_init: accept mbox: 6
+I (1052) wifi_init: tcpip mbox: 32
+I (1052) wifi_init: udp mbox: 6
+I (1052) wifi_init: tcp mbox: 6
+I (1052) wifi_init: tcp tx win: 5760
+I (1052) wifi_init: tcp rx win: 5760
+I (1052) wifi_init: tcp mss: 1440
+I (1052) wifi_init: WiFi IRAM OP enabled
+I (1052) wifi_init: WiFi RX IRAM OP enabled
+I (1052) wifi_init: WiFi SLP IRAM OP enabled
+W (1052) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (1052) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (1122) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (1122) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (1122) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (1122) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (1122) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (1122) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (1122) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (1122) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (1122) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (1122) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (1122) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (1122) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (1122) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (1122) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (1122) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (1122) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (1122) wifi:mode : sta (<REDACTED_MAC>)
+I (1122) wifi:enable tsf
+I (1142) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1142) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1142) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1142) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1142) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1142) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1142) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1142) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1142) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1142) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1142) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1142) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (1142) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (1142) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (1142) wifi:state: init -> auth (0xb0)
+I (1162) wifi:state: auth -> assoc (0x0)
+I (1172) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (1172) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (1172) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (1172) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1172) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1172) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1172) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1172) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1172) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1172) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1182) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1182) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1182) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1182) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1182) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (1182) wifi:state: assoc -> run (0x10)
+I (1182) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (1182) wifi:(trc)phytype:CBW20-LGI, snr:60, maxRate:172, highestRateIdx:1
+W (1182) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (1182) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:60, ampduState:wait operational
+I (1182) wifi:ifidx:0, rssi:-36, nf:-96, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (1182) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (1192) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (1192) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (1192) wifi:security: WPA2-PSK, phy: ax, rssi: -36, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (1202) wifi:pm start, type: 1, twt_start:0
+
+I (1202) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1202) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (1202) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1202) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (1202) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1202) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1212) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1212) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1272) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (2702) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (3712) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (3712) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (3712) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (3712) mdns_mem: mDNS task will be created from internal RAM
+I (3712) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (3752) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (3752) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (3762) esp_https_server: Starting server
+I (3762) esp_https_server: Server listening on port 443
+I (3762) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (3762) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246083 free_psram=16712956 min_int=214052 min_psram=16667580
+I (3762) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=246083 free_psram=16712956
+I (3762) main_task: Returned from app_main()
+I (3832) cockpit_e2e: [E2E-CMD] FI_STATUS h1=0 h2=0 h3=0 h4=0 h5=0 refresh_fault=0 refresh_reason=0 refresh_err=0x0
+I (3932) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (4032) cockpit_e2e: [E2E-EVT] init_window_opened
+I (4032) cockpit_e2e: [E2E-CMD] INIT_OPEN err=0x0
+W (4132) wifi:<ba-add>idx:1, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+I (4242) esp_https_server: performing session handshake
+I (10182) cockpit_e2e: [E2E-EVT] init_window_closed completed=1
+I (10182) cockpit_e2e: [E2E-EVT] event_id=6
+I (10252) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (10402) cockpit_e2e: [E2E-CMD] FI_ARM hook=1 sub=0 skip=0 one_shot=1 mode=1
+I (10602) esp_https_server: performing session handshake
+I (10872) cockpit_e2e: [E2E-FI] FI01_MUTATED setpoint=60 ver=s2 err=0x0
+I (10942) cockpit_e2e: [E2E-CMD] FI_STATUS h1=1 h2=0 h3=0 h4=0 h5=0 refresh_fault=0 refresh_reason=0 refresh_err=0x0
+I (11002) cockpit_e2e: [E2E-CMD] FI_RESET ok
+W (11012) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (11012) esp-tls-mbedtls: read error :-0x004C
+W (11012) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (11102) cockpit_e2e: [E2E-CMD] FI_ARM hook=2 sub=0 skip=0 one_shot=1 mode=0
+I (11322) esp_https_server: performing session handshake
+I (11662) cockpit_e2e: [E2E-CMD] FI_STATUS h1=0 h2=1 h3=0 h4=0 h5=0 refresh_fault=0 refresh_reason=0 refresh_err=0x0
+I (11712) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (11822) cockpit_e2e: [E2E-CMD] ATTR_BUMP setpoint=61 ver=s3 err=0x0
+I (13432) cockpit_e2e: [E2E-CMD] FI_RESET ok
+W (13462) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (13462) esp-tls-mbedtls: read error :-0x004C
+W (13472) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (13482) esp_https_server: performing session handshake
+I (13912) cockpit_e2e: [E2E-CMD] FI_ARM hook=3 sub=0 skip=0 one_shot=1 mode=0
+I (13962) cockpit_e2e: [E2E-EVT] event_id=5
+I (13962) cockpit_e2e: [E2E-CMD] ATTR_BUMP setpoint=62 ver=s4 err=0xffffffff
+E (13962) esp-tls-mbedtls: read error :-0x004C
+W (13962) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (13962) esp-tls-mbedtls: read error :-0x004C
+W (13962) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14062) cockpit_e2e: [E2E-CMD] FI_STATUS h1=0 h2=0 h3=1 h4=0 h5=0 refresh_fault=1 refresh_reason=1 refresh_err=0xffffffff
+I (14162) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250003 free_psram=16712956 min_int=209040 min_psram=16637260
+I (14292) esp_https_server: performing session handshake
+I (14642) cockpit_e2e: [E2E-CMD] FI_RESET ok
+W (14642) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (14642) esp-tls-mbedtls: read error :-0x004C
+W (14642) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (14792) esp_https_server: Server shuts down, releasing SSL context
+I (14832) cockpit_e2e: [E2E-EVT] state 5 -> 6 (err=0x0)
+I (14842) cockpit_e2e: [E2E-EVT] state 6 -> 1 (err=0x0)
+I (14842) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (14842) esp_https_server: Starting server
+I (14842) esp_https_server: Server listening on port 443
+I (14842) cockpit_e2e: [E2E-CMD] STOP_START stop=0x0 start=0x0 net=0x0
+I (14842) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (14902) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250235 free_psram=16712956 min_int=208760 min_psram=16637260
+I (15002) cockpit_e2e: [E2E-CMD] FI_STATUS h1=0 h2=0 h3=0 h4=0 h5=0 refresh_fault=0 refresh_reason=0 refresh_err=0x0
+I (15212) esp_https_server: performing session handshake
+I (21192) esp_https_server: performing session handshake
+W (21642) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (21642) esp-tls-mbedtls: read error :-0x004C
+W (21642) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (21642) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (21752) cockpit_e2e: [E2E-CMD] FI_ARM hook=4 sub=0 skip=0 one_shot=1 mode=0
+I (21872) esp_https_server: performing session handshake
+I (22142) cockpit_e2e: [E2E-CMD] FI_STATUS h1=0 h2=0 h3=0 h4=1 h5=0 refresh_fault=0 refresh_reason=0 refresh_err=0x0
+I (22382) esp_https_server: performing session handshake
+I (22922) esp_https_server: performing session handshake
+I (23442) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (23492) cockpit_e2e: [E2E-CMD] FI_ARM hook=5 sub=1 skip=0 one_shot=1 mode=1
+I (23612) esp_https_server: performing session handshake
+I (23862) cockpit_e2e: [E2E-FI] FI05_REBOOT sub_op=1
+I (23912) wifi:state: run -> init (0x0)
+I (23922) wifi:teardown, set twt_inactive_time_secs:6, sp_count:0
+I (23922) wifi:pm stop, total sleep time: 17422328 us / 22720595 us
+
+I (23922) wifi:<ba-del>idx:1, tid:0
+I (23922) wifi:<ba-del>idx:0, tid:6
+I (23942) wifi:flush txq
+I (23942) wifi:stop sw txq
+I (23942) wifi:lmac stop hw txq
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006caa
+Core1 Saved PC:0x2f006ba4
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (27) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (27) boot: compile time Jan  2 2027 14:53:48
+I (29) boot: chip revision: v0.0
+I (29) boot.esp32s31: SPI Speed      : 80MHz
+I (29) boot.esp32s31: SPI Mode       : DIO
+I (30) boot.esp32s31: SPI Flash Size : 16MB
+I (30) boot: Partition Table:
+I (30) boot: ## Label            Usage          Type ST Offset   Length
+I (31) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (32) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (32) boot:  2 factory          factory app      00 00 00020000 00200000
+I (33) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (35) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a3f8h (304120) map
+I (86) esp_image: segment 1: paddr=0006a420 vaddr=2f000000 size=05bf8h ( 23544) load
+I (92) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=eddc4h (974276) map
+I (249) esp_image: segment 3: paddr=0015ddec vaddr=2f005bf8 size=0e3c8h ( 58312) load
+I (261) esp_image: segment 4: paddr=0016c1bc vaddr=2f014000 size=04c74h ( 19572) load
+I (271) boot: Loaded app from partition at offset 0x20000
+I (275) oct_psram: vendor id    : 0x0d (AP)
+I (276) oct_psram: Latency      : 0x01 (Fixed)
+I (276) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (276) oct_psram: dev id       : 0x03 (generation 4)
+I (277) oct_psram: density      : 0x05 (128 Mbit)
+I (277) oct_psram: good-die     : 0x06 (Pass)
+I (278) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (278) oct_psram: BurstType    : 0x00 ( Wrap)
+I (278) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (279) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (279) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (280) oct_psram: DriveStrength: 0x00 (1/1)
+I (280) MSPI Timing: Enter psram timing tuning
+I (435) esp_psram: Found 16MB PSRAM device
+I (435) esp_psram: Speed: 200MHz
+I (436) oct_psram: psram CS IO is dedicated
+I (436) cpu_start: Multicore app
+I (799) esp_psram: SPI SRAM memory test OK
+I (808) cpu_start: Pro cpu start user code
+I (808) cpu_start: cpu freq: 320000000 Hz
+I (808) app_init: Application information:
+I (808) app_init: Project name:     esp_cockpit_e2e_test
+I (809) app_init: App version:      v1.1.1-2-ge04aac5
+I (809) app_init: Compile time:     Jan  2 2027 14:53:23
+I (809) app_init: ELF file SHA256:  b95f62da7...
+I (809) app_init: ESP-IDF:          v6.1.1
+I (810) efuse_init: Min chip rev:     v0.0
+I (810) efuse_init: Max chip rev:     v0.99 
+I (810) efuse_init: Chip rev:         v0.0
+I (810) heap_init: Initializing. RAM available for dynamic allocation:
+I (810) heap_init: At 2F0204C0 len 0005AAF0 (362 KiB): RAM
+I (811) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (811) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (811) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (812) spi_flash: detected chip: generic
+I (813) spi_flash: flash io: dio
+I (813) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (814) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (814) oct_psram: psram CS IO is dedicated
+I (814) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (816) main_task: Started on CPU0
+I (816) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (816) main_task: Calling app_main()
+I (856) nvs: NVS partition "nvs" is encrypted.
+I (866) pp: pp rom version: 395df10
+I (866) net80211: net80211 rom version: 395df10
+I (876) wifi:wifi driver task: 2f02eae8, prio:23, stack:6656, core=0
+I (886) wifi:wifi firmware version: 5bb751d
+I (886) wifi:wifi certification version: v7.0
+I (886) wifi:config NVS flash: enabled
+I (886) wifi:config nano formatting: disabled
+I (886) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (886) wifi:Init data frame dynamic rx buffer num: 32
+I (886) wifi:Init static rx mgmt buffer num: 5
+I (886) wifi:Init management short buffer num: 32
+I (886) wifi:Init dynamic tx buffer num: 32
+I (886) wifi:Init static tx FG buffer num: 2
+I (886) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (886) wifi:Init static rx buffer num: 10
+I (886) wifi:Init dynamic rx buffer num: 32
+I (886) wifi_init: rx ba win: 6
+I (886) wifi_init: accept mbox: 6
+I (886) wifi_init: tcpip mbox: 32
+I (886) wifi_init: udp mbox: 6
+I (886) wifi_init: tcp mbox: 6
+I (886) wifi_init: tcp tx win: 5760
+I (886) wifi_init: tcp rx win: 5760
+I (886) wifi_init: tcp mss: 1440
+I (886) wifi_init: WiFi IRAM OP enabled
+I (886) wifi_init: WiFi RX IRAM OP enabled
+I (886) wifi_init: WiFi SLP IRAM OP enabled
+W (886) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (886) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (956) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (956) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (956) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (956) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (956) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (956) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (956) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (956) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (956) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (956) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (956) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (956) wifi:mode : sta (<REDACTED_MAC>)
+I (956) wifi:enable tsf
+I (976) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (976) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (976) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (976) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (976) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (976) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (976) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (976) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (976) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (976) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (976) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (976) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (976) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (976) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (976) wifi:state: init -> auth (0xb0)
+I (996) wifi:state: auth -> assoc (0x0)
+I (1006) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (1016) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (1016) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (1016) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1016) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1016) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1016) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1016) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1016) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1016) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1016) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1016) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1016) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1016) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1016) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (1016) wifi:state: assoc -> run (0x10)
+I (1016) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (1016) wifi:(trc)phytype:CBW20-LGI, snr:58, maxRate:172, highestRateIdx:1
+W (1016) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (1016) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:58, ampduState:wait operational
+I (1016) wifi:ifidx:0, rssi:-35, nf:-93, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (1016) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (1036) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (1036) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (1036) wifi:security: WPA2-PSK, phy: ax, rssi: -35, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (1036) wifi:pm start, type: 1, twt_start:0
+
+I (1036) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1036) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (1036) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1036) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (1036) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1046) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1046) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1046) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1086) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (1506) wifi:<ba-add>idx:0, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+W (2736) wifi:<ba-add>idx:1, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (3736) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (3736) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (3736) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (3736) mdns_mem: mDNS task will be created from internal RAM
+I (3736) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (3776) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (3776) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (3786) esp_https_server: Starting server
+I (3786) esp_https_server: Server listening on port 443
+I (3786) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (3786) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=245863 free_psram=16712956
+I (3786) main_task: Returned from app_main()
+I (4856) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249963 free_psram=16712956 min_int=213832 min_psram=16667580
+I (4986) esp_https_server: performing session handshake
+I (5316) esp_https_server: performing session handshake
+I (11686) esp_https_server: performing session handshake
+I (12166) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (12276) cockpit_e2e: [E2E-CMD] FI_ARM hook=5 sub=1 skip=1 one_shot=1 mode=1
+I (12366) esp_https_server: performing session handshake
+I (12676) cockpit_e2e: [E2E-FI] FI05_REBOOT sub_op=1
+I (12726) wifi:state: run -> init (0x0)
+I (12736) wifi:teardown, set twt_inactive_time_secs:6, sp_count:0
+I (12736) wifi:pm stop, total sleep time: 8680586 us / 11695779 us
+
+I (12736) wifi:<ba-del>idx:0, tid:0
+I (12736) wifi:<ba-del>idx:1, tid:6
+I (12856) wifi:flush txq
+I (12856) wifi:stop sw txq
+I (12856) wifi:lmac stop hw txq
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006b6c
+Core1 Saved PC:0x2f006caa
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (27) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (27) boot: compile time Jan  2 2027 14:53:48
+I (29) boot: chip revision: v0.0
+I (29) boot.esp32s31: SPI Speed      : 80MHz
+I (29) boot.esp32s31: SPI Mode       : DIO
+I (29) boot.esp32s31: SPI Flash Size : 16MB
+I (30) boot: Partition Table:
+I (30) boot: ## Label            Usage          Type ST Offset   Length
+I (30) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (31) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (32) boot:  2 factory          factory app      00 00 00020000 00200000
+I (32) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (34) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a3f8h (304120) map
+I (85) esp_image: segment 1: paddr=0006a420 vaddr=2f000000 size=05bf8h ( 23544) load
+I (91) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=eddc4h (974276) map
+I (248) esp_image: segment 3: paddr=0015ddec vaddr=2f005bf8 size=0e3c8h ( 58312) load
+I (260) esp_image: segment 4: paddr=0016c1bc vaddr=2f014000 size=04c74h ( 19572) load
+I (270) boot: Loaded app from partition at offset 0x20000
+I (274) oct_psram: vendor id    : 0x0d (AP)
+I (274) oct_psram: Latency      : 0x01 (Fixed)
+I (274) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (275) oct_psram: dev id       : 0x03 (generation 4)
+I (275) oct_psram: density      : 0x05 (128 Mbit)
+I (275) oct_psram: good-die     : 0x06 (Pass)
+I (276) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (276) oct_psram: BurstType    : 0x00 ( Wrap)
+I (276) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (277) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (277) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (278) oct_psram: DriveStrength: 0x00 (1/1)
+I (278) MSPI Timing: Enter psram timing tuning
+I (433) esp_psram: Found 16MB PSRAM device
+I (433) esp_psram: Speed: 200MHz
+I (434) oct_psram: psram CS IO is dedicated
+I (434) cpu_start: Multicore app
+I (797) esp_psram: SPI SRAM memory test OK
+I (806) cpu_start: Pro cpu start user code
+I (806) cpu_start: cpu freq: 320000000 Hz
+I (806) app_init: Application information:
+I (806) app_init: Project name:     esp_cockpit_e2e_test
+I (806) app_init: App version:      v1.1.1-2-ge04aac5
+I (807) app_init: Compile time:     Jan  2 2027 14:53:23
+I (807) app_init: ELF file SHA256:  b95f62da7...
+I (807) app_init: ESP-IDF:          v6.1.1
+I (807) efuse_init: Min chip rev:     v0.0
+I (807) efuse_init: Max chip rev:     v0.99 
+I (808) efuse_init: Chip rev:         v0.0
+I (808) heap_init: Initializing. RAM available for dynamic allocation:
+I (808) heap_init: At 2F0204C0 len 0005AAF0 (362 KiB): RAM
+I (808) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (809) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (809) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (810) spi_flash: detected chip: generic
+I (810) spi_flash: flash io: dio
+I (811) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (812) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (812) oct_psram: psram CS IO is dedicated
+I (812) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (813) main_task: Started on CPU0
+I (813) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (813) main_task: Calling app_main()
+I (853) nvs: NVS partition "nvs" is encrypted.
+I (863) pp: pp rom version: 395df10
+I (863) net80211: net80211 rom version: 395df10
+I (873) wifi:wifi driver task: 2f02eae8, prio:23, stack:6656, core=0
+I (883) wifi:wifi firmware version: 5bb751d
+I (883) wifi:wifi certification version: v7.0
+I (883) wifi:config NVS flash: enabled
+I (883) wifi:config nano formatting: disabled
+I (883) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (883) wifi:Init data frame dynamic rx buffer num: 32
+I (883) wifi:Init static rx mgmt buffer num: 5
+I (883) wifi:Init management short buffer num: 32
+I (883) wifi:Init dynamic tx buffer num: 32
+I (883) wifi:Init static tx FG buffer num: 2
+I (883) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (883) wifi:Init static rx buffer num: 10
+I (883) wifi:Init dynamic rx buffer num: 32
+I (883) wifi_init: rx ba win: 6
+I (883) wifi_init: accept mbox: 6
+I (883) wifi_init: tcpip mbox: 32
+I (883) wifi_init: udp mbox: 6
+I (883) wifi_init: tcp mbox: 6
+I (883) wifi_init: tcp tx win: 5760
+I (883) wifi_init: tcp rx win: 5760
+I (883) wifi_init: tcp mss: 1440
+I (883) wifi_init: WiFi IRAM OP enabled
+I (883) wifi_init: WiFi RX IRAM OP enabled
+I (883) wifi_init: WiFi SLP IRAM OP enabled
+W (883) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (893) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (953) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (953) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (953) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (953) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (953) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (953) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (953) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (953) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (953) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (953) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (953) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (953) wifi:mode : sta (<REDACTED_MAC>)
+I (963) wifi:enable tsf
+I (973) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (973) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (973) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (973) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (973) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (973) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (973) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (973) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (973) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (973) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (973) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (973) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (973) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (983) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (983) wifi:state: init -> auth (0xb0)
+I (1023) wifi:state: auth -> assoc (0x0)
+I (1033) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (1033) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (1033) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (1033) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1033) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1033) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1033) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1033) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1033) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1033) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1033) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1033) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1033) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1033) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1033) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (1033) wifi:state: assoc -> run (0x10)
+I (1033) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (1033) wifi:(trc)phytype:CBW20-LGI, snr:52, maxRate:172, highestRateIdx:1
+W (1033) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (1033) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:52, ampduState:wait operational
+I (1033) wifi:ifidx:0, rssi:-40, nf:-92, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (1033) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (1053) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (1053) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (1053) wifi:security: WPA2-PSK, phy: ax, rssi: -40, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (1053) wifi:pm start, type: 1, twt_start:0
+
+I (1053) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1053) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (1053) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1053) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (1053) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1063) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1063) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1063) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1133) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (1563) wifi:<ba-add>idx:0, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+W (2883) wifi:<ba-add>idx:1, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (3893) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (3893) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (3893) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (3893) mdns_mem: mDNS task will be created from internal RAM
+I (3893) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (3943) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (3943) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (3953) esp_https_server: Starting server
+I (3953) esp_https_server: Server listening on port 443
+I (3953) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (3953) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=245679 free_psram=16712956
+I (3953) main_task: Returned from app_main()
+I (4703) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250191 free_psram=16712956 min_int=213648 min_psram=16667580
+I (4943) esp_https_server: performing session handshake
+I (5493) esp_https_server: performing session handshake
+I (11473) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (11583) cockpit_e2e: [E2E-CMD] FI_ARM hook=5 sub=2 skip=0 one_shot=1 mode=1
+I (11803) esp_https_server: performing session handshake
+I (12063) cockpit_e2e: [E2E-FI] FI05_REBOOT sub_op=2
+I (12113) wifi:state: run -> init (0x0)
+I (12123) wifi:teardown, set twt_inactive_time_secs:6, sp_count:0
+I (12123) wifi:pm stop, total sleep time: 8484017 us / 11065089 us
+
+I (12123) wifi:<ba-del>idx:0, tid:0
+I (12123) wifi:<ba-del>idx:1, tid:6
+I (12143) wifi:flush txq
+I (12143) wifi:stop sw txq
+I (12143) wifi:lmac stop hw txq
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x400ebed2
+Core1 Saved PC:0x2f006ba4
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (27) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (27) boot: compile time Jan  2 2027 14:53:48
+I (29) boot: chip revision: v0.0
+I (29) boot.esp32s31: SPI Speed      : 80MHz
+I (29) boot.esp32s31: SPI Mode       : DIO
+I (30) boot.esp32s31: SPI Flash Size : 16MB
+I (30) boot: Partition Table:
+I (30) boot: ## Label            Usage          Type ST Offset   Length
+I (31) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (32) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (32) boot:  2 factory          factory app      00 00 00020000 00200000
+I (33) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (35) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a3f8h (304120) map
+I (86) esp_image: segment 1: paddr=0006a420 vaddr=2f000000 size=05bf8h ( 23544) load
+I (92) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=eddc4h (974276) map
+I (249) esp_image: segment 3: paddr=0015ddec vaddr=2f005bf8 size=0e3c8h ( 58312) load
+I (261) esp_image: segment 4: paddr=0016c1bc vaddr=2f014000 size=04c74h ( 19572) load
+I (271) boot: Loaded app from partition at offset 0x20000
+I (275) oct_psram: vendor id    : 0x0d (AP)
+I (276) oct_psram: Latency      : 0x01 (Fixed)
+I (276) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (276) oct_psram: dev id       : 0x03 (generation 4)
+I (277) oct_psram: density      : 0x05 (128 Mbit)
+I (277) oct_psram: good-die     : 0x06 (Pass)
+I (278) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (278) oct_psram: BurstType    : 0x00 ( Wrap)
+I (278) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (279) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (279) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (280) oct_psram: DriveStrength: 0x00 (1/1)
+I (280) MSPI Timing: Enter psram timing tuning
+I (435) esp_psram: Found 16MB PSRAM device
+I (435) esp_psram: Speed: 200MHz
+I (436) oct_psram: psram CS IO is dedicated
+I (436) cpu_start: Multicore app
+I (799) esp_psram: SPI SRAM memory test OK
+I (808) cpu_start: Pro cpu start user code
+I (808) cpu_start: cpu freq: 320000000 Hz
+I (808) app_init: Application information:
+I (808) app_init: Project name:     esp_cockpit_e2e_test
+I (809) app_init: App version:      v1.1.1-2-ge04aac5
+I (809) app_init: Compile time:     Jan  2 2027 14:53:23
+I (809) app_init: ELF file SHA256:  b95f62da7...
+I (809) app_init: ESP-IDF:          v6.1.1
+I (810) efuse_init: Min chip rev:     v0.0
+I (810) efuse_init: Max chip rev:     v0.99 
+I (810) efuse_init: Chip rev:         v0.0
+I (810) heap_init: Initializing. RAM available for dynamic allocation:
+I (810) heap_init: At 2F0204C0 len 0005AAF0 (362 KiB): RAM
+I (811) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (811) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (811) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (812) spi_flash: detected chip: generic
+I (813) spi_flash: flash io: dio
+I (813) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (814) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (814) oct_psram: psram CS IO is dedicated
+I (814) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (816) main_task: Started on CPU0
+I (816) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (816) main_task: Calling app_main()
+I (856) nvs: NVS partition "nvs" is encrypted.
+I (866) pp: pp rom version: 395df10
+I (866) net80211: net80211 rom version: 395df10
+I (876) wifi:wifi driver task: 2f02eae8, prio:23, stack:6656, core=0
+I (886) wifi:wifi firmware version: 5bb751d
+I (886) wifi:wifi certification version: v7.0
+I (886) wifi:config NVS flash: enabled
+I (886) wifi:config nano formatting: disabled
+I (886) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (886) wifi:Init data frame dynamic rx buffer num: 32
+I (886) wifi:Init static rx mgmt buffer num: 5
+I (886) wifi:Init management short buffer num: 32
+I (886) wifi:Init dynamic tx buffer num: 32
+I (886) wifi:Init static tx FG buffer num: 2
+I (886) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (886) wifi:Init static rx buffer num: 10
+I (886) wifi:Init dynamic rx buffer num: 32
+I (886) wifi_init: rx ba win: 6
+I (886) wifi_init: accept mbox: 6
+I (886) wifi_init: tcpip mbox: 32
+I (886) wifi_init: udp mbox: 6
+I (886) wifi_init: tcp mbox: 6
+I (886) wifi_init: tcp tx win: 5760
+I (886) wifi_init: tcp rx win: 5760
+I (886) wifi_init: tcp mss: 1440
+I (886) wifi_init: WiFi IRAM OP enabled
+I (886) wifi_init: WiFi RX IRAM OP enabled
+I (886) wifi_init: WiFi SLP IRAM OP enabled
+W (886) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (886) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (956) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (956) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (956) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (956) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (956) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (956) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (956) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (956) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (956) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (956) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (956) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (956) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (966) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (966) wifi:mode : sta (<REDACTED_MAC>)
+I (966) wifi:enable tsf
+I (976) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (976) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (976) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (976) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (976) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (976) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (976) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (976) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (976) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (976) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (976) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (976) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (976) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (976) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (976) wifi:state: init -> auth (0xb0)
+I (1006) wifi:state: auth -> assoc (0x0)
+I (1016) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (1016) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (1016) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (1016) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1016) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1016) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1016) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1016) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1016) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1016) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1016) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1016) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1016) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1016) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1016) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (1026) wifi:state: assoc -> run (0x10)
+I (1026) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (1026) wifi:(trc)phytype:CBW20-LGI, snr:56, maxRate:172, highestRateIdx:1
+W (1026) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (1026) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:56, ampduState:wait operational
+I (1026) wifi:ifidx:0, rssi:-35, nf:-91, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (1026) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (1046) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (1046) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (1046) wifi:security: WPA2-PSK, phy: ax, rssi: -35, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (1046) wifi:pm start, type: 1, twt_start:0
+
+I (1046) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1046) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (1046) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1046) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (1046) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1066) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1066) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1066) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1186) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (2316) wifi:<ba-add>idx:0, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+W (3546) wifi:<ba-add>idx:1, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (4546) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (4546) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (4546) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (4546) mdns_mem: mDNS task will be created from internal RAM
+I (4546) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (4596) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (4596) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (4596) esp_https_server: Starting server
+I (4606) esp_https_server: Server listening on port 443
+I (4606) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (4606) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=245891 free_psram=16712956
+I (4606) main_task: Returned from app_main()
+I (4866) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250219 free_psram=16712956 min_int=213860 min_psram=16667580
+I (4966) esp_https_server: performing session handshake
+I (11016) esp_https_server: performing session handshake
+I (11456) cockpit_e2e: [E2E-CMD] FI_RESET ok
+I (11516) cockpit_e2e: [E2E-CMD] FI_ARM hook=5 sub=3 skip=0 one_shot=1 mode=1
+I (11626) cockpit_e2e: [E2E-FI] FI05_REBOOT sub_op=3
+I (11676) wifi:state: run -> init (0x0)
+I (11686) wifi:teardown, set twt_inactive_time_secs:6, sp_count:0
+I (11686) wifi:pm stop, total sleep time: 8407375 us / 10634593 us
+
+I (11686) wifi:<ba-del>idx:0, tid:0
+I (11686) wifi:<ba-del>idx:1, tid:6
+I (11726) wifi:flush txq
+I (11726) wifi:stop sw txq
+I (11726) wifi:lmac stop hw txq
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0xc (SW_CPU_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006b6c
+Core1 Saved PC:0x2f006caa
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (27) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (27) boot: compile time Jan  2 2027 14:53:48
+I (29) boot: chip revision: v0.0
+I (29) boot.esp32s31: SPI Speed      : 80MHz
+I (29) boot.esp32s31: SPI Mode       : DIO
+I (29) boot.esp32s31: SPI Flash Size : 16MB
+I (30) boot: Partition Table:
+I (30) boot: ## Label            Usage          Type ST Offset   Length
+I (31) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (31) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (32) boot:  2 factory          factory app      00 00 00020000 00200000
+I (32) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (34) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a3f8h (304120) map
+I (85) esp_image: segment 1: paddr=0006a420 vaddr=2f000000 size=05bf8h ( 23544) load
+I (91) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=eddc4h (974276) map
+I (248) esp_image: segment 3: paddr=0015ddec vaddr=2f005bf8 size=0e3c8h ( 58312) load
+I (260) esp_image: segment 4: paddr=0016c1bc vaddr=2f014000 size=04c74h ( 19572) load
+I (270) boot: Loaded app from partition at offset 0x20000
+I (274) oct_psram: vendor id    : 0x0d (AP)
+I (274) oct_psram: Latency      : 0x01 (Fixed)
+I (274) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (275) oct_psram: dev id       : 0x03 (generation 4)
+I (275) oct_psram: density      : 0x05 (128 Mbit)
+I (275) oct_psram: good-die     : 0x06 (Pass)
+I (276) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (276) oct_psram: BurstType    : 0x00 ( Wrap)
+I (276) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (277) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (277) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (278) oct_psram: DriveStrength: 0x00 (1/1)
+I (278) MSPI Timing: Enter psram timing tuning
+I (433) esp_psram: Found 16MB PSRAM device
+I (433) esp_psram: Speed: 200MHz
+I (434) oct_psram: psram CS IO is dedicated
+I (434) cpu_start: Multicore app
+I (797) esp_psram: SPI SRAM memory test OK
+I (806) cpu_start: Pro cpu start user code
+I (806) cpu_start: cpu freq: 320000000 Hz
+I (806) app_init: Application information:
+I (806) app_init: Project name:     esp_cockpit_e2e_test
+I (806) app_init: App version:      v1.1.1-2-ge04aac5
+I (807) app_init: Compile time:     Jan  2 2027 14:53:23
+I (807) app_init: ELF file SHA256:  b95f62da7...
+I (807) app_init: ESP-IDF:          v6.1.1
+I (807) efuse_init: Min chip rev:     v0.0
+I (807) efuse_init: Max chip rev:     v0.99 
+I (808) efuse_init: Chip rev:         v0.0
+I (808) heap_init: Initializing. RAM available for dynamic allocation:
+I (808) heap_init: At 2F0204C0 len 0005AAF0 (362 KiB): RAM
+I (808) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (809) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (809) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (810) spi_flash: detected chip: generic
+I (810) spi_flash: flash io: dio
+I (811) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (812) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (812) oct_psram: psram CS IO is dedicated
+I (812) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (813) main_task: Started on CPU0
+I (813) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (813) main_task: Calling app_main()
+I (853) nvs: NVS partition "nvs" is encrypted.
+I (863) pp: pp rom version: 395df10
+I (863) net80211: net80211 rom version: 395df10
+I (873) wifi:wifi driver task: 2f02eae8, prio:23, stack:6656, core=0
+I (883) wifi:wifi firmware version: 5bb751d
+I (883) wifi:wifi certification version: v7.0
+I (883) wifi:config NVS flash: enabled
+I (883) wifi:config nano formatting: disabled
+I (883) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (883) wifi:Init data frame dynamic rx buffer num: 32
+I (883) wifi:Init static rx mgmt buffer num: 5
+I (883) wifi:Init management short buffer num: 32
+I (883) wifi:Init dynamic tx buffer num: 32
+I (883) wifi:Init static tx FG buffer num: 2
+I (883) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (883) wifi:Init static rx buffer num: 10
+I (883) wifi:Init dynamic rx buffer num: 32
+I (883) wifi_init: rx ba win: 6
+I (883) wifi_init: accept mbox: 6
+I (883) wifi_init: tcpip mbox: 32
+I (883) wifi_init: udp mbox: 6
+I (883) wifi_init: tcp mbox: 6
+I (883) wifi_init: tcp tx win: 5760
+I (883) wifi_init: tcp rx win: 5760
+I (883) wifi_init: tcp mss: 1440
+I (883) wifi_init: WiFi IRAM OP enabled
+I (883) wifi_init: WiFi RX IRAM OP enabled
+I (883) wifi_init: WiFi SLP IRAM OP enabled
+W (893) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (893) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (953) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (953) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (953) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (953) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (953) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (953) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (953) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (953) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (953) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (953) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (963) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (963) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (963) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (963) wifi:mode : sta (<REDACTED_MAC>)
+I (963) wifi:enable tsf
+I (973) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (973) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (973) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (973) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (973) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (973) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (973) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (973) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (973) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (973) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (973) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (973) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (973) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (973) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (973) wifi:state: init -> auth (0xb0)
+I (1013) wifi:state: auth -> assoc (0x0)
+I (2013) wifi:state: assoc -> init (0x400)
+I (2043) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (2043) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (2043) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (2043) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (2043) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (2043) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (2043) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (2043) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (2043) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (2043) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (2043) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (2043) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (2043) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (4333) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (4333) wifi:state: init -> auth (0xb0)
+I (4343) wifi:state: auth -> init (0x8a0)
+I (4363) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (4363) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (4363) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (4363) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (4363) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (4363) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (4363) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (4363) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (4363) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (4363) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (4363) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (4363) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (4363) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (6653) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (6653) wifi:state: init -> auth (0xb0)
+I (6663) wifi:state: auth -> assoc (0x0)
+I (6673) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (6673) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (6673) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (6683) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (6683) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (6683) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (6683) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (6683) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (6683) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (6683) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (6683) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (6683) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (6683) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (6683) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (6683) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (6683) wifi:state: assoc -> run (0x10)
+I (6683) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (6683) wifi:(trc)phytype:CBW20-LGI, snr:54, maxRate:172, highestRateIdx:1
+W (6683) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (6683) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:54, ampduState:wait operational
+I (6683) wifi:ifidx:0, rssi:-37, nf:-91, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (6683) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (6693) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (6693) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (6693) wifi:security: WPA2-PSK, phy: ax, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (6703) wifi:pm start, type: 1, twt_start:0
+
+I (6703) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (6703) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (6703) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (6703) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (6703) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (6703) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (6703) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (6713) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (6763) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (8103) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (9113) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (9113) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (9113) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (9113) mdns_mem: mDNS task will be created from internal RAM
+I (9113) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (9173) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (9173) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (9173) esp_https_server: Starting server
+I (9173) esp_https_server: Server listening on port 443
+I (9173) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (9183) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246011 free_psram=16712956 min_int=213980 min_psram=16667580
+I (9183) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246011 free_psram=16712956 min_int=213980 min_psram=16667580
+I (9183) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246011 free_psram=16712956 min_int=213980 min_psram=16667580
+I (9183) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246011 free_psram=16712956 min_int=213980 min_psram=16667580
+I (9183) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=246011 free_psram=16712956
+I (9183) main_task: Returned from app_main()
+W (9333) wifi:<ba-add>idx:1, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+I (9433) esp_https_server: performing session handshake
+I (9903) esp_https_server: performing session handshake

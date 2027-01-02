@@ -1,0 +1,366 @@
+ESP-ROM:esp32s31-20251218
+Build:Dec 18 2025
+rst:0x17 (CHIP_USB_UART_RESET),boot:0x59 (SPI_FAST_FLASH_BOOT)
+Core0 Saved PC:0x2f006caa
+Core1 Saved PC:0x2f006caa
+SPI mode:DIO, clock div:1
+load:0x2f0740c0,len:0x15c4
+load:0x2f06a2b0,len:0xc04
+load:0x2f06cfb0,len:0x2ff4
+entry 0x2f06a2ba
+I (205) boot: ESP-IDF v6.1.1 2nd stage bootloader
+I (205) boot: compile time Jan  2 2027 14:15:10
+I (207) boot: chip revision: v0.0
+I (208) boot.esp32s31: SPI Speed      : 80MHz
+I (208) boot.esp32s31: SPI Mode       : DIO
+I (208) boot.esp32s31: SPI Flash Size : 16MB
+I (209) boot: Partition Table:
+I (209) boot: ## Label            Usage          Type ST Offset   Length
+I (209) boot:  0 nvs              WiFi data        01 02 00009000 0000c000
+I (210) boot:  1 phy_init         RF data          01 01 00015000 00001000
+I (210) boot:  2 factory          factory app      00 00 00020000 00200000
+I (211) boot:  3 spiffs           Unknown data     01 82 00220000 00020000
+I (213) esp_image: segment 0: paddr=00020020 vaddr=400f0020 size=4a240h (303680) map
+I (264) esp_image: segment 1: paddr=0006a268 vaddr=2f000000 size=05db0h ( 23984) load
+I (270) esp_image: segment 2: paddr=00070020 vaddr=40000020 size=ed7dch (972764) map
+I (426) esp_image: segment 3: paddr=0015d804 vaddr=2f005db0 size=0e210h ( 57872) load
+I (439) esp_image: segment 4: paddr=0016ba1c vaddr=2f014000 size=04c6ch ( 19564) load
+I (448) boot: Loaded app from partition at offset 0x20000
+I (452) oct_psram: vendor id    : 0x0d (AP)
+I (452) oct_psram: Latency      : 0x01 (Fixed)
+I (453) oct_psram: DriveStr.    : 0x00 (25 Ohm)
+I (453) oct_psram: dev id       : 0x03 (generation 4)
+I (453) oct_psram: density      : 0x05 (128 Mbit)
+I (454) oct_psram: good-die     : 0x06 (Pass)
+I (454) oct_psram: SRF          : 0x02 (Slow Refresh)
+I (454) oct_psram: BurstType    : 0x00 ( Wrap)
+I (455) oct_psram: BurstLen     : 0x03 (2048 Byte)
+I (455) oct_psram: BitMode      : 0x00 (X8 Mode)
+I (455) oct_psram: Readlatency  : 0x04 (14 cycles@Fixed)
+I (456) oct_psram: DriveStrength: 0x00 (1/1)
+I (456) MSPI Timing: Enter psram timing tuning
+I (611) esp_psram: Found 16MB PSRAM device
+I (611) esp_psram: Speed: 200MHz
+I (612) oct_psram: psram CS IO is dedicated
+I (612) cpu_start: Multicore app
+I (975) esp_psram: SPI SRAM memory test OK
+I (984) cpu_start: Pro cpu start user code
+I (984) cpu_start: cpu freq: 320000000 Hz
+I (984) app_init: Application information:
+I (985) app_init: Project name:     esp_cockpit_e2e_test
+I (985) app_init: App version:      v1.1.1-2-ge04aac5
+I (985) app_init: Compile time:     Jan  2 2027 14:14:40
+I (985) app_init: ELF file SHA256:  da20ff816...
+I (985) app_init: ESP-IDF:          v6.1.1
+I (986) efuse_init: Min chip rev:     v0.0
+I (986) efuse_init: Max chip rev:     v0.99 
+I (986) efuse_init: Chip rev:         v0.0
+I (986) heap_init: Initializing. RAM available for dynamic allocation:
+I (987) heap_init: At 2F020420 len 0005AB90 (362 KiB): RAM
+I (987) heap_init: At 2F07AFB0 len 000041C0 (16 KiB): RAM
+I (987) heap_init: At 2E000000 len 00007FE8 (31 KiB): RTCRAM
+I (987) esp_psram: Adding pool of 16384K of PSRAM memory to heap allocator
+I (988) spi_flash: detected chip: generic
+I (989) spi_flash: flash io: dio
+I (989) sleep_gpio: Configure to isolate all GPIO pins in sleep state
+I (990) sleep_gpio: Enable automatic switching of GPIO sleep configuration
+I (990) oct_psram: psram CS IO is dedicated
+I (991) nvs_sec_provider: NVS Encryption - Registering HMAC-based scheme...
+I (992) main_task: Started on CPU0
+I (992) esp_psram: Reserving pool of 32K of internal memory for DMA/internal allocations
+I (992) main_task: Calling app_main()
+I (1032) nvs: NVS partition "nvs" is encrypted.
+I (1032) pp: pp rom version: 395df10
+I (1032) net80211: net80211 rom version: 395df10
+I (1052) wifi:wifi driver task: 2f07f0cc, prio:23, stack:6656, core=0
+I (1062) wifi:wifi firmware version: 5bb751d
+I (1062) wifi:wifi certification version: v7.0
+I (1062) wifi:config NVS flash: enabled
+I (1062) wifi:config nano formatting: disabled
+I (1062) wifi:mac_version:HAL_MAC_ESP32AX_764,ut_version:N, band mode:0x1
+I (1062) wifi:Init data frame dynamic rx buffer num: 32
+I (1062) wifi:Init static rx mgmt buffer num: 5
+I (1062) wifi:Init management short buffer num: 32
+I (1062) wifi:Init dynamic tx buffer num: 32
+I (1062) wifi:Init static tx FG buffer num: 2
+I (1062) wifi:Init static rx buffer size: 1700 (rxctrl:64, csi:512)
+I (1062) wifi:Init static rx buffer num: 10
+I (1062) wifi:Init dynamic rx buffer num: 32
+I (1062) wifi_init: rx ba win: 6
+I (1062) wifi_init: accept mbox: 6
+I (1062) wifi_init: tcpip mbox: 32
+I (1062) wifi_init: udp mbox: 6
+I (1062) wifi_init: tcp mbox: 6
+I (1062) wifi_init: tcp tx win: 5760
+I (1062) wifi_init: tcp rx win: 5760
+I (1062) wifi_init: tcp mss: 1440
+I (1062) wifi_init: WiFi IRAM OP enabled
+I (1062) wifi_init: WiFi RX IRAM OP enabled
+I (1062) wifi_init: WiFi SLP IRAM OP enabled
+W (1062) wifi:Password length matches WPA2 standards, authmode threshold changes from OPEN to WPA2
+I (1062) phy_init: phy_version 102,c74ba24,Sep 24 2026,10:10:07
+W (1132) wifi:(phy)rate:0x0(  LP-1Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x1(  LP-2Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x2(LP-5.5Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x3( LP-11Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x5(  SP-2Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x6(SP-5.5Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x7( SP-11Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x8(    48Mbps), pwr:18, txing:18
+W (1132) wifi:(phy)rate:0x9(    24Mbps), pwr:19, txing:19
+W (1132) wifi:(phy)rate:0xa(    12Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0xb(     6Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0xc(    54Mbps), pwr:18, txing:18
+W (1132) wifi:(phy)rate:0xd(    36Mbps), pwr:19, txing:19
+W (1132) wifi:(phy)rate:0xe(    18Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0xf(     9Mbps), pwr:20, txing:20
+W (1132) wifi:(phy)rate:0x10, mcs:0x0, pwr(bw20:20, bw40:19), txing:20
+W (1132) wifi:(phy)rate:0x11, mcs:0x1, pwr(bw20:20, bw40:19), txing:20
+W (1132) wifi:(phy)rate:0x12, mcs:0x2, pwr(bw20:20, bw40:19), txing:20
+W (1132) wifi:(phy)rate:0x13, mcs:0x3, pwr(bw20:20, bw40:19), txing:20
+W (1132) wifi:(phy)rate:0x14, mcs:0x4, pwr(bw20:19, bw40:18), txing:19
+W (1132) wifi:(phy)rate:0x15, mcs:0x5, pwr(bw20:19, bw40:18), txing:19
+W (1132) wifi:(phy)rate:0x16, mcs:0x6, pwr(bw20:18, bw40:17), txing:18
+W (1132) wifi:(phy)rate:0x17, mcs:0x7, pwr(bw20:18, bw40:17), txing:18
+W (1142) wifi:(phy)rate:0x18, mcs:0x8, pwr(bw20:16, bw40:16), txing:16
+W (1142) wifi:(phy)rate:0x19, mcs:0x9, pwr(bw20:15, bw40:15), txing:15
+I (1142) wifi:11ax coex: WDEVAX_PTI0(0x55777555), WDEVAX_PTI1(0x00003377).
+
+I (1142) wifi:mode : sta (<REDACTED_MAC>)
+I (1142) wifi:enable tsf
+I (1152) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1152) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1152) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1152) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1152) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1152) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1152) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1152) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1152) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1152) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1152) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1152) wifi:(spr)len:2, ctrl:0x3, PSR Disallowed:1, Non-SRG OBSS PD SR Disallowed:1
+I (1152) wifi:(spr)len:2, ctrl:0x3, Non-SRG Offset Present:0, SRG Info Present:0
+I (1162) wifi:(connect)dot11_authmode:0x3, pairwise_cipher:CCMP, group_cipher:CCMP
+I (1162) wifi:state: init -> auth (0xb0)
+I (1172) wifi:state: auth -> assoc (0x0)
+I (1192) wifi:(assoc)RESP, Extended Capabilities length:10, operating_mode_notification:0
+I (1192) wifi:(assoc)RESP, Extended Capabilities, MBSSID:0, TWT Responder:0, OBSS Narrow Bandwidth RU In OFDMA Tolerance:0
+I (1192) wifi:Extended Capabilities length:10, operating_mode_notification:1
+I (1192) wifi:(he)max.RxAMPDULenExponentExtension:3, max.RxAMPDUpre-EOFpaddingBytes:8388607(0x7fffff)
+I (1192) wifi:(mac)omc_ul_mu_data_disable_rx:1
+I (1192) wifi:(phy)ppe_thresholds_present:1, nominal_packet_padding:0
+I (1192) wifi:(phy)dcm tx(constellation:0, nss:0), dcm rx(constellation:1, nss:0)
+I (1192) wifi:(phy)rx_mcs_map:0xfffa, tx_mcs_map:0xfffa, stbc_tx:0, bfmer(su:1, mu:0), ldpc:1, max_rate:172
+I (1192) wifi:(phy)nsts:2, ru_index_bitmap:0x3(242:1, 484:1, 996:0, 2*996:0)
+I (1192) wifi:(phy)threshold_bits:24, nsts_num:2, ru_num:2, he_cap->len:26, ppe_threshold_len:4(6,11,4)
+I (1192) wifi:(ppe)RU242, NSTS0, PPE16:0, PPE8:7, nominal_packet_padding:2
+I (1192) wifi:(opr)len:7, TWT Required:0, VHT Opr Info Present:0, 6GHz Opr Info Present:0, Co-Hosted BSS:0(max_indicator:0), Basic MCS and NSS:0xfffc
+I (1192) wifi:(opr)len:7, Default PE Duration:4, TXOP RTS Threshold:1023(0 us), ER-SU-Disable:0
+I (1192) wifi:(opr)len:7, BSS Color:31, disabled:0, Partial BSS Color:0
+I (1192) wifi:BSS max idle period:291(1000TU), protected keep alive:FALSE
+I (1192) wifi:state: assoc -> run (0x10)
+I (1192) wifi:(he)ppe_thresholds_present:1, nominal_packet_padding(rx:0, cfg:2)
+I (1192) wifi:(trc)phytype:CBW20-LGI, snr:59, maxRate:172, highestRateIdx:1
+W (1192) wifi:(trc)band:2G, phymode:3, highestRateIdx:1, lowestRateIdx:11, dataSchedTableSize:14
+I (1192) wifi:(trc)band:2G, rate(L-MCS7, rateIdx:1), ampdu(rate:L-MCS7, schedIdx(1, stop:8)), snr:59, ampduState:wait operational
+I (1192) wifi:ifidx:0, rssi:-37, nf:-96, phytype(0x2, CBW20-LGI), phymode(0x7, 11ax), max_rate:172, he:1, vht:0, ht:1
+I (1192) wifi:(ht)max.RxAMPDULenExponent:3(65535 bytes), MMSS:0(no restriction)
+I (1212) wifi:(extcap)mbssid:0, enhanced_mbssid_advertise:0, complete_nontxbssid_profiles:0, twt_responder: 1
+I (1212) wifi:connected with <REDACTED_SSID>, aid = 1, channel 1, BW20, bssid = <REDACTED_MAC>
+I (1212) wifi:security: WPA2-PSK, phy: ax, rssi: -37, cipher(pairwise:CCMP, group:CCMP), pmf:0
+I (1212) wifi:pm start, type: 1, twt_start:0
+
+I (1212) wifi:pm start, type:1, aid:0x1, trans-BSSID:<REDACTED_MAC>, BSSID[5]:0x16, mbssid(max-indicator:0, index:0), he:1
+I (1222) wifi:set rx beacon pti, rx_bcn_pti: 10, bcn_timeout: 25000, mt_pti: 10, mt_time: 10000
+I (1222) wifi:[ADDBA]TX addba request, tid:0, dialogtoken:1, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1222) wifi:[ADDBA]TX addba request, tid:7, dialogtoken:2, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x20)
+I (1222) wifi:[ADDBA]TX addba request, tid:5, dialogtoken:3, bufsize:32, A-MSDU:0(not supported), policy:1(IMR), ssn:0(0x0)
+I (1222) wifi:[ADDBA]RX addba response, status:0, tid:0/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1222) wifi:[ADDBA]RX addba response, status:0, tid:7/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1222) wifi:[ADDBA]RX addba response, status:0, tid:5/tb:1(0xa1), bufsize:32, batimeout:0, txa_wnd:32
+I (1312) wifi:AP's beacon interval = 102400 us, DTIM period = 1
+W (4082) wifi:<ba-add>idx:0, ifx:0, tid:6, TAHI:0x10016a1, TALO:0x5e698674, (ssn:2, win:64, cur_ssn:2), CONF:0xc0006001
+I (5092) esp_netif_handlers: sta ip: <LAN_IP>, mask: 255.255.255.0, gw: <LAN_IP>
+I (5092) cockpit_e2e: [E2E-NET] WIFI_IP=<LAN_IP>
+I (5092) cockpit_e2e: [E2E-NET] primary_net_ok=1 ip=<LAN_IP>
+I (5092) mdns_mem: mDNS task will be created from internal RAM
+I (5092) cockpit_e2e: [E2E-MDNS] advertised esp-cockpit-e2e.local (_https._tcp:443)
+I (5132) cockpit_e2e: [E2E-EVT] state 0 -> 1 (err=0x0)
+I (5132) cockpit_e2e: [E2E-EVT] state 1 -> 3 (err=0x0)
+I (5142) esp_https_server: Starting server
+I (5142) esp_https_server: Server listening on port 443
+I (5142) cockpit_e2e: [E2E-EVT] state 3 -> 4 (err=0x0)
+I (5142) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246243 free_psram=16712956 min_int=214212 min_psram=16667580
+I (5142) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=0 init_win=0 rec_win=0 free_int=246243 free_psram=16712956 min_int=214212 min_psram=16667580
+I (5142) cockpit_e2e: [E2E-BOOT] READY ip=<LAN_IP> free_int=246243 free_psram=16712956
+I (5142) main_task: Returned from app_main()
+I (5222) cockpit_e2e: [E2E-EVT] init_window_opened
+I (5222) cockpit_e2e: [E2E-CMD] INIT_OPEN err=0x0
+W (5322) wifi:<ba-add>idx:1, ifx:0, tid:0, TAHI:0x10016a1, TALO:0x5e698674, (ssn:0, win:64, cur_ssn:0), CONF:0xc0000001
+I (5402) esp_https_server: performing session handshake
+I (11112) cockpit_e2e: [E2E-EVT] init_window_closed completed=1
+I (11112) cockpit_e2e: [E2E-EVT] event_id=6
+I (11182) esp_https_server: performing session handshake
+I (11432) esp_https_server: performing session handshake
+I (11632) esp_https_server: performing session handshake
+I (11842) esp_https_server: performing session handshake
+I (12052) esp_https_server: performing session handshake
+I (12302) esp_https_server: performing session handshake
+I (12572) esp_https_server: performing session handshake
+I (12772) esp_https_server: performing session handshake
+I (12962) esp_https_server: performing session handshake
+I (13162) esp_https_server: performing session handshake
+I (13362) esp_https_server: performing session handshake
+I (15222) esp_https_server: performing session handshake
+I (15492) esp_https_server: performing session handshake
+I (15762) esp_https_server: performing session handshake
+I (16042) esp_https_server: performing session handshake
+I (16332) esp_https_server: performing session handshake
+I (16622) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=1000
+I (16652) esp_https_server: performing session handshake
+I (16852) esp_https_server: performing session handshake
+I (17062) esp_https_server: performing session handshake
+I (17272) esp_https_server: performing session handshake
+I (17502) esp_https_server: performing session handshake
+I (76782) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212615 free_psram=16461848 min_int=156512 min_psram=16392188
+I (137052) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=207983 free_psram=16444864 min_int=156512 min_psram=16392188
+I (196762) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212643 free_psram=16461848 min_int=146884 min_psram=16392188
+I (257102) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209503 free_psram=16461848 min_int=146884 min_psram=16392188
+I (316872) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=210579 free_psram=16461872 min_int=146884 min_psram=16392188
+I (376632) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=211427 free_psram=16444064 min_int=146884 min_psram=16392188
+I (437042) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209067 free_psram=16444064 min_int=146884 min_psram=16392188
+I (496782) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209503 free_psram=16461848 min_int=146884 min_psram=16392188
+I (556972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212651 free_psram=16461848 min_int=146884 min_psram=16392188
+I (616892) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212643 free_psram=16461848 min_int=146884 min_psram=16392188
+I (676832) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=211471 free_psram=16444064 min_int=146884 min_psram=16392188
+I (737112) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=210563 free_psram=16461848 min_int=146884 min_psram=16392188
+I (796952) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212643 free_psram=16461848 min_int=146884 min_psram=16392188
+I (856742) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209503 free_psram=16461848 min_int=146884 min_psram=16392188
+I (917032) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=211427 free_psram=16444064 min_int=146884 min_psram=16392188
+I (976742) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209219 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1037042) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=211395 free_psram=16444888 min_int=146884 min_psram=16392188
+I (1096912) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=209147 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1156782) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212643 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1217122) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212643 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1276992) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212635 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1336842) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=203475 free_psram=16443932 min_int=146884 min_psram=16392188
+I (1396722) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=206371 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1456722) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=203279 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1517042) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=201531 free_psram=16444064 min_int=146884 min_psram=16392188
+I (1576852) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=208331 free_psram=16444884 min_int=146884 min_psram=16392188
+I (1636742) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=207447 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1696972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=212651 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1756752) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=207955 free_psram=16461848 min_int=146884 min_psram=16392188
+I (1817052) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (1817072) esp-tls-mbedtls: read error :-0x0050
+W (1817072) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1817072) esp-tls-mbedtls: read error :-0x0050
+W (1817072) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1817092) esp-tls-mbedtls: read error :-0x0050
+W (1817102) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1817102) esp-tls-mbedtls: read error :-0x0050
+W (1817102) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1817152) esp-tls-mbedtls: read error :-0x0050
+W (1817152) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1817152) esp-tls-mbedtls: read error :-0x0050
+W (1817152) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1817202) esp-tls-mbedtls: read error :-0x0050
+W (1817202) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1817202) esp-tls-mbedtls: read error :-0x0050
+W (1817202) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1817252) esp-tls-mbedtls: read error :-0x0050
+W (1817252) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1817252) esp-tls-mbedtls: read error :-0x0050
+W (1817252) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1819262) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250559 free_psram=16708724 min_int=146884 min_psram=16392188
+I (1819352) esp_https_server: performing session handshake
+I (1819632) esp_https_server: performing session handshake
+I (1819922) esp_https_server: performing session handshake
+I (1820212) esp_https_server: performing session handshake
+I (1820482) esp_https_server: performing session handshake
+I (1820762) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=100
+I (1821782) esp_https_server: performing session handshake
+I (1822002) esp_https_server: performing session handshake
+W (1827592) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1827602) esp-tls-mbedtls: write error :-0x004E
+W (1827602) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1827622) esp-tls-mbedtls: write error :-0x004E
+W (1827622) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1827632) esp-tls-mbedtls: write error :-0x004E
+W (1827632) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1827632) esp-tls-mbedtls: read error :-0x004C
+W (1827632) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1827632) esp-tls-mbedtls: read error :-0x004C
+W (1827642) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1829062) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (1829982) esp-tls-mbedtls: read error :-0x0050
+W (1829982) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1829992) esp-tls-mbedtls: read error :-0x0050
+W (1829992) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1831672) esp-tls-mbedtls: read error :-0x0050
+W (1831672) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1831672) esp-tls-mbedtls: read error :-0x0050
+W (1831672) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1831682) esp-tls-mbedtls: read error :-0x0050
+W (1831682) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1831682) esp-tls-mbedtls: read error :-0x0050
+W (1831682) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1831682) esp-tls-mbedtls: read error :-0x0050
+W (1831682) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1831682) esp-tls-mbedtls: read error :-0x0050
+W (1831682) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1831692) esp_https_server: performing session handshake
+W (1831962) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1831962) esp-tls-mbedtls: read error :-0x004C
+W (1831962) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1831972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250383 free_psram=16708724 min_int=143428 min_psram=16392188
+I (1833972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250439 free_psram=16708724 min_int=143428 min_psram=16392188
+I (1836972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250439 free_psram=16708724 min_int=143428 min_psram=16392188
+I (1841972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250439 free_psram=16708724 min_int=143428 min_psram=16392188
+I (1842182) esp_https_server: performing session handshake
+I (1847972) esp_https_server: performing session handshake
+I (1848262) esp_https_server: performing session handshake
+I (1848542) esp_https_server: performing session handshake
+I (1848822) esp_https_server: performing session handshake
+I (1849092) esp_https_server: performing session handshake
+I (1849372) cockpit_e2e: [E2E-CMD] PUSH_START interval_ms=100
+I (1850382) esp_https_server: performing session handshake
+I (1850572) esp_https_server: performing session handshake
+W (1856172) httpd_ws: httpd_ws_send_frame_async: Failed to send WS payload
+E (1856182) esp-tls-mbedtls: write error :-0x004E
+W (1856182) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1856192) esp-tls-mbedtls: write error :-0x004E
+W (1856192) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1856202) esp-tls-mbedtls: write error :-0x004E
+W (1856212) httpd_ws: httpd_ws_send_frame_async: Failed to send WS header
+E (1856212) esp-tls-mbedtls: read error :-0x004C
+W (1856212) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1856212) esp-tls-mbedtls: read error :-0x004C
+W (1856212) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1857962) cockpit_e2e: [E2E-CMD] PUSH_STOP
+E (1858892) esp-tls-mbedtls: read error :-0x0050
+W (1858892) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1858892) esp-tls-mbedtls: read error :-0x0050
+W (1858892) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1861682) esp-tls-mbedtls: read error :-0x0050
+W (1861682) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1861682) esp-tls-mbedtls: read error :-0x0050
+W (1861682) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1861682) esp-tls-mbedtls: read error :-0x0050
+W (1861682) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1861682) esp-tls-mbedtls: read error :-0x0050
+W (1861692) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+E (1861692) esp-tls-mbedtls: read error :-0x0050
+W (1861692) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1861692) esp-tls-mbedtls: read error :-0x0050
+W (1861692) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1861692) esp_https_server: performing session handshake
+W (1861962) httpd_ws: httpd_ws_get_frame_type: Failed to read header byte (socket FD invalid), closing socket now
+E (1861962) esp-tls-mbedtls: read error :-0x004C
+W (1861962) httpd_ws: httpd_ws_recv_frame_internal: Failed to receive the second byte
+I (1861972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=249911 free_psram=16708724 min_int=140076 min_psram=16392188
+I (1863972) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250307 free_psram=16708724 min_int=140076 min_psram=16392188
+I (1866992) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250307 free_psram=16708724 min_int=140076 min_psram=16392188
+I (1871982) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250307 free_psram=16708724 min_int=140076 min_psram=16392188
+I (1872082) cockpit_e2e: [E2E-CMD] PONG ip=<LAN_IP> state=4 admin=1 init_win=0 rec_win=0 free_int=250307 free_psram=16708724 min_int=140076 min_psram=16392188
